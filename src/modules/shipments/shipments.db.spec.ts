@@ -166,6 +166,14 @@ describe('Shipments (real database)', () => {
     await shipments.cancel(ada, second.id, 'Test');
   });
 
+  it('the planned leaving time of a draft can be changed and cleared', async () => {
+    const order = await confirmedOrder(rice, 1);
+    const s = await shipments.create(ada, { orderId: order.id, plannedDispatchAt: '2026-12-24T08:00:00+01:00' });
+    expect((await shipments.update(ada, s.id, { plannedDispatchAt: '2026-12-25T08:00:00+01:00' })).plannedDispatchAt).toEqual(new Date('2026-12-25T07:00:00Z'));
+    expect((await shipments.update(ada, s.id, { plannedDispatchAt: null as any })).plannedDispatchAt).toBeNull();
+    await shipments.cancel(ada, s.id, 'Test');
+  });
+
   it('fail -> retry -> deliver; the failed attempt changes no stock', async () => {
     const order = await confirmedOrder(rice, 5);
     const s = await shipments.create(ada, { orderId: order.id });

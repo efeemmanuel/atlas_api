@@ -70,13 +70,17 @@ export class AuthService {
     if (await this.users.exists({ where: { email: dto.email } })) throw AuthErrors.emailAlreadyRegistered();
 
     const passwordHash = await this.hashPassword(dto.password);
-    const slug = await this.uniqueSlug(dto.businessName);
+    const { tenant, user } = await this.createBusiness(dto, passwordHash);
 
-    let tenant: Tenant;
-    let user: User;
+    await this.audit.record({ tenantId: tenant.id, actorUserId: user.id, action: 'tenant.registered', entityType: 'tenant', entityId: tenant.id, ip });
+    return { ...(await this.issueTokens(user)), user, tenant };
+  }
+
+  private async createBusiness(dto: RegisterDto, passwordHash: string, attempt = 1): Promise<{ tenant: Tenant; user: User }> {
+    const slug = await this.uniqueSlug(dto.businessName);
     try {
       // One transaction: if saving the user fails, the tenant is rolled back too.
-      ({ tenant, user } = await this.dataSource.transaction(async (manager) => {
+      return await this.dataSource.transaction(async (manager) => {
         const tenant = await manager.getRepository(Tenant).save(
           manager.getRepository(Tenant).create({ name: dto.businessName, slug, country: dto.country }),
         );
@@ -97,17 +101,14 @@ export class AuthService {
         // The owner becomes Administrator (every permission, all branches).
         await this.access.createAdministrator(manager, tenant.id, user.id);
         return { tenant, user };
-      }));
+      });
     } catch (err) {
-      // Two people registered the same email at the same moment; the unique index caught it.
-      if (err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION) {
-        throw AuthErrors.emailAlreadyRegistered();
-      }
-      throw err;
+      if (!(err instanceof QueryFailedError) || (err as any).driverError?.code !== PG_UNIQUE_VIOLATION) throw err;
+      // Two people registered at the same moment, with the same email or the same business name.
+      if (await this.users.exists({ where: { email: dto.email } })) throw AuthErrors.emailAlreadyRegistered();
+      if (attempt >= 5) throw err;
+      return this.createBusiness(dto, passwordHash, attempt + 1); // same name only: take the next free slug
     }
-
-    await this.audit.record({ tenantId: tenant.id, actorUserId: user.id, action: 'tenant.registered', entityType: 'tenant', entityId: tenant.id, ip });
-    return { ...(await this.issueTokens(user)), user, tenant };
   }
 
   // ------------------------------------------------------------------- login

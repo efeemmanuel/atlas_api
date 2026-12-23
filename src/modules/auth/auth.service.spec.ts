@@ -8,7 +8,7 @@ import { HttpException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { instanceToPlain } from 'class-transformer';
-import { FindOperator } from 'typeorm';
+import { FindOperator, QueryFailedError } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthService, LOCK_MINUTES, MAX_FAILED_LOGINS } from './auth.service';
 import { PasswordResetToken } from './entities/password-reset-token.entity';
@@ -116,6 +116,24 @@ describe('AuthService', () => {
       await service.register(registerDto);
       const second = await service.register({ ...registerDto, email: 'obi@chifoods.com' });
       expect(second.tenant.slug).toBe('chi-foods-ltd-2');
+    });
+
+    /** Runs `other` just before the tenant is saved, then fails like Postgres does when a unique value is taken. */
+    const beatenTo = (other: () => Promise<unknown>) =>
+      jest.spyOn(tenants, 'save').mockImplementationOnce(async () => {
+        await other();
+        throw new QueryFailedError('insert', [], Object.assign(new Error('duplicate key'), { code: '23505' }));
+      });
+
+    it('two businesses with the same name registering at the same moment both get in', async () => {
+      beatenTo(() => service.register(registerDto));
+      const second = await service.register({ ...registerDto, email: 'obi@chifoods.com' });
+      expect(second.tenant.slug).toBe('chi-foods-ltd-2');
+    });
+
+    it('the same email registering at the same moment is refused', async () => {
+      beatenTo(() => service.register({ ...registerDto, businessName: 'Other' }));
+      await expectError(service.register(registerDto), 'EMAIL_ALREADY_REGISTERED');
     });
   });
 

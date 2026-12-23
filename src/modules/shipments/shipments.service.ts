@@ -183,7 +183,7 @@ export class ShipmentsService {
         s.receiverPhone = dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : null;
       }
       if (dto.receiverEmail !== undefined) s.receiverEmail = dto.receiverEmail?.toLowerCase() || null;
-      if (dto.plannedDispatchAt !== undefined) s.plannedDispatchAt = new Date(dto.plannedDispatchAt);
+      if (dto.plannedDispatchAt !== undefined) s.plannedDispatchAt = dto.plannedDispatchAt ? new Date(dto.plannedDispatchAt) : null;
       if (dto.expectedDeliveryFrom !== undefined) s.expectedDeliveryFrom = dto.expectedDeliveryFrom;
       if (dto.expectedDeliveryTo !== undefined) s.expectedDeliveryTo = dto.expectedDeliveryTo;
       if (dto.note !== undefined) s.note = dto.note || null;
