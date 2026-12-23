@@ -48,6 +48,12 @@ async function bootstrap() {
     });
   }
 
+  // The web app keeps connections open between calls. Node's default closes them after 5 quiet seconds, sometimes
+  // just as the next call arrives, which fails it. Longer than any proxy in front, so the other side closes first.
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
   const port = Number(config.get('PORT') ?? 3000);
   await app.listen(port);
   Logger.log(`API on http://localhost:${port}/api/v1  |  Docs on http://localhost:${port}/docs`, 'Bootstrap');
