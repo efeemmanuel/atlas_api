@@ -10,14 +10,21 @@
  *   POST /drivers/:id/suspend                    drivers.manage  { reason }
  *   POST /drivers/:id/reinstate | deactivate     drivers.manage
  */
+import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, SetAvailabilityDto, SuspendDriverDto, UpdateDriverDto } from './dto/driver.dto';
 import { DriversService } from './drivers.service';
+
+
+class BranchSummaryQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
+}
 
 @ApiTags('Drivers')
 @ApiBearerAuth()
@@ -32,6 +39,13 @@ export class DriversController {
 
   private scope(user: AuthUser, permission: string) {
     return this.access.requireScope(user, permission);
+  }
+
+  @Get('summary')
+  @RequirePermission('drivers.view')
+  @ApiOperation({ summary: 'Driver counts by status and availability (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: BranchSummaryQuery) {
+    return this.drivers.summary(user.tenantId, q.branchId, await this.scope(user, 'drivers.view'));
   }
 
   @Get()

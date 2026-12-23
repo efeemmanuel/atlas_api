@@ -9,6 +9,7 @@
  *  - A vehicle can take a trip only if it is active, available, and every required document is valid.
  *  - Every change goes to the audit log.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
@@ -36,6 +37,16 @@ export class VehiclesService {
 
   // ================================================================== reads
 
+  /** Counts by status, by availability (active vehicles) and by type, for the cards and chips. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const [status, availability, type] = await Promise.all([
+      statusCounts(this.vehicles, tenantId, { scope, branchId }),
+      statusCounts(this.vehicles, tenantId, { scope, branchId, statusColumn: 'availability', where: "x.status = 'active'" }),
+      statusCounts(this.vehicles, tenantId, { scope, branchId, statusColumn: 'type', where: "x.status <> 'retired'" }),
+    ]);
+    return { byStatus: status.byStatus, total: status.total, byAvailability: availability.byStatus, byType: type.byStatus };
+  }
+
   async list(tenantId: string, query: ListVehiclesQuery, scope: BranchScope = 'all') {
     const base: FindOptionsWhere<Vehicle> = {
       tenantId,
@@ -46,7 +57,7 @@ export class VehiclesService {
     };
     const [data, total] = await this.vehicles.findAndCount({
       where: searchWhere(base, query.q),
-      order: { registrationNumber: 'ASC' },
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'odometer' ? { odometerKm: 'DESC' } : { registrationNumber: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });

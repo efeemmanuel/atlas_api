@@ -15,6 +15,7 @@
  *  - Inviting and resending say whether the email really went out (`emailSent`).
  *  - Every change goes to the audit log.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { MessagingService } from '../integrations/senders.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -61,12 +62,19 @@ export class EmployeesService {
 
   // =============================================================== employees
 
+  /** Counts by status, plus invitations still waiting, for the cards and chips. */
+  async summary(tenantId: string) {
+    const counts = await statusCounts(this.users, tenantId);
+    const invited = await this.invitations.createQueryBuilder('i').where('i.tenant_id = :tenantId', { tenantId }).andWhere('i.accepted_at IS NULL').andWhere('i.revoked_at IS NULL').andWhere('i.expires_at > now()').getCount();
+    return { ...counts, invited };
+  }
+
   async list(tenantId: string, query: ListEmployeesQuery) {
     const base: FindOptionsWhere<User> = { tenantId, ...(query.status && { status: query.status }) };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
     const [data, total] = await this.users.findAndCount({
       where: term ? [{ ...base, fullName: term }, { ...base, email: term }] : base,
-      order: { fullName: 'ASC' },
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'last_login' ? { lastLoginAt: { direction: 'DESC', nulls: 'LAST' } } : { fullName: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });

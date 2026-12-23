@@ -77,6 +77,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vehicles.view', area: 'Vehicles', label: 'view vehicles, documents and maintenance', module: 'fleet' },
   { key: 'vehicles.manage', area: 'Vehicles', label: 'manage vehicles, documents and maintenance', module: 'fleet' },
 
+  { key: 'tasks.view', area: 'Tasks', label: "see the tasks of everyone in your branches (your own are always shown)", module: null },
+  { key: 'tasks.manage', area: 'Tasks', label: 'add, give, change and delete tasks', module: null },
+
   { key: 'partners.view', area: 'Customers and suppliers', label: 'view customers and suppliers', module: null },
   { key: 'partners.create', area: 'Customers and suppliers', label: 'add customers and suppliers', module: null },
   { key: 'partners.edit', area: 'Customers and suppliers', label: 'edit or deactivate customers and suppliers', module: null },

@@ -16,7 +16,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, UpdateOrderDto } from './dto/order.dto';
+import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, OrderSummaryQuery, UpdateOrderDto } from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 const VIEW = 'orders.view';
@@ -42,6 +42,13 @@ export class OrdersController {
   @ApiOperation({ summary: 'Orders, newest first' })
   async list(@CurrentUser() user: AuthUser, @Query() q: ListOrdersQuery) {
     return this.orders.list(user.tenantId, q, await this.scope(user, VIEW));
+  }
+
+  @Get('summary')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Order counts per status and the value still open (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: OrderSummaryQuery) {
+    return this.orders.summary(user.tenantId, q.branchId, await this.scope(user, VIEW));
   }
 
   @Post()

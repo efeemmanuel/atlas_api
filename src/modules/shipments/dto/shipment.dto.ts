@@ -170,6 +170,8 @@ export class CreateShipmentReasonDto {
   name: string;
 }
 
+export const SHIPMENT_SORTS = ['newest', 'oldest', 'delivery', 'number'] as const;
+
 export class ListShipmentsQuery {
   @ApiPropertyOptional({ example: 'SHP-0001', description: 'Shipment number or receiver' }) @IsOptional() @IsString() @MaxLength(100) @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   q?: string;
@@ -199,9 +201,26 @@ export class ListShipmentsQuery {
   @ApiPropertyOptional({ example: '2026-12-31', description: 'Created to (inclusive)' }) @IsOptional() @IsDateString(date)
   to?: string;
 
+  @ApiPropertyOptional({ description: 'Several statuses, comma separated' }) @IsOptional() @IsString() @MaxLength(160)
+  statuses?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  vehicleId?: string;
+
+  @ApiPropertyOptional({ enum: ['internal', 'external'], description: 'Own driver or an outside provider' }) @IsOptional() @IsIn(['internal', 'external'])
+  carrier?: 'internal' | 'external';
+
+  @ApiPropertyOptional({ enum: SHIPMENT_SORTS, default: 'newest' }) @IsOptional() @IsIn(SHIPMENT_SORTS)
+  sort?: (typeof SHIPMENT_SORTS)[number] = 'newest';
+
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   page: number = 1;
 
   @ApiPropertyOptional({ default: 50, maximum: 200 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200)
   limit: number = 50;
+}
+
+export class SummaryQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
 }

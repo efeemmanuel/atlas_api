@@ -48,6 +48,13 @@ import { EmployeesService } from './employees.service';
 export class EmployeesController {
   constructor(private readonly employees: EmployeesService) {}
 
+  @Get('summary')
+  @RequirePermission('employees.view')
+  @ApiOperation({ summary: 'Employee counts by status, and invitations waiting' })
+  summary(@CurrentUser() user: AuthUser) {
+    return this.employees.summary(user.tenantId);
+  }
+
   @Get()
   @RequirePermission('employees.view')
   @ApiOperation({ summary: 'List employees' })

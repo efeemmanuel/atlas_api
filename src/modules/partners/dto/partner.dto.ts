@@ -137,6 +137,9 @@ export class CheckDuplicateDto {
 }
 
 export class ListPartnersQuery {
+  @ApiPropertyOptional({ enum: ['name', 'newest', 'code'] }) @IsOptional() @IsIn(['name', 'newest', 'code'])
+  sort?: string;
+
   @ApiPropertyOptional({ enum: ['customer', 'supplier'] })
   @IsOptional() @IsIn(['customer', 'supplier'])
   role?: 'customer' | 'supplier';

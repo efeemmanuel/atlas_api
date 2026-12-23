@@ -26,8 +26,9 @@
  *   POST  /vehicle-document-types                               settings.manage
  *   PATCH /vehicle-document-types/:id                           settings.manage
  */
+import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
@@ -53,6 +54,12 @@ import { VehiclesService } from './vehicles.service';
 const VIEW = 'vehicles.view';
 const MANAGE = 'vehicles.manage';
 
+
+class BranchSummaryQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
+}
+
 @ApiTags('Vehicles')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
@@ -75,6 +82,13 @@ export class VehiclesController {
   }
 
   // ---------------------------------------------------------------- vehicles
+
+  @Get('vehicles/summary')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Vehicle counts by status, availability and type (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: BranchSummaryQuery) {
+    return this.vehicles.summary(user.tenantId, q.branchId, await this.scope(user, VIEW));
+  }
 
   @Get('vehicles')
   @RequirePermission(VIEW)

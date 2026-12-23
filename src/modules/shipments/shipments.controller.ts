@@ -19,7 +19,7 @@ import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
   AssignShipmentDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DeliverShipmentDto, DispatchShipmentDto,
-  FailShipmentDto, ListShipmentsQuery, NoteDto, ReasonsQuery, ReturnShipmentDto, UpdateShipmentDto,
+  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { ShipmentsService } from './shipments.service';
 
@@ -54,6 +54,13 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Add a delay or failure reason' })
   addReason(@CurrentUser() user: AuthUser, @Body() dto: CreateShipmentReasonDto) {
     return this.shipments.createReason(user, dto);
+  }
+
+  @Get('shipments/summary')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Shipment counts per status and how many are late (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: SummaryQuery) {
+    return this.shipments.summary(user.tenantId, q.branchId, await this.scope(user, VIEW));
   }
 
   @Get('shipments')

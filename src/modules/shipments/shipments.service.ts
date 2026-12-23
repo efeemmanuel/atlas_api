@@ -15,6 +15,7 @@
  * Driver and vehicle are freed when the shipment ends (delivered, returned). Every status change
  * writes a shipment_events row and an audit entry. Branch scope comes from the origin location.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, DataSource, EntityManager, FindOptionsWhere, ILike, In, LessThan, Not, Repository } from 'typeorm';
@@ -51,6 +52,13 @@ const PLANNING = [S.DRAFT, S.ASSIGNED, S.READY];
 /** Holds a driver / vehicle. */
 const BUSY = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 /** Open: can still be late. */
+const SHIPMENT_ORDER = {
+  newest: { createdAt: 'DESC' },
+  oldest: { createdAt: 'ASC' },
+  delivery: { expectedDeliveryTo: { direction: 'ASC', nulls: 'LAST' } },
+  number: { number: 'DESC' },
+} as const;
+
 const OPEN = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 
 export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
@@ -81,19 +89,31 @@ export class ShipmentsService {
   // ================================================================== reads
 
   async list(tenantId: string, q: ListShipmentsQuery, scope: BranchScope = 'all') {
+    const statuses = (q.statuses ?? '').split(',').filter((x) => (Object.values(S) as string[]).includes(x)) as ShipmentStatus[];
     const where: FindOptionsWhere<Shipment> = {
       tenantId,
       ...(scope !== 'all' ? { branchId: In(q.branchId ? scope.filter((b) => b === q.branchId) : scope) } : q.branchId ? { branchId: q.branchId } : {}),
-      ...(q.status && { status: q.status }),
+      ...(statuses.length ? { status: In(statuses) } : q.status ? { status: q.status } : {}),
       ...(q.driverId && { driverId: q.driverId }),
+      ...(q.vehicleId && { vehicleId: q.vehicleId }),
+      ...(q.carrier && { provision: q.carrier as Provision }),
       ...(q.orderId && { orderId: q.orderId }),
       ...(q.transferId && { transferId: q.transferId }),
       ...(q.late && { status: In(OPEN), expectedDeliveryTo: LessThan(today()) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
     };
     const term = q.q && ILike(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    const [data, total] = await this.shipments.findAndCount({ where: term ? [{ ...where, number: term }, { ...where, receiverName: term }] : where, order: { createdAt: 'DESC' }, skip: (q.page - 1) * q.limit, take: q.limit });
+    const [data, total] = await this.shipments.findAndCount({ where: term ? [{ ...where, number: term }, { ...where, receiverName: term }] : where, order: SHIPMENT_ORDER[q.sort ?? 'newest'], skip: (q.page - 1) * q.limit, take: q.limit });
     return { data, total, page: q.page, limit: q.limit };
+  }
+
+  /** Counts per status, and how many open shipments are late, for the cards and chips. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const [counts, late] = await Promise.all([
+      statusCounts(this.shipments, tenantId, { scope, branchId }),
+      statusCounts(this.shipments, tenantId, { scope, branchId, where: 'x.status IN (:...open) AND x.expected_delivery_to < :today', params: { open: OPEN, today: today() } }),
+    ]);
+    return { ...counts, late: late.total };
   }
 
   /** The shipment with its lines and events; `late` is worked out for open shipments. */

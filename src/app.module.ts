@@ -30,6 +30,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
 import { SearchModule } from './modules/search/search.module';
+import { TasksModule } from './modules/tasks/tasks.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BranchesModule } from './modules/branches/branches.module';
@@ -87,6 +88,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     AiOrdersModule,
     AiPaperworkModule,
     SearchModule,
+    TasksModule,
     SyncModule,
   ],
   controllers: [HealthController],

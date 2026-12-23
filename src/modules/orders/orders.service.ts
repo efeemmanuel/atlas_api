@@ -35,6 +35,15 @@ import { OrderErrors } from './orders.errors';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const OPEN = [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.PARTIALLY_FULFILLED];
 
+const ORDER_BY = {
+  newest: { createdAt: 'DESC' },
+  oldest: { createdAt: 'ASC' },
+  order_date: { orderDate: 'DESC', createdAt: 'DESC' },
+  total_desc: { total: 'DESC' },
+  total_asc: { total: 'ASC' },
+  delivery: { expectedDeliveryFrom: { direction: 'ASC', nulls: 'LAST' } },
+} as const;
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -57,21 +66,38 @@ export class OrdersService {
   // ================================================================== reads
 
   async list(tenantId: string, q: ListOrdersQuery, scope: BranchScope = 'all') {
+    const statuses = (q.statuses ?? '').split(',').filter((x) => (Object.values(OrderStatus) as string[]).includes(x)) as OrderStatus[];
     const base: FindOptionsWhere<Order> = {
       tenantId,
       ...(scope !== 'all' ? { branchId: In(q.branchId ? scope.filter((b) => b === q.branchId) : scope) } : q.branchId ? { branchId: q.branchId } : {}),
-      ...(q.status && { status: q.status }),
+      ...(statuses.length ? { status: In(statuses) } : q.status ? { status: q.status } : {}),
       ...(q.customerId && { customerPartnerId: q.customerId }),
+      ...(q.minTotal != null && q.maxTotal != null ? { total: Between(q.minTotal, q.maxTotal) } : q.minTotal != null ? { total: MoreThanOrEqual(q.minTotal) } : q.maxTotal != null ? { total: LessThanOrEqual(q.maxTotal) } : {}),
       ...(q.from && q.to ? { orderDate: Between(q.from, q.to) } : q.from ? { orderDate: MoreThanOrEqual(q.from) } : q.to ? { orderDate: LessThanOrEqual(q.to) } : {}),
     };
     const term = q.q && ILike(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const [data, total] = await this.orders.findAndCount({
       where: term ? [{ ...base, number: term }, { ...base, customerReference: term }] : base,
-      order: { createdAt: 'DESC' },
+      order: ORDER_BY[q.sort ?? 'newest'],
       skip: (q.page - 1) * q.limit,
       take: q.limit,
     });
     return { data, total, page: q.page, limit: q.limit };
+  }
+
+  /** How many orders in each status (within your branches), for the cards and chips. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const qb = this.orders.createQueryBuilder('o').select('o.status', 'status').addSelect('COUNT(*)', 'n').addSelect('COALESCE(SUM(o.total), 0)', 'value').where('o.tenant_id = :tenantId', { tenantId });
+    if (scope !== 'all') qb.andWhere('o.branch_id = ANY(:scope)', { scope: branchId ? scope.filter((b) => b === branchId) : scope });
+    else if (branchId) qb.andWhere('o.branch_id = :branchId', { branchId });
+    const rows: { status: OrderStatus; n: string; value: string }[] = await qb.groupBy('o.status').getRawMany();
+    const byStatus = Object.fromEntries(Object.values(OrderStatus).map((st) => [st, 0])) as Record<OrderStatus, number>;
+    let openValue = 0;
+    for (const r of rows) {
+      byStatus[r.status] = Number(r.n);
+      if (![OrderStatus.FULFILLED, OrderStatus.CANCELLED].includes(r.status)) openValue += Number(r.value);
+    }
+    return { byStatus, total: rows.reduce((t, r) => t + Number(r.n), 0), openValue: Math.round(openValue * 100) / 100 };
   }
 
   /** The order with its lines and status history. */

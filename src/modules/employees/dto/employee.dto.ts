@@ -80,6 +80,9 @@ class PageQuery {
 }
 
 export class ListEmployeesQuery extends PageQuery {
+  @ApiPropertyOptional({ enum: ['name', 'newest', 'last_login'] }) @IsOptional() @IsIn(['name', 'newest', 'last_login'])
+  sort?: string;
+
   @ApiPropertyOptional({ description: 'Matches name or email' })
   @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   search?: string;
