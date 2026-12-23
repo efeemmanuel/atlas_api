@@ -15,6 +15,7 @@ import { Batch, StockBalance, StockMovement } from '../inventory/entities/stock.
 import { ReceiptsService } from '../inventory/receipts.service';
 import { StockQueriesService } from '../inventory/stock-queries.service';
 import { StockService } from '../inventory/stock.service';
+import { DeliveryLink, LinkRole } from '../pod/pod.entity';
 import { Location, LocationStatus } from '../locations/entities/location.entity';
 import { Product, ProductCategory, Unit } from '../products/entities/product.entity';
 import { Shipment, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
@@ -45,6 +46,7 @@ describe('Offline sync (real database)', () => {
     [kunle.userId]: { 'inventory.receive': [ABJ], 'inventory.view': [ABJ], 'transfers.view': [ABJ] },
   };
   const access = {
+    getAccess: async (_t: string, id: string) => new Map(Object.entries(scopes[id])),
     requireScope: async (u: { userId: string }, p: string) => {
       const s = scopes[u.userId][p];
       if (!s) throw AccessErrors.permissionDenied(p);
@@ -54,7 +56,7 @@ describe('Offline sync (real database)', () => {
   const onHand = async (l: Location) => (await db.getRepository(StockBalance).find({ where: { tenantId: T, productId: indomie.id, locationId: l.id } })).reduce((t, b) => t + b.onHand, 0);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_sync', [SyncAction, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentReason, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence]);
+    db = await openTestDb('atlas_test_sync', [SyncAction, DeliveryLink, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentReason, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence]);
     const audit = { record: jest.fn() } as unknown as AuditService;
     const products = {
       get: async (_t: string, id: string) => db.getRepository(Product).findOneByOrFail({ id }),
@@ -82,7 +84,7 @@ describe('Offline sync (real database)', () => {
     const receipts = new ReceiptsService(db, db.getRepository(GoodsReceipt), db.getRepository(GoodsReceiptLine), stock, locations as any, { assertActiveSupplier: async () => ({}) } as any, sequences, audit);
     const adjustments = new AdjustmentsService(db, db.getRepository(StockAdjustment), db.getRepository(StockAdjustmentLine), db.getRepository(AdjustmentReason), stock, locations as any, products as any, sequences, audit);
     transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
-    sync = new SyncService(db.getRepository(SyncAction), access as any, settings as any, receipts, adjustments, transfers, shipments as any, pod as any);
+    sync = new SyncService(db.getRepository(SyncAction), access as any, settings as any, receipts, adjustments, transfers, shipments as any, pod as any, audit);
     reference = new ReferenceService(db, access as any);
 
     indomie = await db.getRepository(Product).save({ tenantId: T, sku: 'IND-40', name: 'Indomie Chicken 40-pack', unitCode: 'CTN' });
@@ -177,6 +179,34 @@ describe('Offline sync (real database)', () => {
     expect(pod.receive).toHaveBeenCalledTimes(2); // never a third time
     expect((await sync.syncLink('tok', 'x', [{ key: key(), type: 'goods_receipt.create', happenedAt: at, payload: {} }])).results[0].error).toMatchObject({ code: 'WRONG_ACTION_FOR_SENDER' });
     expect(await sync.attentionForLink('tok')).toHaveLength(2);
+  });
+
+  it('the office sees link actions of shipments it manages, with names and without codes; others do not', async () => {
+    const shipment = await db.getRepository(Shipment).save({ tenantId: T, number: 'SHP-00009', sourceType: 'order', branchId: LAG, createdBy: ada.userId } as any);
+    const line = await db.getRepository(ShipmentLine).save({ tenantId: T, shipmentId: shipment.id, lineNumber: 1, productId: indomie.id, quantityPlanned: 8, sourceLocationId: lagos.id } as any);
+    const link = await db.getRepository(DeliveryLink).save({ tenantId: T, shipmentId: shipment.id, role: LinkRole.DRIVER, tokenHash: 'h9', expiresAt: new Date(Date.now() + 1e6) });
+    pod.linkForSync.mockResolvedValue({ id: link.id, tenantId: T });
+    pod.receive.mockRejectedValueOnce(new ConflictException({ code: 'CODE_EXPIRED', message: 'The code has expired. Ask for a new one.' }));
+    const k = key();
+    await sync.syncLink('tok9', 'phone', [{ key: k, type: 'delivery_link.receive', happenedAt: at, payload: { receiverName: 'Bisi Adeyemi', code: '482913', lines: [{ lineId: line.id, quantity: 6, reason: '2 crushed' }] } }]);
+
+    const mine = (await sync.officeAttention(ada)).find((a) => a.key === k)!;
+    expect(mine).toMatchObject({ sentBy: 'driver', reason: 'The code has expired. Ask for a new one.', record: { id: shipment.id, number: 'SHP-00009' }, receiverName: 'Bisi Adeyemi', lines: [{ product: 'Indomie Chicken 40-pack', unit: 'CTN', quantity: 6, reason: '2 crushed' }] });
+    expect(JSON.stringify(mine)).not.toContain('482913');
+
+    // Kunle has no shipments permission, then manages Abuja only: this one is Lagos.
+    expect((await sync.officeAttention(kunle)).every((a) => a.sentBy === 'me')).toBe(true); // includes payloads that made no sense
+    scopes[kunle.userId]['shipments.manage'] = [ABJ];
+    expect((await sync.officeAttention(kunle)).some((a) => a.key === k)).toBe(false);
+    await expect(sync.dismiss(kunle, k)).rejects.toMatchObject({ response: { code: 'NOTHING_TO_DISMISS' } });
+    scopes[kunle.userId]['shipments.manage'] = [LAG];
+    expect((await sync.officeAttention(kunle)).some((a) => a.key === k)).toBe(true);
+    delete scopes[kunle.userId]['shipments.manage'];
+
+    // A colleague's own rejected action stays theirs.
+    expect((await sync.officeAttention(ada)).every((a) => a.sentBy !== 'me' || a.type !== 'goods_receipt.post')).toBe(true);
+    await sync.dismiss(ada, k);
+    expect((await sync.officeAttention(ada)).some((a) => a.key === k)).toBe(false);
   });
 
   it('reference data stays inside the user’s branches; sections without permission are left out', async () => {
