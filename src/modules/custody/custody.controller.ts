@@ -1,7 +1,7 @@
 /**
  * Chain of custody routes (signed in, under /api/v1). Needs the "Inventory" module on.
  *
- *   GET  /handovers?status=&stage=&mine=true     handovers.make or handovers.check
+ *   GET  /handovers?status=&stage=&sourceId=&mine=true     handovers.make or handovers.check
  *   POST /handovers                              handovers.make   start + the maker's count
  *   GET  /handovers/:id                          (figures hidden until confirmed)
  *   POST /handovers/:id/check                    handovers.check  blind count by a different person

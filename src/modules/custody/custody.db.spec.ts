@@ -130,6 +130,7 @@ describe('Chain of custody (real database)', () => {
 
     const out = await handovers.start(ada, { stage: HandoverStage.TRANSFER_DISPATCH, transferId: t.id, lines: [{ key, quantity: 60 }] });
     await expectError(handovers.start(funke, { stage: HandoverStage.TRANSFER_DISPATCH, transferId: t.id, lines: [{ key, quantity: 60 }] }), 'HANDOVER_ALREADY_OPEN');
+    expect((await handovers.list(ada, { sourceId: t.id, page: 1, limit: 20 })).data.map((x) => x.id)).toEqual([out.id]);
     await handovers.count(chidi, out.id, [{ key, quantity: 60 }], 'checker');
     expect((await transfers.get(T, t.id)).status).toBe('dispatched');
     expect(await onHand(lagos)).toBe(440);

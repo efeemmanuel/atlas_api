@@ -19,7 +19,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
-import { MovementType } from '../inventory/entities/stock.entity';
+import { Batch, MovementType } from '../inventory/entities/stock.entity';
 import { InventoryErrors } from '../inventory/inventory.errors';
 import { StockQueriesService } from '../inventory/stock-queries.service';
 import { ReserveItem, StockService, round3 } from '../inventory/stock.service';
@@ -66,13 +66,19 @@ export class TransfersService {
     return { data, total, page: q.page, limit: q.limit };
   }
 
-  /** The transfer with its lines and how much is still in transit. */
+  /** The transfer with its lines (and their batch numbers) and how much is still in transit. */
   async get(tenantId: string, id: string, scope: BranchScope = 'all') {
     const transfer = await this.find(this.transfers.manager, tenantId, id, scope);
     const lines = await this.lines.find({ where: { tenantId, transferId: id }, order: { lineNumber: 'ASC' } });
+    const batchIds = lines.map((l) => l.batchId).filter((b): b is string => !!b);
+    const batches = batchIds.length ? await this.transfers.manager.find(Batch, { where: { tenantId, id: In(batchIds) } }) : [];
     const inTransit =
       transfer.status === TransferStatus.DISPATCHED ? round3(lines.reduce((t, l) => t + (l.quantityDispatched ?? 0), 0)) : 0;
-    return { ...transfer, inTransit, lines };
+    const withBatch = lines.map((l) => {
+      const batch = batches.find((b) => b.id === l.batchId);
+      return { ...l, batchNumber: batch?.batchNumber ?? null, batchExpiresAt: batch?.expiresAt ?? null };
+    });
+    return { ...transfer, inTransit, lines: withBatch };
   }
 
   // ================================================================= writes

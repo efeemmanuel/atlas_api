@@ -59,6 +59,7 @@ export class HandoversService {
       tenantId: user.tenantId,
       ...(scope !== 'all' && { branchId: In(scope) }),
       ...(q.stage && { stage: q.stage }),
+      ...(q.sourceId && { sourceId: q.sourceId }),
       status: q.status ?? (q.mine ? In(OPEN) : undefined),
     };
     if (!base.status) delete (base as { status?: unknown }).status;

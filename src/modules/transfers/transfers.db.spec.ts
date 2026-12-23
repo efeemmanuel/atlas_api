@@ -106,6 +106,7 @@ describe('Transfers (real database)', () => {
 
   it('confirm 60, dispatch 60, receive 55: source -60, destination +55, loss 5, nothing in transit', async () => {
     const t = await newTransfer(60);
+    expect(t.lines[0].batchNumber).toBe(b1.batchNumber);
     await transfers.confirm(ada, t.id);
     await expectError(transfers.dispatch(ada, t.id, { lines: [{ lineId: t.lines[0].id, quantity: 70 }] }), 'DISPATCH_EXCEEDS_REQUESTED', 'Line 1: dispatching 70, but only 60 was requested.');
     const sent = await transfers.dispatch(ada, t.id, {});

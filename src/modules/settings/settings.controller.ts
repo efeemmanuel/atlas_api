@@ -38,7 +38,7 @@ export class SettingsController {
 
   /** Anyone signed in: the app needs it to paint the screens. */
   @Get('settings/branding')
-  @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone and modules on (null colour/logo = Atlas default)' })
+  @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
     const [o, modules] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId)]);
     return {
@@ -52,6 +52,13 @@ export class SettingsController {
       animations: o.animations,
       /** Keys of the modules switched on, so the app can hide the rest. */
       modules: modules.filter((m) => m.enabled).map((m) => m.key),
+      /** Steps that need a maker and a checker, so the app offers a handover instead of the direct step. */
+      checks: {
+        production: !!o.settings.checkProduction,
+        transferDispatch: !!o.settings.checkTransferDispatch,
+        transferReceive: !!o.settings.checkTransferReceive,
+        shipmentLoading: !!o.settings.checkShipmentLoading,
+      },
     };
   }
 
