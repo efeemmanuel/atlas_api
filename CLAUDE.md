@@ -1,0 +1,26 @@
+# Atlas API: rules for every session
+
+Project Atlas: a multi-tenant logistics and supply-chain SaaS for Nigeria. NestJS 11, TypeORM 0.3,
+Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-frontend`.
+
+## How to work
+- Keep it simple: use built-in Nest packages (ConfigModule/ConfigService, class-validator DTOs,
+  built-in exceptions). No new packages or abstractions without asking the owner first.
+- Errors are built-in Nest exceptions with `{ code, message }`; one `<module>.errors.ts` per module.
+- Plain, short replies. Never fewer checks: `npx tsc --noEmit -p tsconfig.json`, the changed module's
+  specs, then the full `npx jest` once before pushing. Say honestly what was and wasn't tested.
+- Work on a branch, never push to `main`. No Claude/AI attribution in commits or PRs.
+- Test data uses human names only. Never commit `.env` or secrets (only `.env.example`).
+- The database uses `synchronize` for now (no migrations yet). Move to migrations before any shared or
+  live server.
+
+## Patterns
+- Every table is per tenant (`tenant_id`); never return or change another tenant's rows.
+- Guards in order: Throttler, JwtAuthGuard, ModuleGuard (`@RequireModule`), PermissionGuard
+  (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
+- Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
+- Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
+- `StockService` is the only writer of the stock ledger.
+- Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services
+  constructed by hand.
+- Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
