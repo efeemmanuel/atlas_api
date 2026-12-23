@@ -2,7 +2,7 @@
  * Routes for the people who run Atlas (all under /api/v1/platform). Signing in is public; the rest needs a platform session.
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
- *   GET  /overview, /activity, /features      POST /preview
+ *   GET  /overview, /activity, /countries, /features      POST /preview
  *   GET, POST /packs   PATCH, DELETE /packs/:id   PUT /packs/order     (plans the same)
  *   GET, POST /tenants   GET /tenants/:id   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
@@ -21,6 +21,7 @@ import {
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
+import { COUNTRIES } from '../settings/catalog';
 import { PlatformTenantsService } from './platform-tenants.service';
 
 const STRICT = { default: { limit: 10, ttl: 60_000 } };
@@ -76,6 +77,10 @@ export class PlatformController {
 
   // ---------------------------------------------------------- packs and plans
 
+  @Get('countries')
+  countries() {
+    return COUNTRIES;
+  }
   @Get('features')
   features() {
     return this.catalog.features();
