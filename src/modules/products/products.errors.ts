@@ -26,5 +26,9 @@ export const ProductErrors = {
 
   unitCodeTaken: (code: string) => new ConflictException({ code: 'UNIT_CODE_TAKEN', message: `Unit code ${code} is already in use.` }),
 
+  unitStandard: (code: string) => new ConflictException({ code: 'UNIT_STANDARD', message: `${code} is a standard unit and can't be changed.` }),
+
+  unitInUse: (code: string, what: string) => new ConflictException({ code: 'UNIT_IN_USE', message: `Products use ${code}, so ${what}.` }),
+
   unitNotFound: (code: string) => new NotFoundException({ code: 'UNIT_NOT_FOUND', message: `Unit "${code}" doesn't exist.` }),
 };

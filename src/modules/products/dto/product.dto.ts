@@ -123,3 +123,14 @@ export class CreateUnitDto {
   @IsOptional() @IsBoolean()
   allowsDecimals?: boolean;
 }
+
+/** The code can't change: products refer to it. */
+export class UpdateUnitDto {
+  @ApiPropertyOptional()
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Unit name cannot be blank.' }) @MaxLength(50) @Transform(trim)
+  name?: string;
+
+  @ApiPropertyOptional({ description: "Can't be turned off while products use the unit" })
+  @IsOptional() @IsBoolean()
+  allowsDecimals?: boolean;
+}

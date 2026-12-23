@@ -12,7 +12,7 @@
  *   GET   /units                       products.view    standard units + this business's own
  *   POST  /units                       products.create
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -32,6 +32,7 @@ import {
   ListProductsQuery,
   UpdateCategoryDto,
   UpdateProductDto,
+  UpdateUnitDto,
 } from './dto/product.dto';
 import { ProductsService } from './products.service';
 
@@ -136,5 +137,21 @@ export class ProductsController {
   @ApiConflictResponse({ description: 'UNIT_CODE_TAKEN' })
   createUnit(@CurrentUser() user: AuthUser, @Body() dto: CreateUnitDto) {
     return this.products.createUnit(user, dto);
+  }
+  @Patch('units/:code')
+  @RequirePermission('products.edit')
+  @ApiOperation({ summary: 'Rename your own unit, or change whether it allows part quantities' })
+  @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })
+  updateUnit(@CurrentUser() user: AuthUser, @Param('code') code: string, @Body() dto: UpdateUnitDto) {
+    return this.products.updateUnit(user, code, dto);
+  }
+
+  @Delete('units/:code')
+  @RequirePermission('products.edit')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove your own unit, when no product uses it' })
+  @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })
+  removeUnit(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+    return this.products.removeUnit(user, code);
   }
 }
