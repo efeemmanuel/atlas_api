@@ -2,7 +2,7 @@
  * Unit tests for EmployeesService (employees + invitations),
  * using small in-memory repositories instead of Postgres.
  */
-import { HttpException, Logger } from '@nestjs/common';
+import { ForbiddenException, HttpException, Logger } from '@nestjs/common';
 import { FindOperator } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -59,7 +59,8 @@ describe('EmployeesService', () => {
   let users: FakeRepo;
   let invitations: FakeRepo;
   let auth: { hashPassword: jest.Mock; revokeAllRefreshTokens: jest.Mock; completeSignIn: jest.Mock };
-  let access: { isLastActiveAdmin: jest.Mock; findAccessProblem: jest.Mock; applyInvitationAccess: jest.Mock };
+  let access: { isLastActiveAdmin: jest.Mock; findAccessProblem: jest.Mock; applyInvitationAccess: jest.Mock; requireScope: jest.Mock };
+  let email: jest.Mock;
   let audit: { record: jest.Mock };
   let service: EmployeesService;
   let warn: jest.SpyInstance;
@@ -88,14 +89,16 @@ describe('EmployeesService', () => {
       isLastActiveAdmin: jest.fn(async () => false),
       findAccessProblem: jest.fn(async () => null),
       applyInvitationAccess: jest.fn(),
+      requireScope: jest.fn(async () => 'all'),
     };
+    email = jest.fn(async () => ({ sent: false }));
     audit = { record: jest.fn() };
     warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
     service = new EmployeesService(
       users as any, invitations as any, tenants as any, dataSource as any,
       auth as any, settings as any, audit as unknown as AuditService, config as any, access as any,
-      { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any,
+      { email, sms: async () => ({ sent: false }) } as any,
     );
   });
 
@@ -168,6 +171,24 @@ describe('EmployeesService', () => {
       expect(inv.tokenHash).toHaveLength(64);
       expect(inv.tokenHash).not.toBe(lastToken());
       expect(inv.phone).toBe('+2348031234567');
+    });
+
+    it('naming a role needs the permission to give roles; without a role anyone who may invite can', async () => {
+      access.requireScope.mockRejectedValue(new ForbiddenException({ code: 'PERMISSION_DENIED' }));
+      const person = { fullName: 'Bisi Ade', email: 'bisi@chifoods.com' };
+      await expectError(service.invite(staffUser, { ...person, access: { roles: ['Administrator'] } }), 'PERMISSION_DENIED');
+      expect(access.requireScope).toHaveBeenCalledWith(staffUser, 'roles.manage');
+      expect(invitations.rows).toHaveLength(0);
+      expect(email).not.toHaveBeenCalled();
+      await service.invite(staffUser, { ...person, access: { roles: [] } });
+      expect(invitations.rows).toHaveLength(1);
+    });
+
+    it('says whether the email really went out, when inviting and resending', async () => {
+      const inv = await inviteTunde();
+      expect(inv.emailSent).toBe(false);
+      email.mockResolvedValue({ sent: true });
+      expect((await service.resendInvitation(owner, inv.id)).emailSent).toBe(true);
     });
 
     it('refuses a second pending invite for the same email', async () => {

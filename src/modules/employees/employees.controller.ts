@@ -57,7 +57,7 @@ export class EmployeesController {
 
   @Post('invite')
   @RequirePermission('employees.invite')
-  @ApiOperation({ summary: 'Invite someone by email. The link lasts 7 days.' })
+  @ApiOperation({ summary: 'Invite someone by email. The link lasts 7 days. Naming a role needs roles.manage. emailSent says if the email went out.' })
   @ApiConflictResponse({ description: 'EMAIL_ALREADY_REGISTERED or INVITATION_PENDING' })
   @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
   invite(@CurrentUser() user: AuthUser, @Body() dto: InviteEmployeeDto) {
@@ -128,7 +128,7 @@ export class InvitationsController {
   @RequirePermission('employees.invite')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Send a new link with a fresh 7 days' })
+  @ApiOperation({ summary: 'Send a new link with a fresh 7 days. emailSent says if the email went out.' })
   @ApiConflictResponse({ description: 'INVITATION_CLOSED or EMAIL_ALREADY_REGISTERED' })
   resend(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.employees.resendInvitation(user, id);

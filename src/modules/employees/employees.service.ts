@@ -10,7 +10,9 @@
  *  - Invite links last 7 days and work once.
  *  - Deactivating signs the person out at once; their history stays.
  *  - You can't deactivate yourself, the owner, or the last active Administrator.
- *  - Roles and branches on an invitation are applied when it is accepted.
+ *  - Roles and branches on an invitation are applied when it is accepted. Naming a role needs the
+ *    same permission as giving one (roles.manage), so nobody can invite someone above themselves.
+ *  - Inviting and resending say whether the email really went out (`emailSent`).
  *  - Every change goes to the audit log.
  */
 import { MessagingService } from '../integrations/senders.service';
@@ -144,7 +146,8 @@ export class EmployeesService {
 
   // ============================================================= invitations
 
-  async invite(user: AuthUser, dto: InviteEmployeeDto): Promise<Invitation> {
+  async invite(user: AuthUser, dto: InviteEmployeeDto): Promise<Invitation & { emailSent: boolean }> {
+    if (dto.access?.roles?.length) await this.access.requireScope(user, 'roles.manage');
     await this.assertEmailFree(dto.email);
     // Roles and branches named on the invite must exist now (they are applied on accept).
     const problem = await this.access.findAccessProblem(user.tenantId, dto.access ?? {});
@@ -168,9 +171,9 @@ export class EmployeesService {
         expiresAt: daysFromNow(INVITE_DAYS),
       }),
     );
-    await this.sendInvite(invitation, token);
-    await this.record(user, 'invitation.sent', 'invitation', invitation.id, { email: invitation.email });
-    return withEffectiveStatus(invitation);
+    const emailSent = await this.sendInvite(invitation, token);
+    await this.record(user, 'invitation.sent', 'invitation', invitation.id, { email: invitation.email, emailSent });
+    return Object.assign(withEffectiveStatus(invitation), { emailSent });
   }
 
   async listInvitations(tenantId: string, query: ListInvitationsQuery) {
@@ -191,7 +194,7 @@ export class EmployeesService {
   }
 
   /** New link and a fresh 7 days. Works for pending and expired invites. */
-  async resendInvitation(user: AuthUser, id: string): Promise<Invitation> {
+  async resendInvitation(user: AuthUser, id: string): Promise<Invitation & { emailSent: boolean }> {
     const invitation = await this.getInvitation(user.tenantId, id);
     if (invitation.status !== InvitationStatus.PENDING) throw EmployeeErrors.invitationClosed(invitation.status);
     await this.assertEmailFree(invitation.email);
@@ -199,9 +202,9 @@ export class EmployeesService {
     const token = newToken();
     Object.assign(invitation, { tokenHash: sha256(token), expiresAt: daysFromNow(INVITE_DAYS) });
     await this.invitations.update({ id, tenantId: user.tenantId }, { tokenHash: invitation.tokenHash, expiresAt: invitation.expiresAt });
-    await this.sendInvite(invitation, token);
-    await this.record(user, 'invitation.resent', 'invitation', id, { email: invitation.email });
-    return withEffectiveStatus(invitation);
+    const emailSent = await this.sendInvite(invitation, token);
+    await this.record(user, 'invitation.resent', 'invitation', id, { email: invitation.email, emailSent });
+    return Object.assign(withEffectiveStatus(invitation), { emailSent });
   }
 
   async revokeInvitation(user: AuthUser, id: string): Promise<Invitation> {
@@ -306,8 +309,8 @@ export class EmployeesService {
     return invitation;
   }
 
-  /** Emails the invitation link. In development, when nothing could be sent, the token is logged instead (never returned). */
-  private async sendInvite(invitation: Invitation, token: string) {
+  /** Emails the invitation link and says whether it went out. In development, when nothing could be sent, the token is logged instead (never returned). */
+  private async sendInvite(invitation: Invitation, token: string): Promise<boolean> {
     const tenant = await this.tenants.findOne({ where: { id: invitation.tenantId } });
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/accept-invite?token=${encodeURIComponent(token)}`;
     const r = await this.messaging.email(
@@ -319,6 +322,7 @@ export class EmployeesService {
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') {
       this.logger.warn(`[DEV ONLY] Invitation token for ${invitation.email}: ${token}`);
     }
+    return r.sent;
   }
 
   private async saveUserCatchingDuplicate(user: User): Promise<User> {

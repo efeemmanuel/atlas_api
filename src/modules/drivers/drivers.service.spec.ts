@@ -33,7 +33,7 @@ class FakeRepo {
   create = (d: any) => ({ ...this.defaults, ...d });
   save = async (d: any) => { if (!d.id) { d.id = randomUUID(); this.rows.push(d); } return d; };
   insert = async (rows: any[]) => rows.forEach((r) => this.rows.push({ id: randomUUID(), errorCode: null, errorMessage: null, ...r }));
-  find = async (o: any = {}) => this.filter(o.where).sort((a, b) => (a.rowNumber ?? 0) - (b.rowNumber ?? 0));
+  find = async (o: any = {}) => this.filter(o.where).sort((a, b) => (a.rowNumber ?? 0) - (b.rowNumber ?? 0)).slice(0, o.take);
   findOne = async (o: any) => this.filter(o.where)[0] ?? null;
   exists = async (o: any) => this.filter(o.where).length > 0;
   findAndCount = async (o: any) => { const r = this.filter(o.where); return [r, r.length]; };
@@ -91,6 +91,14 @@ describe('DriversService', () => {
     expect(d).toMatchObject({ code: 'DRV-00001', phone: '+2348031234567' });
     await expectError(service.create(ada, musa({ fullName: 'Copy' })), 'LICENCE_NUMBER_TAKEN', 'Licence ABC123 is already registered to Musa Bello.');
     await expect(service.create(kofi, musa({ branchId: '00000000-0000-4000-8000-000000000004', phone: '024 123 4567' }))).resolves.toMatchObject({ code: 'DRV-00001' });
+  });
+
+  it('searches who can take a trip, and gives no more than asked for', async () => {
+    const d = await service.create(ada, musa());
+    const other = await service.create(ada, musa({ fullName: 'Emeka Obi', licenceNumber: 'EMK001' }));
+    expect((await service.assignable('t-1', { q: 'emeka' })).map((x) => x.id)).toEqual([other.id]);
+    expect((await service.assignable('t-1', { limit: 1 })).map((x) => x.id)).toEqual([d.id]);
+    expect(await service.assignable('t-1', { q: 'nobody' })).toEqual([]);
   });
 
   it('keeps expired licences out of "assignable" and explains why', async () => {

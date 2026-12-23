@@ -4,7 +4,7 @@
  *
  * Vehicles
  *   GET   /vehicles?branchId=&type=&status=&availability=&q=   vehicles.view
- *   GET   /vehicles/assignable?branchId=&date=                  vehicles.view   active, available, documents valid
+ *   GET   /vehicles/assignable?branchId=&date=&q=&limit=                  vehicles.view   active, available, documents valid
  *   GET   /vehicles/due?days=30&km=1000&branchId=               vehicles.view   services and documents due soon
  *   POST  /vehicles                                             vehicles.manage
  *   GET   /vehicles/:id                                         vehicles.view

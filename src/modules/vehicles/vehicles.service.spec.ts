@@ -112,6 +112,8 @@ describe('VehiclesService', () => {
     await expectError(service.assertAssignable('t-1', v.id), 'VEHICLE_DOCUMENT_MISSING', 'KJA-123-XY has no Insurance document on file.');
     await withDocs(v);
     expect((await service.assignable('t-1', {})).map((x) => x.id)).toEqual([v.id]);
+    expect((await service.assignable('t-1', { q: 'kja', limit: 30 })).map((x) => x.id)).toEqual([v.id]);
+    expect(await service.assignable('t-1', { q: 'abc' })).toEqual([]);
 
     await maintenance.addDocument(ada, v, { documentTypeId: await typeId('Insurance'), expiresAt: '2026-12-01' });
     expect(await service.assignable('t-1', {})).toEqual([]);

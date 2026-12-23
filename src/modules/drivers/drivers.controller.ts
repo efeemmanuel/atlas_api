@@ -2,7 +2,7 @@
  * Driver routes (signed in, under /api/v1). Every route needs the "Fleet and drivers" module on.
  * Only drivers in the caller's branches are visible.
  *   GET  /drivers?branchId=&availability=&status=&licenceExpiringWithinDays=&q=   drivers.view
- *   GET  /drivers/assignable?branchId=&date=     drivers.view    who can take a trip on that date
+ *   GET  /drivers/assignable?branchId=&date=&q=&limit=     drivers.view    who can take a trip on that date
  *   POST /drivers                                drivers.manage
  *   GET  /drivers/:id                            drivers.view
  *   PATCH /drivers/:id                           drivers.manage
