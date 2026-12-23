@@ -11,7 +11,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, IsNull, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
@@ -40,16 +40,33 @@ export class ProductsService {
 
   // ================================================================ products
 
+  /** Counts for the product cards and chips. */
+  async summary(tenantId: string) {
+    const [r] = await this.products.query(
+      `SELECT COUNT(*) AS total,
+              COUNT(*) FILTER (WHERE status = 'active') AS active,
+              COUNT(*) FILTER (WHERE status = 'inactive') AS inactive,
+              COUNT(*) FILTER (WHERE is_batch_tracked AND status = 'active') AS batch,
+              COUNT(*) FILTER (WHERE has_expiry AND status = 'active') AS expiry,
+              COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder
+       FROM products WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)]));
+  }
+
   async list(tenantId: string, query: ListProductsQuery) {
     const base: FindOptionsWhere<Product> = {
       tenantId,
       ...(query.status && { status: query.status }),
+      ...(query.unitCode && { unitCode: query.unitCode }),
+      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : {}),
       ...(query.categoryId && { categoryId: In(await this.withSubCategories(tenantId, query.categoryId)) }),
     };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
     const [data, total] = await this.products.findAndCount({
       where: term ? [{ ...base, name: term }, { ...base, sku: term }, { ...base, barcode: term }] : base,
-      order: { name: 'ASC' },
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'sku' ? { sku: 'ASC' } : { name: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });

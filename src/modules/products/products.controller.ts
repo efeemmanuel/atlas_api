@@ -46,6 +46,13 @@ export class ProductsController {
 
   // ---------------------------------------------------------------- products
 
+  @Get('products/summary')
+  @RequirePermission('products.view')
+  @ApiOperation({ summary: 'Product counts: active, inactive, batch-tracked, with expiry, no reorder level' })
+  summary(@CurrentUser() user: AuthUser) {
+    return this.products.summary(user.tenantId);
+  }
+
   @Get('products')
   @RequirePermission('products.view')
   @ApiOperation({ summary: 'List products' })

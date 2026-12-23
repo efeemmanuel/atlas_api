@@ -32,6 +32,14 @@ function scopeSql(p: Params, column: string, scope: BranchScope) {
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
+/** Fixed ORDER BY strings, picked by name (never user text). */
+const STOCK_ORDER = {
+  product: 's.product_name, s.location_name, s.expires_at NULLS LAST, s.batch_number',
+  available_asc: 's.available ASC, s.product_name',
+  available_desc: 's.available DESC, s.product_name',
+  expiry: 's.expires_at ASC NULLS LAST, s.product_name',
+} as const;
+
 @Injectable()
 export class StockQueriesService {
   constructor(
@@ -49,6 +57,10 @@ export class StockQueriesService {
     if (q.locationId) where += ` AND b.location_id = ${p.add(q.locationId)}`;
     if (q.productId) where += ` AND b.product_id = ${p.add(q.productId)}`;
     if (q.batchId) where += ` AND b.batch_id = ${p.add(q.batchId)}`;
+    if (q.q) where += ` AND (pr.name ILIKE ${p.add(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)} OR pr.sku ILIKE ${p.add(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)})`;
+    if (q.flag === 'expired') where += ` AND bt.expires_at < ${p.add(today())}::date`;
+    if (q.flag === 'expiring') where += ` AND bt.expires_at >= ${p.add(today())}::date AND bt.expires_at < ${p.add(today())}::date + 30`;
+    if (q.flag === 'recalled') where += ` AND bt.status = ${p.add(BatchStatus.RECALLED)}`;
 
     const inner = `
       SELECT b.id, b.product_id, pr.sku, pr.name AS product_name, pr.unit_code, pr.reorder_level,
@@ -67,7 +79,7 @@ export class StockQueriesService {
 
     const rows: any[] = await this.dataSource.query(
       `SELECT s.*, COUNT(*) OVER () AS total_rows FROM (${inner}) s ${outer}
-       ORDER BY s.product_name, s.location_name, s.expires_at NULLS LAST, s.batch_number
+       ORDER BY ${STOCK_ORDER[q.sort ?? 'product']}
        LIMIT ${p.add(q.limit)} OFFSET ${p.add((q.page - 1) * q.limit)}`,
       p.values,
     );
@@ -97,6 +109,28 @@ export class StockQueriesService {
       page: q.page,
       limit: q.limit,
     };
+  }
+
+  /** Counts for the stock cards and chips, within your branches. */
+  async overview(tenantId: string, locationId: string | undefined, scope: BranchScope = 'all') {
+    const p = new Params();
+    let where = `b.tenant_id = ${p.add(tenantId)}` + scopeSql(p, 'b.branch_id', scope);
+    if (locationId) where += ` AND b.location_id = ${p.add(locationId)}`;
+    const day = p.add(today());
+    const [r] = await this.dataSource.query(
+      `WITH t AS (
+         SELECT b.product_id, b.location_id, SUM(b.on_hand) AS on_hand, MAX(pr.reorder_level) AS reorder_level
+         FROM stock_balances b JOIN products pr ON pr.id = b.product_id WHERE ${where} GROUP BY b.product_id, b.location_id)
+       SELECT
+         (SELECT COUNT(DISTINCT product_id) FROM t WHERE on_hand > 0) AS products,
+         (SELECT COALESCE(SUM(on_hand), 0) FROM t) AS units,
+         (SELECT COUNT(*) FROM t WHERE reorder_level IS NOT NULL AND on_hand <= reorder_level) AS low,
+         (SELECT COUNT(*) FROM stock_balances b JOIN batches bt ON bt.id = b.batch_id WHERE ${where} AND b.on_hand > 0 AND bt.expires_at < ${day}::date) AS expired,
+         (SELECT COUNT(*) FROM stock_balances b JOIN batches bt ON bt.id = b.batch_id WHERE ${where} AND b.on_hand > 0 AND bt.expires_at >= ${day}::date AND bt.expires_at < ${day}::date + 30) AS expiring,
+         (SELECT COUNT(*) FROM stock_balances b JOIN batches bt ON bt.id = b.batch_id WHERE ${where} AND b.on_hand > 0 AND bt.status = ${p.add(BatchStatus.RECALLED)}) AS recalled`,
+      p.values,
+    );
+    return { products: Number(r.products), units: Number(r.units), low: Number(r.low), expired: Number(r.expired), expiring: Number(r.expiring), recalled: Number(r.recalled) };
   }
 
   /** One product's totals per location (only locations in scope). */

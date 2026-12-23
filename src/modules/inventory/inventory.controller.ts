@@ -42,7 +42,7 @@ import {
   MovementsQuery,
   OpeningBalancesDto,
   RecallDto,
-  StockQuery,
+  StockOverviewQuery, StockQuery,
   SuggestBatchQuery,
   SummaryQuery,
   UpdateReasonDto,
@@ -88,6 +88,13 @@ export class InventoryController {
   @ApiOperation({ summary: 'Stock per product, location and batch (with low-stock flag)' })
   async list(@CurrentUser() user: AuthUser, @Query() q: StockQuery) {
     return this.queries.stock(user.tenantId, q, await this.scope(user, VIEW));
+  }
+
+  @Get('stock/overview')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Stock counts: products in stock, units, low, expired, expiring in 30 days, recalled' })
+  async overview(@CurrentUser() user: AuthUser, @Query() q: StockOverviewQuery) {
+    return this.queries.overview(user.tenantId, q.locationId, await this.scope(user, VIEW));
   }
 
   @Get('stock/summary')
