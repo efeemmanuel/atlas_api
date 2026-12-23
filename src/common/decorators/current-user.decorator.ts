@@ -2,7 +2,8 @@
  * @CurrentUser() gives a controller the logged-in user taken from the JWT.
  *
  * The tenantId here is the ONLY tenant id the app trusts.
- * Never read a tenant id from the URL, query or body.
+ * Never read a tenant id from the URL, query or body. (Platform admins pick a business with a header,
+ * which JwtStrategy reads only for them; their own @Platform() routes name businesses in the URL.)
  */
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
@@ -10,6 +11,8 @@ export interface AuthUser {
   userId: string;
   tenantId: string;
   email: string;
+  /** A platform admin working inside this business. userId is then their platform admin id, and they may do everything. */
+  platform?: true;
 }
 
 export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionContext): AuthUser => {

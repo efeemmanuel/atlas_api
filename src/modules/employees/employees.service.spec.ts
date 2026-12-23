@@ -83,7 +83,7 @@ describe('EmployeesService', () => {
     };
     const byEntity = new Map<unknown, FakeRepo>([[User, users], [Invitation, invitations], [Tenant, tenants]]);
     const dataSource = { transaction: (work: any) => work({ getRepository: (cls: unknown) => byEntity.get(cls) }) };
-    const settings = { getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings = { getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone, assertRoom: async () => undefined };
     const config = { get: () => 'test' };
     access = {
       isLastActiveAdmin: jest.fn(async () => false),

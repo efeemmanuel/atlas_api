@@ -2,6 +2,7 @@
  * Task tests against a real Postgres database (separate atlas_test_tasks database, emptied every run).
  * Access is faked per person: which permissions they hold and for which branches.
  */
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
@@ -30,7 +31,7 @@ describe('Tasks (real database)', () => {
   const grants = new Map<string, Map<string, BranchScope>>();
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_tasks', [Task, TenantSequence, User]);
+    db = await openTestDb('atlas_test_tasks', [Task, TenantSequence, User, PlatformAdmin]);
     const access = {
       getAccess: async (_t: string, userId: string) => grants.get(userId) ?? new Map(),
       requireScope: async (u: { userId: string }, perm: string) => {

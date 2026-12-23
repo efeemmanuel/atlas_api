@@ -8,6 +8,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 
 
 @Entity('audit_logs')
 @Index(['tenantId', 'createdAt'])
+@Index(['actorUserId', 'createdAt'])
 @Index(['tenantId', 'entityType', 'entityId'])
 export class AuditLog {
   @PrimaryGeneratedColumn('uuid')

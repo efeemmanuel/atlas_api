@@ -1,0 +1,330 @@
+/** Platform admin against a real Postgres: sign-in, packs and plans, bringing in a business, limits, suspension and access. */
+import { ForbiddenException, HttpException, Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { DataSource, EntitySchema } from 'typeorm';
+import { AuditLog } from '../../common/audit/audit-log.entity';
+import { AuditService } from '../../common/audit/audit.service';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { openTestDb } from '../../common/testing/test-db';
+import { AccessService } from '../access/access.service';
+import { RoleAssignment } from '../access/entities/role-assignment.entity';
+import { Role } from '../access/entities/role.entity';
+import { AuthService } from '../auth/auth.service';
+import { PasswordResetToken } from '../auth/entities/password-reset-token.entity';
+import { RefreshToken } from '../auth/entities/refresh-token.entity';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { User } from '../auth/entities/user.entity';
+import { JwtStrategy } from '../auth/jwt.strategy';
+import { BranchesService } from '../branches/branches.service';
+import { Branch } from '../branches/entities/branch.entity';
+import { EmployeesService } from '../employees/employees.service';
+import { Invitation } from '../employees/entities/invitation.entity';
+import { PRESETS } from '../settings/catalog';
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { TenantModule } from '../settings/entities/tenant-module.entity';
+import { SettingsService } from '../settings/settings.service';
+import { CreateTenantDto, ListTenantsQuery } from './dto/platform.dto';
+import { Plan } from './entities/plan.entity';
+import { PlatformAdmin } from './entities/platform-admin.entity';
+import { PlatformSession } from './entities/platform-session.entity';
+import { SectorPack } from './entities/sector-pack.entity';
+import { TenantSetup } from './entities/tenant-setup.entity';
+import { PlatformAuthService } from './platform-auth.service';
+import { PlatformCatalogService } from './platform-catalog.service';
+import { PlatformTenantsService } from './platform-tenants.service';
+import { stepNow, totpAt } from './totp';
+
+/** Only what the counts read. */
+const stub = (name: string) => new EntitySchema({ name, tableName: name, columns: { id: { type: 'uuid', primary: true, generated: 'uuid' }, tenant_id: { type: 'uuid' }, created_at: { type: 'timestamptz', createDate: true } } });
+
+const code = async (p: Promise<unknown>) => {
+  const e = await p.then(() => null, (x) => x);
+  if (!(e instanceof HttpException)) throw e ?? new Error('should have been refused');
+  return (e.getResponse() as { code: string }).code;
+};
+
+describe('Platform admin', () => {
+  jest.setTimeout(60_000);
+  let db: DataSource;
+  let auth: PlatformAuthService, catalog: PlatformCatalogService, tenants: PlatformTenantsService;
+  let settings: SettingsService, branches: BranchesService, employees: EmployeesService, access: AccessService, tenantAuth: AuthService, strategy: JwtStrategy;
+  let efe: AuthUser;
+  const emails: { to: string; html: string }[] = [];
+  let mailWorks = true;
+
+  beforeAll(async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
+    const r = db.getRepository.bind(db);
+    const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
+    const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
+    const mail = { email: async (_t: string, to: string, _s: string, html: string) => (mailWorks && emails.push({ to, html }), { sent: mailWorks }) } as any;
+    const audit = new AuditService(r(AuditLog));
+    settings = new SettingsService(r(OrganisationSettings), r(TenantModule), r(Tenant), db, audit);
+    access = new AccessService(r(Role), r(RoleAssignment), r(User), r(Branch), r(Tenant), settings, audit, r(PlatformAdmin));
+    branches = new BranchesService(r(Branch), settings, audit);
+    tenantAuth = new AuthService(r(User), r(Tenant), r(RefreshToken), r(PasswordResetToken), db, jwt, audit, config, mail, r(PlatformAdmin));
+    employees = new EmployeesService(r(User), r(Invitation), r(Tenant), db, tenantAuth, settings, audit, config, access, mail);
+    auth = new PlatformAuthService(r(PlatformAdmin), r(PlatformSession), jwt, config, audit);
+    catalog = new PlatformCatalogService(r(SectorPack), r(Plan), db, settings, audit);
+    tenants = new PlatformTenantsService(db, catalog, settings, branches, access, tenantAuth, employees, audit);
+    strategy = new JwtStrategy(config, r(User), r(Tenant), r(PlatformAdmin));
+    await catalog.onModuleInit();
+
+    const { email } = await auth.createOrReset('Efe@Atlas.example.com', 'Efe Emmanuel');
+    const admin = await r(PlatformAdmin).findOneByOrFail({ email });
+    efe = { userId: admin.id, tenantId: '', email, platform: true };
+  });
+  afterAll(() => db?.destroy());
+
+  const pack = async (name: string) => (await catalog.listPacks()).find((p) => p.name === name)!;
+  const on = async (id: string) => (await settings.listModules(id)).filter((m) => m.enabled).map((m) => m.key).sort();
+  let n = 0;
+  const bringIn = async (change: Partial<CreateTenantDto> = {}) => {
+    n++;
+    const dto = { name: `Business ${n}`, country: 'NG', setup: { packIds: [(await pack('Distributor')).id] }, admin: { fullName: 'Ada Okafor', email: `ada${n}@business.example.com` }, ...change };
+    return { ...(await tenants.create(efe, dto as CreateTenantDto)), email: dto.admin.email };
+  };
+  const tokenIn = (html: string) => decodeURIComponent(/token=([^"]+)"/.exec(html)![1]);
+  const join = (email: string) => employees.acceptInvitation({ token: tokenIn(emails.filter((e) => e.to === email).at(-1)!.html), password: 'Lagos2026secure' });
+
+  describe('sign-in', () => {
+    const email = 'ngozi@atlas.example.com';
+    const now = () => totpAt(secret, stepNow());
+    let secret: string, temporary: string;
+
+    it('first sign-in sets an authenticator app and a new password', async () => {
+      temporary = (await auth.createOrReset(email, 'Ngozi Eze')).password;
+      const first = await auth.login({ email, password: temporary });
+      secret = (first as any).setUp.key;
+      expect((await auth.login({ email, password: temporary }) as any).setUp.key).toBe(secret); // same key if the page is reloaded
+      expect(first).not.toHaveProperty('accessToken');
+      expect(await code(auth.setUp({ email, password: temporary, newPassword: 'Abuja2026strong', code: '000000' }))).toBe('CODE_WRONG');
+      const done = await auth.setUp({ email, password: temporary, newPassword: 'Abuja2026strong', code: totpAt(secret, stepNow() - 1) });
+      expect(done.accessToken).toBeTruthy();
+      expect(await code(auth.login({ email, password: temporary }))).toBe('INVALID_CREDENTIALS');
+    });
+
+    it('needs the code every time, and a code works once', async () => {
+      expect(await code(auth.login({ email, password: 'Abuja2026strong' }))).toBe('CODE_REQUIRED');
+      const c = now();
+      const both = await Promise.allSettled([auth.login({ email, password: 'Abuja2026strong', code: c }), auth.login({ email, password: 'Abuja2026strong', code: c })]);
+      expect(both.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+      expect(await code(auth.login({ email, password: 'Abuja2026strong', code: c }))).toBe('CODE_WRONG');
+    });
+
+    it('swaps the refresh token, and signs out everywhere if an old one comes back', async () => {
+      await db.getRepository(PlatformAdmin).update({ email }, { totpLastStep: 0 });
+      const a = (await auth.login({ email, password: 'Abuja2026strong', code: now() })) as { refreshToken: string };
+      const b = await auth.refresh(a.refreshToken);
+      expect(await code(auth.refresh(a.refreshToken))).toBe('REFRESH_TOKEN_INVALID');
+      expect(await code(auth.refresh(b.refreshToken))).toBe('REFRESH_TOKEN_INVALID');
+    });
+
+    it('locks after five wrong codes, even with many at once', async () => {
+      await Promise.allSettled(Array.from({ length: 5 }, () => auth.login({ email, password: 'Abuja2026strong', code: '000000' })));
+      expect(await code(auth.login({ email, password: 'Abuja2026strong', code: now() }))).toBe('TOO_MANY_ATTEMPTS');
+    });
+
+    it('a reset on the server gives a fresh start', async () => {
+      const { password, reset } = await auth.createOrReset(email);
+      expect(reset).toBe(true);
+      expect((await auth.login({ email, password }) as any).setUp.key).not.toBe(secret);
+    });
+  });
+
+  describe('bringing in a business', () => {
+    it('sets it up from its packs, together, and the first person to join is the owner with every permission', async () => {
+      const t = await bringIn({ setup: { packIds: [(await pack('Transport company')).id, (await pack('Retailer')).id] }, branding: { brandColor: '#7c3aed' } });
+      expect(t.invitation).toMatchObject({ emailSent: true });
+      expect(t.invitation).not.toHaveProperty('link');
+      expect(await on(t.id)).toEqual([...new Set([...PRESETS.transport, ...PRESETS.retailer])].sort());
+      expect((await settings.getOrganisation(t.id))).toMatchObject({ currency: 'NGN', brandColor: '#7c3aed', theme: 'glass' });
+      expect(await tenants.get(t.id)).toMatchObject({ state: 'waiting', owner: null });
+
+      const { user } = await join(t.email);
+      expect(user.isOwner).toBe(true);
+      expect((await access.getAccess(t.id, user.id)).get('settings.manage')).toBe('all');
+      expect(await tenants.get(t.id)).toMatchObject({ state: 'active', people: 1, owner: { email: t.email }, month: { orders: 0, shipments: 0 } });
+    });
+
+    it('a second administrator does not become an owner', async () => {
+      const t = await bringIn();
+      await tenants.inviteAdmin(efe, t.id, { fullName: 'Obi Nwosu', email: 'obi2@business.example.com' });
+      expect((await join(t.email)).user.isOwner).toBe(true);
+      expect((await join('obi2@business.example.com')).user.isOwner).toBe(false);
+    });
+
+    it('gives the link only when the email could not go out', async () => {
+      mailWorks = false;
+      const t = await bringIn();
+      mailWorks = true;
+      expect(t.invitation).toMatchObject({ emailSent: false, link: expect.stringContaining('http://web/accept-invite?token=') });
+    });
+
+    it('nothing is created when something is wrong', async () => {
+      const before = await db.getRepository(Tenant).count();
+      const t = await bringIn();
+      await join(t.email);
+      expect(await code(bringIn({ admin: { fullName: 'Ada Okafor', email: t.email } }))).toBe('EMAIL_ALREADY_REGISTERED');
+      expect(await code(bringIn({ admin: { fullName: 'Ada Okafor', email: 'new@x.example.com', phone: '12' } }))).toBe('INVALID_PHONE');
+      expect(await code(bringIn({ setup: { packIds: ['00000000-0000-4000-8000-000000000000'] } }))).toBe('PACK_NOT_FOUND');
+      expect(await db.getRepository(Tenant).count()).toBe(before + 1);
+    });
+
+    it('two with the same name at the same moment both get in', async () => {
+      const made = await Promise.all([bringIn({ name: 'Eze Foods' }), bringIn({ name: 'Eze Foods' })]);
+      const slugs = (await db.getRepository(Tenant).findBy(made.map((m) => ({ id: m.id })))).map((t) => t.slug).sort();
+      expect(slugs).toEqual(['eze-foods', 'eze-foods-2']);
+    });
+  });
+
+  describe('packs and plans', () => {
+    it('changing a pack in use asks who gets it: everyone or only new businesses', async () => {
+      const p = await catalog.createPack(efe, { name: 'Cold chain', features: ['products', 'locations', 'inventory'] });
+      const a = await bringIn({ setup: { packIds: [p.id] } });
+      expect(await code(catalog.updatePack(efe, p.id, { features: ['products', 'fleet'] }))).toBe('CHOOSE_WHO');
+      await catalog.updatePack(efe, p.id, { name: 'Cold storage' }); // no feature changes: nothing to ask
+
+      await catalog.updatePack(efe, p.id, { features: ['products', 'fleet'], applyTo: 'new' });
+      expect(await on(a.id)).toEqual(['inventory', 'locations', 'products']);
+      const b = await bringIn({ setup: { packIds: [p.id] } });
+      expect(await on(b.id)).toEqual(['fleet', 'products']);
+
+      await catalog.updatePack(efe, p.id, { features: ['customers'], applyTo: 'all' });
+      expect(await on(b.id)).toEqual(['customers']);
+    });
+
+    it('a plan holds back features, and "only new" keeps the old price and limits', async () => {
+      const plan = await catalog.createPlan(efe, { name: 'Growth', price: 50000, maxUsers: 5, features: ['fleet', 'shipments'] });
+      const t = await bringIn({ setup: { packIds: [(await pack('Transport company')).id], planId: plan.id } });
+      expect(await on(t.id)).toEqual(['fleet', 'shipments']);
+      await catalog.updatePlan(efe, plan.id, { price: 80000, maxUsers: 3, features: null, applyTo: 'new' });
+      expect(await tenants.get(t.id)).toMatchObject({ price: 50000, use: { maxUsers: 5 } });
+      expect(await on(t.id)).toEqual(['fleet', 'shipments']);
+      expect(await code(catalog.updatePlan(efe, plan.id, { currency: 'USD', applyTo: 'new' }))).toBe('COPY_INSTEAD');
+      await catalog.updatePlan(efe, plan.id, { maxBranches: 2, applyTo: 'all' });
+      expect(await tenants.get(t.id)).toMatchObject({ use: { maxBranches: 2, maxUsers: 5 } });
+    });
+
+    it('one in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {
+      const p = await catalog.createPack(efe, { name: 'Haulage', features: ['fleet'] });
+      const t = await bringIn({ setup: { packIds: [p.id] } });
+      expect(await code(catalog.deletePack(efe, p.id))).toBe('IN_USE');
+      await catalog.updatePack(efe, p.id, { status: 'retired' as any });
+      expect(await code(bringIn({ setup: { packIds: [p.id] } }))).toBe('RETIRED');
+      await tenants.changeSetup(efe, t.id, { packIds: [p.id], features: { reports: true } });
+      expect(await on(t.id)).toEqual(['fleet', 'reports']);
+      expect(await code(catalog.createPack(efe, { name: 'HAULAGE', features: [] }))).toBe('NAME_TAKEN');
+    });
+
+    it('a business from before packs existed keeps exactly what it had', async () => {
+      const t = await bringIn();
+      await db.getRepository(TenantSetup).delete({ tenantId: t.id });
+      await db.getRepository(OrganisationSettings).update({ tenantId: t.id }, { sectorPreset: 'transport' as any });
+      await db.transaction((m) => settings.setModules(m, t.id, ['fleet', 'shipments', 'products'], null));
+      await catalog.onModuleInit();
+      const { setup } = await tenants.get(t.id);
+      expect(setup.packIds).toEqual([(await pack('Transport company')).id]);
+      await tenants.changeSetup(efe, t.id, setup); // worked out again from the setup: the same
+      expect(await on(t.id)).toEqual(['fleet', 'products', 'shipments']);
+    });
+  });
+
+  it('limits: people and branches stop at what the business may have', async () => {
+    const t = await bringIn({ setup: { packIds: [], limits: { maxUsers: 2, maxBranches: 1 } } });
+    const { user } = await join(t.email);
+    const ada: AuthUser = { userId: user.id, tenantId: t.id, email: user.email };
+    await employees.invite(ada, { fullName: 'Tunde Bello', email: 'tunde@limits.example.com' });
+    expect(await code(employees.invite(ada, { fullName: 'Kemi Ade', email: 'kemi@limits.example.com' }))).toBe('LIMIT_REACHED');
+    expect(await code(employees.create(ada, { fullName: 'Kemi Ade', email: 'kemi@limits.example.com' }))).toBe('LIMIT_REACHED');
+    await join('tunde@limits.example.com'); // the invitation already held the place
+    expect(await code(branches.create(ada, { code: 'KAN', name: 'Kano' }))).toBe('LIMIT_REACHED');
+    await tenants.changeSetup(efe, t.id, { packIds: [], limits: { maxBranches: null } });
+    await expect(branches.create(ada, { code: 'KAN', name: 'Kano' })).resolves.toBeDefined();
+  });
+
+  it('suspending locks people out at once, a platform admin can still go in, and reactivating restores it', async () => {
+    const t = await bringIn();
+    const { user } = await join(t.email);
+    const asUser = () => strategy.validate({ headers: {} } as any, { sub: user.id, tid: t.id });
+    await expect(asUser()).resolves.toMatchObject({ tenantId: t.id });
+    await tenants.suspend(efe, t.id, 'Two months unpaid');
+    await expect(asUser()).rejects.toThrow();
+    expect(await code(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' }))).toBe('TENANT_SUSPENDED');
+    expect(await code(tenants.suspend(efe, t.id, 'again'))).toBe('ALREADY_SUSPENDED');
+    await expect(strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, { sub: efe.userId, platform: true })).resolves.toMatchObject({ tenantId: t.id, platform: true });
+    expect(await tenants.reactivate(efe, t.id)).toMatchObject({ state: 'active', suspendedReason: null });
+    await expect(asUser()).resolves.toBeDefined();
+  });
+
+  it('access: everything inside a business for a platform admin, nothing platform for its people', async () => {
+    const t = await bringIn();
+    const { user } = await join(t.email);
+    expect((await access.getAccess(t.id, efe.userId)).get('employees.invite')).toBe('all');
+    // A business user can't pick another business with the header.
+    const other = await bringIn();
+    expect(await strategy.validate({ headers: { 'x-atlas-tenant': other.id } } as any, { sub: user.id, tid: t.id })).toMatchObject({ tenantId: t.id });
+    await expect(strategy.validate({ headers: { 'x-atlas-tenant': "x' OR 1=1" } } as any, { sub: efe.userId, platform: true })).rejects.toThrow();
+    // Someone who isn't a platform admin can't claim to be one, and a switched-off admin is out at once.
+    await expect(strategy.validate({ headers: {} } as any, { sub: user.id, platform: true })).rejects.toThrow();
+    await db.getRepository(PlatformAdmin).update(efe.userId, { active: false });
+    await expect(strategy.validate({ headers: {} } as any, { sub: efe.userId, platform: true })).rejects.toThrow();
+    expect((await access.getAccess(t.id, efe.userId)).size).toBe(0);
+    await db.getRepository(PlatformAdmin).update(efe.userId, { active: true });
+
+    const guard = (platformRoute: boolean, u: AuthUser) => {
+      const g = new JwtAuthGuard({ getAllAndOverride: (k: string) => k === 'isPlatform' && platformRoute } as any);
+      jest.spyOn(Object.getPrototypeOf(JwtAuthGuard.prototype), 'canActivate').mockResolvedValueOnce(true);
+      return g.canActivate({ switchToHttp: () => ({ getRequest: () => ({ user: u }) }), getHandler: () => 0, getClass: () => 0 } as any);
+    };
+    await expect(guard(true, { userId: user.id, tenantId: t.id, email: '' })).rejects.toThrow(ForbiddenException);
+    await expect(guard(false, efe)).rejects.toThrow(ForbiddenException);
+    await expect(guard(true, efe)).resolves.toBe(true);
+    await expect(guard(false, { ...efe, tenantId: t.id })).resolves.toBe(true);
+  });
+
+  it('sign-in help: unlock, a reset link by email, resend and cancel invitations', async () => {
+    const t = await bringIn();
+    const { user } = await join(t.email);
+    await db.getRepository(User).update(user.id, { lockedUntil: new Date(Date.now() + 600_000) });
+    expect((await tenants.people(t.id, { page: 1, limit: 25 })).data).toMatchObject([{ locked: true, isOwner: true, roles: 'Administrator' }]);
+    await tenants.unlock(efe, t.id, user.id);
+    await expect(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' })).resolves.toBeDefined();
+
+    expect(await tenants.sendPasswordReset(efe, t.id, user.id)).toEqual({ emailSent: true });
+    await tenantAuth.resetPassword({ token: tokenIn(emails.at(-1)!.html), newPassword: 'Kano2026strong' });
+    const other = await bringIn();
+    expect(await code(tenants.unlock(efe, other.id, user.id))).toBe('PERSON_NOT_FOUND');
+
+    const inv = other.invitation;
+    await tenants.resendInvitation(efe, other.id, inv.id);
+    await tenants.revokeInvitation(efe, other.id, inv.id);
+    expect((await tenants.people(other.id, { page: 1, limit: 25 })).invitations).toEqual([]);
+  });
+
+  it('list, search, overview and the activity log', async () => {
+    const q = (x: Partial<ListTenantsQuery>) => tenants.list(Object.assign(new ListTenantsQuery(), x));
+    const t = await bringIn({ name: 'Zuma 100% Haulage' });
+    expect((await q({ q: '100% h' })).data.map((r: any) => r.id)).toEqual([t.id]);
+    expect((await q({ q: '%' })).total).toBe(1); // a % is just a character
+    await join(t.email);
+    expect((await q({ q: t.email })).total).toBe(1);
+    expect((await q({ status: 'waiting' })).data.every((r: any) => r.people === 0)).toBe(true);
+    await db.query(`UPDATE refresh_tokens SET created_at = now() - interval '40 days' WHERE tenant_id = $1`, [t.id]);
+    expect((await q({ status: 'quiet' })).data.map((r: any) => r.id)).toEqual([t.id]);
+    const byPack = await q({ packId: (await pack('Distributor')).id, sort: 'name', limit: 100 });
+    expect(byPack.total).toBe((await pack('Distributor')).tenants);
+
+    const o = await tenants.overview();
+    expect(o.active + o.quiet + o.waiting + o.suspended).toBe(o.total);
+    expect(o.months).toHaveLength(6);
+    expect(o.months.at(-1).tenants).toBe(o.newThisMonth);
+
+    await tenants.enter(efe, t.id);
+    await branches.create({ ...efe, tenantId: t.id }, { code: 'ABJ', name: 'Abuja' });
+    const log = await tenants.activity({ page: 1, limit: 25, tenantId: t.id });
+    expect(log.data.slice(0, 2)).toMatchObject([{ action: 'branch.created', admin: 'Efe Emmanuel', tenant: 'Zuma 100% Haulage' }, { action: 'platform.entered' }]);
+  });
+});

@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { SettingsModule } from '../settings/settings.module';
 import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
@@ -12,7 +13,7 @@ import { Role } from './entities/role.entity';
 import { PermissionGuard } from './permission.guard';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Role, RoleAssignment, User, Branch, Tenant]), SettingsModule],
+  imports: [TypeOrmModule.forFeature([Role, RoleAssignment, User, Branch, Tenant, PlatformAdmin]), SettingsModule],
   controllers: [AccessController],
   providers: [AccessService, PermissionGuard],
   // Registration, branches and employees use AccessService; AppModule registers PermissionGuard globally.

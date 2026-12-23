@@ -66,6 +66,7 @@ describe('BranchesService', () => {
     const settings = {
       getOrganisation: async () => ({ country: 'NG' }),
       normalisePhone: SettingsService.prototype.normalisePhone,
+      assertRoom: async () => undefined, // limits are tested in platform.db.spec.ts
     };
     audit = { record: jest.fn() };
     service = new BranchesService(repo as any, settings as any, audit as unknown as AuditService);

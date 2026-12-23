@@ -1,11 +1,10 @@
 /**
- * AuthController: the HTTP routes for sign-up and sign-in.
+ * AuthController: the HTTP routes for signing in.
  *
  * Controllers stay thin: read the request, call the service, return the result.
  * All rules live in AuthService.
  *
  * Routes (all under /api/v1):
- *   POST /auth/register         public
  *   POST /auth/login            public, rate-limited
  *   POST /auth/refresh          public (uses the refresh token)
  *   POST /auth/logout           signed in
@@ -17,7 +16,6 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post } from '@nestjs/c
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
@@ -28,7 +26,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto/auth.dto';
+import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RefreshTokenDto, ResetPasswordDto } from './dto/auth.dto';
 import { AuthResponse, AuthTokensResponse, MeResponse, MessageResponse } from './dto/auth-response.dto';
 import { AuthService } from './auth.service';
 
@@ -39,16 +37,6 @@ const STRICT = { default: { limit: 5, ttl: 60_000 } };
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
-
-  @Public()
-  @Post('register')
-  @ApiOperation({ summary: 'Register a new business and its first user (becomes the owner)' })
-  @ApiOkResponse({ type: AuthResponse })
-  @ApiBadRequestResponse({ description: 'VALIDATION_FAILED' })
-  @ApiConflictResponse({ description: 'EMAIL_ALREADY_REGISTERED' })
-  register(@Body() dto: RegisterDto, @Ip() ip: string): Promise<AuthResponse> {
-    return this.auth.register(dto, ip);
-  }
 
   @Public()
   @Throttle(STRICT)
@@ -100,7 +88,7 @@ export class AuthController {
   @ApiOkResponse({ type: MeResponse })
   @ApiUnauthorizedResponse({ description: 'UNAUTHENTICATED' })
   me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
-    return this.auth.me(user.userId);
+    return this.auth.me(user);
   }
 
   @Public()

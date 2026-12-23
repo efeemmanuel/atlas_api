@@ -100,15 +100,3 @@ export class UpdateOrganisationDto {
   @IsOptional() @ValidateNested() @Type(() => OperationalSettingsDto)
   settings?: OperationalSettingsDto;
 }
-
-export class ToggleModuleDto {
-  @ApiProperty() @IsBoolean() enabled: boolean;
-}
-
-const PRESET_KEYS = Object.values(SectorPreset).filter((p) => p !== SectorPreset.CUSTOM);
-
-export class ApplyPresetDto {
-  @ApiProperty({ enum: PRESET_KEYS })
-  @IsIn(PRESET_KEYS, { message: `Preset must be one of: ${PRESET_KEYS.join(', ')}.` })
-  preset: Exclude<SectorPreset, SectorPreset.CUSTOM>;
-}

@@ -18,6 +18,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows.
 - Guards in order: Throttler, JwtAuthGuard, ModuleGuard (`@RequireModule`), PermissionGuard
   (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
+- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create
+  businesses, set packs, plans, features and limits, and suspend. Inside a business (x-atlas-tenant header) they have every permission,
+  so a user id in a record may be a platform admin's: join `platform_admins` where names are shown.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.

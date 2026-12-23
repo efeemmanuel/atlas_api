@@ -1,10 +1,9 @@
 /**
- * SettingsService: the business profile, module switches and sector presets.
+ * SettingsService: the business profile, and the features and limits it has.
  *
  * Rules:
  *  - Who may view or change settings is checked on the routes (@RequirePermission).
- *  - A module can't be switched on before the modules it needs.
- *  - A module can't be switched off while other modules that need it are on.
+ *  - Features, packs, plans and limits are set only by the platform admin (modules/platform). The business sees them.
  *  - Switching off never deletes data.
  *  - Every change goes to the audit log.
  */
@@ -15,8 +14,8 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
-import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, PRESETS, SectorPreset, dependentsOf, findCountry, findModule } from './catalog';
-import { ApplyPresetDto, UpdateOrganisationDto } from './dto/settings.dto';
+import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry } from './catalog';
+import { UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
@@ -101,63 +100,38 @@ export class SettingsService {
     }));
   }
 
-  async toggleModule(user: AuthUser, key: string, enabled: boolean) {
-    const module = findModule(key);
-    if (!module) throw SettingsErrors.unknownModule(key);
-
-    const on = await this.enabledKeys(user.tenantId);
-    if (enabled) {
-      const missing = module.requires.filter((k) => !on.has(k));
-      if (missing.length) throw SettingsErrors.dependencyMissing(module.name, missing.map(nameOf));
-    } else {
-      const blocking = dependentsOf(key).filter((k) => on.has(k));
-      if (blocking.length) throw SettingsErrors.hasDependents(module.name, blocking.map(nameOf));
-    }
-
-    await this.dataSource.transaction(async (manager) => {
-      await manager.getRepository(TenantModule).upsert(
-        { tenantId: user.tenantId, moduleKey: key, enabled, updatedBy: user.userId },
-        ['tenantId', 'moduleKey'],
-      );
-      // A hand-picked set of modules no longer matches a preset.
-      await manager.getRepository(OrganisationSettings).update({ tenantId: user.tenantId }, { sectorPreset: SectorPreset.CUSTOM });
-    });
-
-    await this.audit.record({
-      tenantId: user.tenantId,
-      actorUserId: user.userId,
-      action: enabled ? 'settings.module_enabled' : 'settings.module_disabled',
-      entityType: 'module',
-      details: { module: key },
-    });
-    return this.listModules(user.tenantId);
+  /** Exactly these features on, the rest off. No data is deleted. Only modules/platform calls this. */
+  async setModules(manager: EntityManager, tenantId: string, on: string[], by: string | null) {
+    await manager.getRepository(TenantModule).upsert(
+      MODULE_KEYS.map((key) => ({ tenantId, moduleKey: key, enabled: on.includes(key), updatedBy: by })),
+      ['tenantId', 'moduleKey'],
+    );
   }
 
-  /** Switches on exactly the preset's modules and switches the rest off (no data is deleted). */
-  async applyPreset(user: AuthUser, { preset }: ApplyPresetDto) {
-    await this.getOrganisation(user.tenantId); // make sure the settings row exists
-    const wanted = new Set(PRESETS[preset]);
-
-    await this.dataSource.transaction(async (manager) => {
-      await manager.getRepository(TenantModule).upsert(
-        MODULE_KEYS.map((key) => ({ tenantId: user.tenantId, moduleKey: key, enabled: wanted.has(key), updatedBy: user.userId })),
-        ['tenantId', 'moduleKey'],
-      );
-      await manager.getRepository(OrganisationSettings).update({ tenantId: user.tenantId }, { sectorPreset: preset });
-    });
-
-    await this.audit.record({
-      tenantId: user.tenantId,
-      actorUserId: user.userId,
-      action: 'settings.preset_applied',
-      entityType: 'organisation_settings',
-      entityId: user.tenantId,
-      details: { preset },
-    });
-    return this.listModules(user.tenantId);
+  /** What the platform admin gave this business: its packs, plan and limits, and how much of them is used. */
+  async getPlan(tenantId: string) {
+    const [row] = await this.dataSource.query(
+      `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
+              l.name AS plan,
+              CASE WHEN s.limits ? 'maxUsers' THEN (s.limits->>'maxUsers')::int ELSE l.max_users END AS "maxUsers",
+              CASE WHEN s.limits ? 'maxBranches' THEN (s.limits->>'maxBranches')::int ELSE l.max_branches END AS "maxBranches",
+              (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.status <> 'deactivated')::int
+                + (SELECT count(*) FROM invitations i WHERE i.tenant_id = t.id AND i.status = 'pending' AND i.expires_at > now())::int AS users,
+              (SELECT count(*) FROM branches b WHERE b.tenant_id = t.id AND b.status = 'active')::int AS branches
+         FROM tenants t LEFT JOIN tenant_setups s ON s.tenant_id = t.id LEFT JOIN plans l ON l.id = s.plan_id
+        WHERE t.id = $1`,
+      [tenantId],
+    );
+    return { packs: (row?.packs ?? []) as string[], plan: (row?.plan ?? null) as string | null, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
-  /** Used by ModuleGuard on routes marked @RequireModule(). */
+  /** Refuses one more person (an open invitation holds a place) or one more active branch than the business may have. */
+  async assertRoom(tenantId: string, kind: 'users' | 'branches') {
+    const p = await this.getPlan(tenantId);
+    const max = kind === 'users' ? p.maxUsers : p.maxBranches;
+    if (max !== null && p[kind] >= max) throw SettingsErrors.limitReached(kind, max);
+  }
+
   /** The business's yes/no rules, with defaults for keys added after it registered. */
   async getOperational(tenantId: string): Promise<OperationalSettings> {
     return { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
@@ -171,6 +145,7 @@ export class SettingsService {
     if ((await this.getOperational(tenantId))[step]) throw SettingsErrors.checkRequired();
   }
 
+  /** Used by ModuleGuard on routes marked @RequireModule(). */
   async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
     return this.tenantModules.exists({ where: { tenantId, moduleKey: key, enabled: true } });
   }
@@ -217,7 +192,6 @@ export class SettingsService {
   }
 }
 
-const nameOf = (key: string) => findModule(key)?.name ?? key;
 
 /** Removes keys whose value is undefined (fields the client didn't send). */
 function withoutUndefined<T extends object>(obj: T): T {

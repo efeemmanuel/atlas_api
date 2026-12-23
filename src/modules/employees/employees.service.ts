@@ -38,7 +38,7 @@ import {
   UpdateEmployeeDto,
 } from './dto/employee.dto';
 import { EmployeeErrors } from './employees.errors';
-import { Invitation, InvitationStatus } from './entities/invitation.entity';
+import { Invitation, InvitationAccess, InvitationStatus } from './entities/invitation.entity';
 
 export const INVITE_DAYS = 7;
 const PG_UNIQUE_VIOLATION = '23505';
@@ -99,6 +99,7 @@ export class EmployeesService {
    */
   async create(user: AuthUser, dto: CreateEmployeeDto) {
     await this.assertEmailFree(dto.email);
+    await this.settings.assertRoom(user.tenantId, 'users');
 
     const temporaryPassword = dto.temporaryPassword ?? generateTemporaryPassword();
     const employee = this.users.create({
@@ -145,6 +146,7 @@ export class EmployeesService {
   async reactivate(user: AuthUser, id: string): Promise<User> {
     const employee = await this.get(user.tenantId, id);
     if (employee.status !== UserStatus.DEACTIVATED) throw EmployeeErrors.alreadyActive(employee.fullName);
+    await this.settings.assertRoom(user.tenantId, 'users');
 
     Object.assign(employee, { status: UserStatus.ACTIVE, deactivatedAt: null });
     await this.users.update({ id, tenantId: user.tenantId }, { status: employee.status, deactivatedAt: null });
@@ -154,7 +156,7 @@ export class EmployeesService {
 
   // ============================================================= invitations
 
-  async invite(user: AuthUser, dto: InviteEmployeeDto): Promise<Invitation & { emailSent: boolean }> {
+  async invite(user: AuthUser, dto: InviteEmployeeDto & { access?: InvitationAccess }): Promise<InvitationSent> {
     if (dto.access?.roles?.length) await this.access.requireScope(user, 'roles.manage');
     await this.assertEmailFree(dto.email);
     // Roles and branches named on the invite must exist now (they are applied on accept).
@@ -165,6 +167,7 @@ export class EmployeesService {
       where: { tenantId: user.tenantId, email: dto.email, status: InvitationStatus.PENDING, expiresAt: MoreThan(new Date()) },
     });
     if (pending) throw EmployeeErrors.invitationPending(dto.email);
+    await this.settings.assertRoom(user.tenantId, 'users');
 
     const token = newToken();
     const invitation = await this.invitations.save(
@@ -179,9 +182,9 @@ export class EmployeesService {
         expiresAt: daysFromNow(INVITE_DAYS),
       }),
     );
-    const emailSent = await this.sendInvite(invitation, token);
-    await this.record(user, 'invitation.sent', 'invitation', invitation.id, { email: invitation.email, emailSent });
-    return Object.assign(withEffectiveStatus(invitation), { emailSent });
+    const sending = await this.sendInvite(invitation, token);
+    await this.record(user, 'invitation.sent', 'invitation', invitation.id, { email: invitation.email, emailSent: sending.sent });
+    return withSending(user, invitation, sending);
   }
 
   async listInvitations(tenantId: string, query: ListInvitationsQuery) {
@@ -202,17 +205,18 @@ export class EmployeesService {
   }
 
   /** New link and a fresh 7 days. Works for pending and expired invites. */
-  async resendInvitation(user: AuthUser, id: string): Promise<Invitation & { emailSent: boolean }> {
+  async resendInvitation(user: AuthUser, id: string): Promise<InvitationSent> {
     const invitation = await this.getInvitation(user.tenantId, id);
     if (invitation.status !== InvitationStatus.PENDING) throw EmployeeErrors.invitationClosed(invitation.status);
     await this.assertEmailFree(invitation.email);
+    if (invitation.expiresAt <= new Date()) await this.settings.assertRoom(user.tenantId, 'users'); // an expired one gave its place back
 
     const token = newToken();
     Object.assign(invitation, { tokenHash: sha256(token), expiresAt: daysFromNow(INVITE_DAYS) });
     await this.invitations.update({ id, tenantId: user.tenantId }, { tokenHash: invitation.tokenHash, expiresAt: invitation.expiresAt });
-    const emailSent = await this.sendInvite(invitation, token);
-    await this.record(user, 'invitation.resent', 'invitation', id, { email: invitation.email, emailSent });
-    return Object.assign(withEffectiveStatus(invitation), { emailSent });
+    const sending = await this.sendInvite(invitation, token);
+    await this.record(user, 'invitation.resent', 'invitation', id, { email: invitation.email, emailSent: sending.sent });
+    return withSending(user, invitation, sending);
   }
 
   async revokeInvitation(user: AuthUser, id: string): Promise<Invitation> {
@@ -274,6 +278,7 @@ export class EmployeesService {
             fullName: invitation.fullName,
             phone: invitation.phone,
             passwordHash,
+            isOwner: !!invitation.access?.owner && !(await users.exists({ where: { tenantId: invitation.tenantId, isOwner: true } })),
           }),
         );
         // Give them the roles and branches the inviter chose.
@@ -318,7 +323,7 @@ export class EmployeesService {
   }
 
   /** Emails the invitation link and says whether it went out. In development, when nothing could be sent, the token is logged instead (never returned). */
-  private async sendInvite(invitation: Invitation, token: string): Promise<boolean> {
+  private async sendInvite(invitation: Invitation, token: string): Promise<{ sent: boolean; url: string }> {
     const tenant = await this.tenants.findOne({ where: { id: invitation.tenantId } });
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/accept-invite?token=${encodeURIComponent(token)}`;
     const r = await this.messaging.email(
@@ -330,7 +335,7 @@ export class EmployeesService {
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') {
       this.logger.warn(`[DEV ONLY] Invitation token for ${invitation.email}: ${token}`);
     }
-    return r.sent;
+    return { sent: r.sent, url };
   }
 
   private async saveUserCatchingDuplicate(user: User): Promise<User> {
@@ -353,6 +358,11 @@ export class EmployeesService {
 }
 
 // ------------------------------------------------------------------ small helpers
+
+/** `link` is there only for a platform admin when the email didn't go out, so a new business isn't stuck without email set up. */
+type InvitationSent = Invitation & { emailSent: boolean; link?: string };
+const withSending = (user: AuthUser, invitation: Invitation, { sent, url }: { sent: boolean; url: string }): InvitationSent =>
+  Object.assign(withEffectiveStatus(invitation), { emailSent: sent, ...(user.platform && !sent && { link: url }) });
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const newToken = () => randomBytes(32).toString('base64url');

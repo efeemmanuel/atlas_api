@@ -13,17 +13,12 @@ import { RefreshToken } from './entities/refresh-token.entity';
 import { Tenant } from './entities/tenant.entity';
 import { User } from './entities/user.entity';
 import { JwtStrategy } from './jwt.strategy';
-import { SettingsModule } from '../settings/settings.module';
-import { BranchesModule } from '../branches/branches.module';
-import { AccessModule } from '../access/access.module';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Tenant, User, RefreshToken, PasswordResetToken]),
+    TypeOrmModule.forFeature([Tenant, User, RefreshToken, PasswordResetToken, PlatformAdmin]),
     PassportModule,
-    SettingsModule, // registration creates the business's default settings...
-    BranchesModule, // ...its default branch...
-    AccessModule, // ...and the Administrator role for the owner
     // Access tokens: secret and lifetime come from .env.
     JwtModule.registerAsync({
       inject: [ConfigService],

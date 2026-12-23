@@ -2,25 +2,22 @@
  * Routes (all signed in, under /api/v1):
  *   GET   /settings/organisation        settings.view    business profile
  *   PATCH /settings/organisation        settings.manage
- *   GET   /settings/modules             settings.view    every module with on/off
- *   PATCH /settings/modules/:key        settings.manage  body { enabled }
- *   POST  /settings/preset              settings.manage  body { preset }
+ *   GET   /settings/modules             settings.view    every feature, on or off
+ *   GET   /settings/plan                settings.view    packs, plan and limits (set by the platform admin)
  *   GET   /countries                    supported countries and their defaults
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Patch } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiForbiddenResponse,
-  ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
-  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
-import { ApplyPresetDto, ToggleModuleDto, UpdateOrganisationDto } from './dto/settings.dto';
+import { UpdateOrganisationDto } from './dto/settings.dto';
 import { SettingsService } from './settings.service';
 
 @ApiTags('Settings')
@@ -78,23 +75,11 @@ export class SettingsController {
     return this.settings.listModules(user.tenantId);
   }
 
-  @Patch('settings/modules/:key')
-  @RequirePermission('settings.manage')
-  @ApiOperation({ summary: 'Switch a module on or off' })
-  @ApiNotFoundResponse({ description: 'MODULE_NOT_FOUND' })
-  @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
-  @ApiUnprocessableEntityResponse({ description: 'MODULE_DEPENDENCY_MISSING or MODULE_HAS_DEPENDENTS' })
-  toggleModule(@CurrentUser() user: AuthUser, @Param('key') key: string, @Body() dto: ToggleModuleDto) {
-    return this.settings.toggleModule(user, key, dto.enabled);
-  }
-
-  @Post('settings/preset')
-  @RequirePermission('settings.manage')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Apply a sector preset: switches on exactly that sector's modules" })
-  @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
-  applyPreset(@CurrentUser() user: AuthUser, @Body() dto: ApplyPresetDto) {
-    return this.settings.applyPreset(user, dto);
+  @Get('settings/plan')
+  @RequirePermission('settings.view')
+  @ApiOperation({ summary: 'The packs, plan and limits this business has, and how much is used. Only the platform admin changes them.' })
+  plan(@CurrentUser() user: AuthUser) {
+    return this.settings.getPlan(user.tenantId);
   }
 
   @Get('countries')

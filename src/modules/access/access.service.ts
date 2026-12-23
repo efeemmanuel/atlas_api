@@ -8,7 +8,7 @@
  *   4. For each permission, merge the branches from every assignment that gives it.
  *      If any of them covers all branches, the person has it for all branches.
  *
- * No role = no permissions = refused everywhere.
+ * No role = no permissions = refused everywhere (except a platform admin, who may do everything).
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -18,6 +18,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { SettingsService } from '../settings/settings.service';
 import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
@@ -48,14 +49,20 @@ export class AccessService implements OnModuleInit {
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    @InjectRepository(PlatformAdmin) private readonly platformAdmins: Repository<PlatformAdmin>,
   ) {}
 
   // ======================================================== permission checks
 
+  private isPlatformAdmin(userId: string) {
+    return this.platformAdmins.exists({ where: { id: userId, active: true } });
+  }
+
   /** Every permission this person has, with the branches it applies to. */
   async getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
     const assignments = await this.assignments.find({ where: { tenantId, userId } });
-    if (assignments.length === 0) return new Map();
+    // Roles belong to people of the business. A platform admin has none and may do everything.
+    if (assignments.length === 0) return (await this.isPlatformAdmin(userId)) ? new Map(PERMISSION_KEYS.map((k) => [k, 'all'])) : new Map();
     const roles = await this.roles.find({ where: { tenantId, id: In(assignments.map((a) => a.roleId)) } });
     const roleById = new Map(roles.map((r) => [r.id, r]));
 
@@ -227,11 +234,12 @@ export class AccessService implements OnModuleInit {
 
   // ================================================== registration and invites
 
-  /** Called by registration, inside its transaction: Administrator role, given to the owner for all branches. */
-  async createAdministrator(manager: EntityManager, tenantId: string, ownerId: string): Promise<void> {
+  /** For a new business, inside its transaction: the Administrator role, given to the owner for all branches if there is one yet. */
+  async createAdministrator(manager: EntityManager, tenantId: string, ownerId?: string): Promise<void> {
     const role = await manager.getRepository(Role).save(
       manager.getRepository(Role).create({ tenantId, name: ADMIN_ROLE_NAME, isSystem: true, permissions: [], description: 'Full access to everything.' }),
     );
+    if (!ownerId) return;
     await manager.getRepository(RoleAssignment).save(
       manager.getRepository(RoleAssignment).create({ tenantId, userId: ownerId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] }),
     );

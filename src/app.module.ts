@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { HealthController } from './health.controller';
 import { AccessModule } from './modules/access/access.module';
 import { PermissionGuard } from './modules/access/permission.guard';
+import { PlatformModule } from './modules/platform/platform.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PartnersModule } from './modules/partners/partners.module';
@@ -90,6 +91,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     SearchModule,
     TasksModule,
     SyncModule,
+    PlatformModule,
   ],
   controllers: [HealthController],
   providers: [

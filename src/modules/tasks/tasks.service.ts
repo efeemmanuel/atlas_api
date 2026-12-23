@@ -105,7 +105,7 @@ export class TasksService {
   /** Adds assigneeName and createdByName to each task. */
   private async withNames(tenantId: string, rows: Task[]) {
     const ids = [...new Set(rows.flatMap((t) => [t.assigneeId, t.createdBy]).filter(Boolean))];
-    const people: { id: string; name: string }[] = ids.length ? await this.dataSource.query(`SELECT id, full_name AS name FROM users WHERE tenant_id = $1 AND id = ANY($2)`, [tenantId, ids]) : [];
+    const people: { id: string; name: string }[] = ids.length ? await this.dataSource.query(`SELECT id, full_name AS name FROM users WHERE tenant_id = $1 AND id = ANY($2) UNION ALL SELECT id, 'Platform admin (' || full_name || ')' FROM platform_admins WHERE id = ANY($2)`, [tenantId, ids]) : [];
     const name = new Map(people.map((p) => [p.id, p.name]));
     return rows.map((t) => ({ ...t, assigneeName: t.assigneeId ? (name.get(t.assigneeId) ?? null) : null, createdByName: t.createdBy ? (name.get(t.createdBy) ?? null) : null }));
   }
