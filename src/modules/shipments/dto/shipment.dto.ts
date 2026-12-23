@@ -171,6 +171,9 @@ export class CreateShipmentReasonDto {
 }
 
 export class ListShipmentsQuery {
+  @ApiPropertyOptional({ example: 'SHP-0001', description: 'Shipment number or receiver' }) @IsOptional() @IsString() @MaxLength(100) @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  q?: string;
+
   @ApiPropertyOptional({ enum: ShipmentStatus }) @IsOptional() @IsEnum(ShipmentStatus)
   status?: ShipmentStatus;
 

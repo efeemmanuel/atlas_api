@@ -17,7 +17,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, DataSource, EntityManager, FindOptionsWhere, In, LessThan, Not, Repository } from 'typeorm';
+import { Between, DataSource, EntityManager, FindOptionsWhere, ILike, In, LessThan, Not, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
@@ -91,7 +91,8 @@ export class ShipmentsService {
       ...(q.late && { status: In(OPEN), expectedDeliveryTo: LessThan(today()) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
     };
-    const [data, total] = await this.shipments.findAndCount({ where, order: { createdAt: 'DESC' }, skip: (q.page - 1) * q.limit, take: q.limit });
+    const term = q.q && ILike(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const [data, total] = await this.shipments.findAndCount({ where: term ? [{ ...where, number: term }, { ...where, receiverName: term }] : where, order: { createdAt: 'DESC' }, skip: (q.page - 1) * q.limit, take: q.limit });
     return { data, total, page: q.page, limit: q.limit };
   }
 

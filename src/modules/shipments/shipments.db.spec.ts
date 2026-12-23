@@ -246,6 +246,8 @@ describe('Shipments (real database)', () => {
     expect((await shipments.list(T, { page: 1, limit: 100 }, [LAG])).total).toBe(all);
     expect((await shipments.list(T, { page: 1, limit: 100 }, [ABJ])).total).toBe(0);
     const any = (await shipments.list(T, { page: 1, limit: 1 })).data[0];
+    expect((await shipments.list(T, { page: 1, limit: 100, q: any.number.toLowerCase() })).data.map((x) => x.id)).toEqual([any.id]);
+    expect((await shipments.list(T, { page: 1, limit: 100, q: any.number }, [ABJ])).total).toBe(0);
     await expectError(shipments.get(T, any.id, [ABJ]), 'SHIPMENT_NOT_FOUND');
   });
 });

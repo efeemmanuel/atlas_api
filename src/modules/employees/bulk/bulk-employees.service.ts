@@ -133,16 +133,16 @@ export class BulkEmployeesService {
   }
 
   /** The same service methods as single actions, so the same rules and audit entries apply. */
-  private async runRow(user: AuthUser, d: SheetRow): Promise<void> {
+  private async runRow(user: AuthUser, d: SheetRow): Promise<string | void> {
+    const unsent = (r: { emailSent: boolean }) => (r.emailSent ? undefined : "Saved, but the invitation email couldn't be sent. Resend it once email is set up.");
     switch (d.action) {
       case 'invite':
-        await this.employees.invite(user, {
+        return unsent(await this.employees.invite(user, {
           email: d.email,
           fullName: d.full_name,
           phone: d.phone || undefined,
           access: { roles: splitList(d.role, false), branches: splitList(d.branches) },
-        });
-        return;
+        }));
       case 'activate':
       case 'deactivate': {
         const employee = await this.employees.findByEmail(user.tenantId, d.email);
@@ -153,8 +153,7 @@ export class BulkEmployeesService {
       case 'resend_invite': {
         const invitation = await this.employees.findPendingInvitation(user.tenantId, d.email);
         if (!invitation) throw Object.assign(new Error(`No pending invitation for ${d.email}.`), { code: 'INVITATION_NOT_FOUND' });
-        await this.employees.resendInvitation(user, invitation.id);
-        return;
+        return unsent(await this.employees.resendInvitation(user, invitation.id));
       }
     }
   }
