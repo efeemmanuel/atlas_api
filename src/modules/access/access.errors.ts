@@ -1,0 +1,46 @@
+/** Every error the roles and permissions module can return. */
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { findPermission } from './permissions.catalog';
+
+export const AccessErrors = {
+  permissionDenied: (key: string) =>
+    new ForbiddenException({
+      code: 'PERMISSION_DENIED',
+      message: `You don't have permission to ${findPermission(key)?.label ?? key}.`,
+    }),
+
+  roleNotFound: (name?: string) =>
+    new NotFoundException({ code: 'ROLE_NOT_FOUND', message: name ? `Role "${name}" doesn't exist.` : 'Role not found.' }),
+
+  roleNameTaken: (name: string) => new ConflictException({ code: 'ROLE_NAME_TAKEN', message: `A role named ${name} already exists.` }),
+
+  roleInUse: (name: string, count: number) =>
+    new UnprocessableEntityException({
+      code: 'ROLE_IN_USE',
+      message: `${name} is assigned to ${count} employee${count === 1 ? '' : 's'}. Reassign them before deleting.`,
+    }),
+
+  roleIsSystem: () =>
+    new UnprocessableEntityException({ code: 'ROLE_IS_SYSTEM', message: "The Administrator role can't be changed or deleted." }),
+
+  roleAlreadyAssigned: (person: string, role: string) =>
+    new ConflictException({ code: 'ROLE_ALREADY_ASSIGNED', message: `${person} already has the ${role} role.` }),
+
+  assignmentNotFound: () => new NotFoundException({ code: 'ASSIGNMENT_NOT_FOUND', message: 'Role assignment not found.' }),
+
+  scopeBranchesRequired: () =>
+    new BadRequestException({ code: 'SCOPE_BRANCHES_REQUIRED', message: 'Choose at least one branch, or choose all branches.' }),
+
+  branchesNotFound: () => new NotFoundException({ code: 'BRANCH_NOT_FOUND', message: 'One or more branches were not found.' }),
+
+  permissionUnknown: (keys: string[]) =>
+    new BadRequestException({ code: 'PERMISSION_UNKNOWN', message: `Unknown permission: ${keys.join(', ')}.` }),
+
+  lastAdmin: () =>
+    new UnprocessableEntityException({
+      code: 'LAST_ADMIN',
+      message: "You can't remove the last active administrator. Give someone else the Administrator role first.",
+    }),
+
+  employeeNotFound: () => new NotFoundException({ code: 'EMPLOYEE_NOT_FOUND', message: 'Employee not found.' }),
+};

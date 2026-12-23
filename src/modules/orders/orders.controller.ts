@@ -1,0 +1,93 @@
+/**
+ * Order routes (signed in, under /api/v1). Every route needs the "Orders" module on.
+ * Only orders of branches in your scope are visible.
+ *
+ *   GET  /orders?status=&branchId=&customerId=&from=&to=&q=   orders.view
+ *   POST /orders                         orders.create (draft)
+ *   GET  /orders/:id                     orders.view   (lines and status history)
+ *   GET  /orders/:id/availability        orders.view   (stock per line before confirming)
+ *   PATCH /orders/:id                    orders.create (draft only)
+ *   POST /orders/:id/confirm             orders.create (reserves stock)
+ *   POST /orders/:id/cancel              orders.cancel { reason }
+ */
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AccessService } from '../access/access.service';
+import { RequirePermission } from '../access/require-permission.decorator';
+import { RequireModule } from '../settings/require-module.decorator';
+import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, UpdateOrderDto } from './dto/order.dto';
+import { OrdersService } from './orders.service';
+
+const VIEW = 'orders.view';
+const CREATE = 'orders.create';
+
+@ApiTags('Orders')
+@ApiBearerAuth()
+@ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
+@RequireModule('orders')
+@Controller('orders')
+export class OrdersController {
+  constructor(
+    private readonly orders: OrdersService,
+    private readonly access: AccessService,
+  ) {}
+
+  private scope(user: AuthUser, permission: string) {
+    return this.access.requireScope(user, permission);
+  }
+
+  @Get()
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Orders, newest first' })
+  async list(@CurrentUser() user: AuthUser, @Query() q: ListOrdersQuery) {
+    return this.orders.list(user.tenantId, q, await this.scope(user, VIEW));
+  }
+
+  @Post()
+  @RequirePermission(CREATE)
+  @ApiOperation({ summary: "Create a draft order (the customer's delivery address is copied onto it)" })
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
+    return this.orders.create(user, dto, await this.scope(user, CREATE));
+  }
+
+  @Get(':id')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'One order with its lines and status history' })
+  async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.get(user.tenantId, id, await this.scope(user, VIEW));
+  }
+
+  @Get(':id/availability')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Stock available per line at its ship-from location' })
+  async availability(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.availability(user.tenantId, id, await this.scope(user, VIEW));
+  }
+
+  @Patch(':id')
+  @RequirePermission(CREATE)
+  @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
+  @ApiConflictResponse({ description: 'ORDER_NOT_DRAFT' })
+  async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrderDto) {
+    return this.orders.update(user, id, dto, await this.scope(user, CREATE));
+  }
+
+  @Post(':id/confirm')
+  @RequirePermission(CREATE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Confirm: reserves stock per line, batches first expiry first' })
+  @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or ORDER_INVALID_STATUS' })
+  async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.confirm(user, id, await this.scope(user, CREATE));
+  }
+
+  @Post(':id/cancel')
+  @RequirePermission('orders.cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Cancel (releases reserved stock; refused once anything was delivered)' })
+  @ApiConflictResponse({ description: 'ORDER_HAS_DELIVERIES or ORDER_INVALID_STATUS' })
+  async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelOrderDto) {
+    return this.orders.cancel(user, id, dto.reason, await this.scope(user, 'orders.cancel'));
+  }
+}

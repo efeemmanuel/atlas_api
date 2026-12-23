@@ -1,0 +1,390 @@
+/**
+ * AccessService: roles, who has them, and what each person may do where.
+ *
+ * How a permission is worked out for a person:
+ *   1. Load their role assignments in their business.
+ *   2. Each assignment's role gives a list of permissions (Administrator gives all).
+ *   3. Each assignment covers either all branches or a list of branches.
+ *   4. For each permission, merge the branches from every assignment that gives it.
+ *      If any of them covers all branches, the person has it for all branches.
+ *
+ * No role = no permissions = refused everywhere.
+ */
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { EntityManager, ILike, In, QueryFailedError, Repository } from 'typeorm';
+import { AuditService } from '../../common/audit/audit.service';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { User, UserStatus } from '../auth/entities/user.entity';
+import { Branch } from '../branches/entities/branch.entity';
+import { SettingsService } from '../settings/settings.service';
+import { AccessErrors } from './access.errors';
+import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
+import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
+import { Role } from './entities/role.entity';
+import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSION_KEYS } from './permissions.catalog';
+
+/** Where a permission applies: every branch, or only these branch IDs. */
+export type BranchScope = 'all' | string[];
+
+/** Roles and branches saved on an invitation (names and codes, as typed by people). */
+export interface InvitationAccess {
+  roles?: string[];
+  branches?: string[];
+}
+
+const PG_UNIQUE_VIOLATION = '23505';
+
+@Injectable()
+export class AccessService implements OnModuleInit {
+  private readonly logger = new Logger(AccessService.name);
+
+  constructor(
+    @InjectRepository(Role) private readonly roles: Repository<Role>,
+    @InjectRepository(RoleAssignment) private readonly assignments: Repository<RoleAssignment>,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(Branch) private readonly branches: Repository<Branch>,
+    @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
+    private readonly settings: SettingsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ======================================================== permission checks
+
+  /** Every permission this person has, with the branches it applies to. */
+  async getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
+    const assignments = await this.assignments.find({ where: { tenantId, userId } });
+    if (assignments.length === 0) return new Map();
+    const roles = await this.roles.find({ where: { tenantId, id: In(assignments.map((a) => a.roleId)) } });
+    const roleById = new Map(roles.map((r) => [r.id, r]));
+
+    const access = new Map<string, BranchScope>();
+    for (const a of assignments) {
+      const role = roleById.get(a.roleId);
+      if (!role) continue;
+      const keys = role.isSystem ? PERMISSION_KEYS : role.permissions;
+      for (const key of keys) {
+        const current = access.get(key);
+        if (a.scopeType === ScopeType.TENANT || current === 'all') access.set(key, 'all');
+        else access.set(key, [...new Set([...(current ?? []), ...a.branchIds])]);
+      }
+    }
+    return access;
+  }
+
+  /** The branches a permission covers for this person. Throws PERMISSION_DENIED if they don't have it. */
+  async requireScope(user: AuthUser, permission: string): Promise<BranchScope> {
+    const scope = (await this.getAccess(user.tenantId, user.userId)).get(permission);
+    if (!scope) throw AccessErrors.permissionDenied(permission);
+    return scope;
+  }
+
+  /** For GET /auth/me/permissions: lets the frontend show or hide buttons. */
+  async myPermissions(user: AuthUser) {
+    const access = await this.getAccess(user.tenantId, user.userId);
+    return [...access].map(([key, branches]) => ({ key, branches }));
+  }
+
+  // ==================================================================== roles
+
+  /** The permission list, grouped by area, hiding permissions of switched-off modules. */
+  async listPermissions(tenantId: string) {
+    const visible: typeof PERMISSIONS = [];
+    for (const p of PERMISSIONS) {
+      if (!p.module || (await this.settings.isModuleEnabled(tenantId, p.module))) visible.push(p);
+    }
+    const areas = [...new Set(visible.map((p) => p.area))];
+    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, label }) => ({ key, label })) }));
+  }
+
+  async listRoles(tenantId: string) {
+    await this.ensureAdministrator(tenantId);
+    const roles = await this.roles.find({ where: { tenantId }, order: { isSystem: 'DESC', name: 'ASC' } });
+    const counts = await this.assignmentCounts(tenantId);
+    return roles.map((r) => this.present(r, counts.get(r.id) ?? 0));
+  }
+
+  async getRole(tenantId: string, id: string) {
+    const role = await this.findRole(tenantId, id);
+    return this.present(role, await this.assignments.count({ where: { tenantId, roleId: id } }));
+  }
+
+  async createRole(user: AuthUser, dto: CreateRoleDto) {
+    this.assertKnownPermissions(dto.permissions);
+    await this.assertRoleNameFree(user.tenantId, dto.name);
+
+    const role = await this.saveRole(
+      this.roles.create({
+        tenantId: user.tenantId,
+        name: dto.name,
+        description: dto.description ?? null,
+        permissions: [...new Set(dto.permissions)],
+      }),
+    );
+    await this.record(user, 'role.created', 'role', role.id, { name: role.name, permissions: role.permissions });
+    return this.present(role, 0);
+  }
+
+  async updateRole(user: AuthUser, id: string, dto: UpdateRoleDto) {
+    const role = await this.findRole(user.tenantId, id);
+    if (role.isSystem) throw AccessErrors.roleIsSystem();
+    if (dto.permissions) this.assertKnownPermissions(dto.permissions);
+    if (dto.name && dto.name.toLowerCase() !== role.name.toLowerCase()) await this.assertRoleNameFree(user.tenantId, dto.name);
+
+    const before = [...role.permissions];
+    if (dto.name !== undefined) role.name = dto.name;
+    if (dto.description !== undefined) role.description = dto.description || null;
+    if (dto.permissions) role.permissions = [...new Set(dto.permissions)];
+
+    const saved = await this.saveRole(role);
+    // Changes apply on each person's next request, because access is worked out per request.
+    await this.record(user, 'role.updated', 'role', id, { permissionsBefore: before, permissionsAfter: saved.permissions });
+    return this.present(saved, await this.assignments.count({ where: { tenantId: user.tenantId, roleId: id } }));
+  }
+
+  async deleteRole(user: AuthUser, id: string) {
+    const role = await this.findRole(user.tenantId, id);
+    if (role.isSystem) throw AccessErrors.roleIsSystem();
+    const inUse = await this.assignments.count({ where: { tenantId: user.tenantId, roleId: id } });
+    if (inUse) throw AccessErrors.roleInUse(role.name, inUse);
+
+    await this.roles.delete({ id, tenantId: user.tenantId });
+    await this.record(user, 'role.deleted', 'role', id, { name: role.name, permissions: role.permissions });
+    return { message: `${role.name} deleted.` };
+  }
+
+  // ============================================================== assignments
+
+  async listAssignments(tenantId: string, employeeId: string) {
+    await this.findEmployee(tenantId, employeeId);
+    const rows = await this.assignments.find({ where: { tenantId, userId: employeeId } });
+    const roles = await this.roles.find({ where: { tenantId, id: In(rows.map((r) => r.roleId)) } });
+    return rows.map((a) => ({ ...a, roleName: roles.find((r) => r.id === a.roleId)?.name ?? null }));
+  }
+
+  async assign(user: AuthUser, employeeId: string, dto: AssignRoleDto) {
+    const employee = await this.findEmployee(user.tenantId, employeeId);
+    const role = await this.findRole(user.tenantId, dto.roleId);
+    const branchIds = await this.checkScope(user.tenantId, dto.scopeType, dto.branchIds);
+
+    if (await this.assignments.exists({ where: { userId: employeeId, roleId: role.id } })) {
+      throw AccessErrors.roleAlreadyAssigned(employee.fullName, role.name);
+    }
+    let saved: RoleAssignment;
+    try {
+      saved = await this.assignments.save(
+        this.assignments.create({ tenantId: user.tenantId, userId: employeeId, roleId: role.id, scopeType: dto.scopeType, branchIds, assignedBy: user.userId }),
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) throw AccessErrors.roleAlreadyAssigned(employee.fullName, role.name);
+      throw err;
+    }
+    await this.record(user, 'role.assigned', 'user', employeeId, { role: role.name, scopeType: dto.scopeType, branchIds });
+    return { ...saved, roleName: role.name };
+  }
+
+  async updateAssignment(user: AuthUser, employeeId: string, assignmentId: string, dto: UpdateAssignmentDto) {
+    const assignment = await this.findAssignment(user.tenantId, employeeId, assignmentId);
+    const role = await this.findRole(user.tenantId, assignment.roleId);
+    const branchIds = await this.checkScope(user.tenantId, dto.scopeType, dto.branchIds);
+
+    // Narrowing the last administrator to some branches would leave nobody with full control.
+    if (role.isSystem && dto.scopeType === ScopeType.BRANCHES && (await this.isLastActiveAdmin(user.tenantId, employeeId))) {
+      throw AccessErrors.lastAdmin();
+    }
+
+    const before = { scopeType: assignment.scopeType, branchIds: assignment.branchIds };
+    Object.assign(assignment, { scopeType: dto.scopeType, branchIds });
+    await this.assignments.update({ id: assignmentId, tenantId: user.tenantId }, { scopeType: dto.scopeType, branchIds });
+    await this.record(user, 'role.scope_changed', 'user', employeeId, { role: role.name, before, after: { scopeType: dto.scopeType, branchIds } });
+    return { ...assignment, roleName: role.name };
+  }
+
+  async removeAssignment(user: AuthUser, employeeId: string, assignmentId: string) {
+    const assignment = await this.findAssignment(user.tenantId, employeeId, assignmentId);
+    const role = await this.findRole(user.tenantId, assignment.roleId);
+    if (role.isSystem && (await this.isLastActiveAdmin(user.tenantId, employeeId))) throw AccessErrors.lastAdmin();
+
+    await this.assignments.delete({ id: assignmentId, tenantId: user.tenantId });
+    await this.record(user, 'role.unassigned', 'user', employeeId, { role: role.name });
+    return { message: `${role.name} role removed.` };
+  }
+
+  /**
+   * True if this person is an active, business-wide Administrator and nobody else is.
+   * Used to stop the business locking itself out.
+   */
+  async isLastActiveAdmin(tenantId: string, userId: string): Promise<boolean> {
+    const admin = await this.roles.findOne({ where: { tenantId, isSystem: true } });
+    if (!admin) return false;
+    const adminAssignments = await this.assignments.find({ where: { tenantId, roleId: admin.id, scopeType: ScopeType.TENANT } });
+    const adminIds = adminAssignments.map((a) => a.userId);
+    if (!adminIds.includes(userId)) return false;
+    const others = await this.users.count({ where: { tenantId, id: In(adminIds.filter((id) => id !== userId)), status: UserStatus.ACTIVE } });
+    return others === 0;
+  }
+
+  // ================================================== registration and invites
+
+  /** Called by registration, inside its transaction: Administrator role, given to the owner for all branches. */
+  async createAdministrator(manager: EntityManager, tenantId: string, ownerId: string): Promise<void> {
+    const role = await manager.getRepository(Role).save(
+      manager.getRepository(Role).create({ tenantId, name: ADMIN_ROLE_NAME, isSystem: true, permissions: [], description: 'Full access to everything.' }),
+    );
+    await manager.getRepository(RoleAssignment).save(
+      manager.getRepository(RoleAssignment).create({ tenantId, userId: ownerId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] }),
+    );
+  }
+
+  /**
+   * Checks the roles and branches typed on an invitation (or a bulk file row).
+   * Returns the problem, or null if everything exists.
+   */
+  async findAccessProblem(tenantId: string, access: InvitationAccess): Promise<{ code: string; message: string } | null> {
+    for (const name of access.roles ?? []) {
+      if (!(await this.roles.exists({ where: { tenantId, name: ILike(escapeLike(name)) } }))) {
+        return { code: 'ROLE_NOT_FOUND', message: `Role "${name}" doesn't exist.` };
+      }
+    }
+    const codes = (access.branches ?? []).map((c) => c.toUpperCase()).filter((c) => c !== 'ALL');
+    if (codes.length) {
+      const found = await this.branches.find({ where: { tenantId, code: In(codes) }, select: { code: true } });
+      const missing = codes.filter((c) => !found.some((b) => b.code === c));
+      if (missing.length) return { code: 'BRANCH_NOT_FOUND', message: `Branch code${missing.length > 1 ? 's' : ''} not found: ${missing.join(', ')}.` };
+    }
+    return null;
+  }
+
+  /**
+   * Called when an invitation is accepted, inside that transaction: gives the new person
+   * the roles named on the invite, for the branches named on it (none or "ALL" = all branches).
+   * Roles or branches deleted since the invite was sent are skipped.
+   */
+  async applyInvitationAccess(manager: EntityManager, tenantId: string, userId: string, access: InvitationAccess, invitedBy: string) {
+    const names = access.roles ?? [];
+    if (names.length === 0) return;
+
+    const codes = (access.branches ?? []).map((c) => c.toUpperCase());
+    const allBranches = codes.length === 0 || codes.includes('ALL');
+    const branchIds = allBranches
+      ? []
+      : (await manager.getRepository(Branch).find({ where: { tenantId, code: In(codes) } })).map((b) => b.id);
+    if (!allBranches && branchIds.length === 0) return; // every branch on the invite was deleted
+
+    const roleRepo = manager.getRepository(Role);
+    for (const name of new Set(names.map((n) => n.toLowerCase()))) {
+      const role = await roleRepo.findOne({ where: { tenantId, name: ILike(escapeLike(name)) } });
+      if (!role) continue;
+      await manager.getRepository(RoleAssignment).save(
+        manager.getRepository(RoleAssignment).create({
+          tenantId,
+          userId,
+          roleId: role.id,
+          scopeType: allBranches ? ScopeType.TENANT : ScopeType.BRANCHES,
+          branchIds,
+          assignedBy: invitedBy,
+        }),
+      );
+    }
+  }
+
+  // ============================================================ startup backfill
+
+  /** Businesses registered before roles existed get an Administrator role, given to their owner. */
+  async onModuleInit() {
+    try {
+      const withAdmin = await this.roles.find({ where: { isSystem: true }, select: { tenantId: true } });
+      const done = new Set(withAdmin.map((r) => r.tenantId));
+      const tenants = await this.tenants.find({ select: { id: true } });
+      for (const t of tenants.filter((t) => !done.has(t.id))) await this.ensureAdministrator(t.id);
+    } catch (err) {
+      this.logger.error(`Administrator backfill failed: ${err}`);
+    }
+  }
+
+  private async ensureAdministrator(tenantId: string) {
+    if (await this.roles.exists({ where: { tenantId, isSystem: true } })) return;
+    const owner = await this.users.findOne({ where: { tenantId, isOwner: true } });
+    if (!owner) return;
+    try {
+      await this.roles.manager.transaction((m) => this.createAdministrator(m, tenantId, owner.id));
+      this.logger.log(`Created Administrator role for business ${tenantId}`);
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err; // two requests raced; the other one made it
+    }
+  }
+
+  // ================================================================= helpers
+
+  private present(role: Role, userCount: number) {
+    return { ...role, permissions: role.isSystem ? PERMISSION_KEYS : role.permissions, userCount };
+  }
+
+  private async assignmentCounts(tenantId: string): Promise<Map<string, number>> {
+    const rows: { roleId: string; count: string }[] = await this.assignments
+      .createQueryBuilder('a')
+      .select('a.role_id', 'roleId')
+      .addSelect('COUNT(*)', 'count')
+      .where('a.tenant_id = :tenantId', { tenantId })
+      .groupBy('a.role_id')
+      .getRawMany();
+    return new Map(rows.map((r) => [r.roleId, Number(r.count)]));
+  }
+
+  private async findRole(tenantId: string, id: string): Promise<Role> {
+    const role = await this.roles.findOne({ where: { id, tenantId } });
+    if (!role) throw AccessErrors.roleNotFound();
+    return role;
+  }
+
+  private async findEmployee(tenantId: string, id: string): Promise<User> {
+    const user = await this.users.findOne({ where: { id, tenantId } });
+    if (!user) throw AccessErrors.employeeNotFound();
+    return user;
+  }
+
+  private async findAssignment(tenantId: string, userId: string, id: string): Promise<RoleAssignment> {
+    const a = await this.assignments.findOne({ where: { id, tenantId, userId } });
+    if (!a) throw AccessErrors.assignmentNotFound();
+    return a;
+  }
+
+  /** "branches" needs at least one branch, all belonging to this business. Returns the IDs to save. */
+  private async checkScope(tenantId: string, scopeType: ScopeType, branchIds: string[] = []): Promise<string[]> {
+    if (scopeType === ScopeType.TENANT) return [];
+    const ids = [...new Set(branchIds)];
+    if (ids.length === 0) throw AccessErrors.scopeBranchesRequired();
+    const found = await this.branches.count({ where: { tenantId, id: In(ids) } });
+    if (found !== ids.length) throw AccessErrors.branchesNotFound();
+    return ids;
+  }
+
+  private assertKnownPermissions(keys: string[]) {
+    const unknown = keys.filter((k) => !PERMISSION_KEYS.includes(k));
+    if (unknown.length) throw AccessErrors.permissionUnknown(unknown);
+  }
+
+  private async assertRoleNameFree(tenantId: string, name: string) {
+    // Case-insensitive: "dispatcher" and "Dispatcher" count as the same name.
+    if (await this.roles.exists({ where: { tenantId, name: ILike(escapeLike(name)) } })) throw AccessErrors.roleNameTaken(name);
+  }
+
+  private async saveRole(role: Role): Promise<Role> {
+    try {
+      return await this.roles.save(role);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw AccessErrors.roleNameTaken(role.name);
+      throw err;
+    }
+  }
+
+  private record(user: AuthUser, action: string, entityType: string, entityId: string, details?: Record<string, unknown>) {
+    return this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action, entityType, entityId, details });
+  }
+}
+
+const isUniqueViolation = (err: unknown) =>
+  err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION;
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+

@@ -1,0 +1,125 @@
+/** Request DTOs for products, categories and units. */
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ProductStatus } from '../entities/product.entity';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
+
+// ----------------------------------------------------------------- products
+
+export class CreateProductDto {
+  @ApiProperty({ example: 'IND-40', description: 'Letters, numbers, dot, dash or underscore. Saved in uppercase.' })
+  @Transform(upper)
+  @Matches(/^[A-Z0-9._-]{1,40}$/, { message: 'SKU must be 1 to 40 letters, numbers, dots, dashes or underscores, e.g. IND-40.' })
+  sku: string;
+
+  @ApiProperty({ example: 'Indomie 40-pack' })
+  @IsString() @IsNotEmpty({ message: 'Product name is required.' }) @MaxLength(200) @Transform(trim)
+  name: string;
+
+  @ApiPropertyOptional()
+  @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
+  description?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional() @IsUUID('all', { message: 'categoryId must be a valid ID.' })
+  categoryId?: string;
+
+  @ApiProperty({ example: 'CTN', description: 'See GET /units.' })
+  @Transform(upper) @IsString() @IsNotEmpty({ message: 'Unit is required.' }) @MaxLength(10)
+  unitCode: string;
+
+  @ApiPropertyOptional({ example: '6154000123456' })
+  @IsOptional() @IsString() @MaxLength(50) @Transform(trim)
+  barcode?: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional() @IsBoolean()
+  isBatchTracked?: boolean;
+
+  @ApiPropertyOptional({ default: false, description: 'Only allowed when batch-tracked.' })
+  @IsOptional() @IsBoolean()
+  hasExpiry?: boolean;
+
+  @ApiPropertyOptional({ example: 50 })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Reorder level must be a number.' }) @Min(0)
+  reorderLevel?: number;
+
+  @ApiPropertyOptional({ example: 12.5, description: 'Kilograms per unit' })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Weight must be a number.' }) @Min(0)
+  weightKg?: number;
+
+  @ApiPropertyOptional({ example: 0.04, description: 'Cubic metres per unit' })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }, { message: 'Volume must be a number.' }) @Min(0)
+  volumeM3?: number;
+}
+
+/** Same fields as create, all optional. Send null to clear an optional field. */
+export class UpdateProductDto extends PartialType(CreateProductDto) {}
+
+export class ListProductsQuery {
+  @ApiPropertyOptional({ description: 'Matches name, SKU or barcode' })
+  @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  search?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional() @IsUUID()
+  categoryId?: string;
+
+  @ApiPropertyOptional({ enum: ProductStatus })
+  @IsOptional() @IsEnum(ProductStatus)
+  status?: ProductStatus;
+
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  page: number = 1;
+
+  @ApiPropertyOptional({ default: 20, maximum: 100 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  limit: number = 20;
+}
+
+// --------------------------------------------------------------- categories
+
+export class CreateCategoryDto {
+  @ApiProperty({ example: 'Noodles' })
+  @IsString() @IsNotEmpty({ message: 'Category name is required.' }) @MaxLength(100) @Transform(trim)
+  name: string;
+
+  @ApiPropertyOptional({ description: 'Parent category, for a sub-category' })
+  @IsOptional() @IsUUID()
+  parentId?: string;
+}
+
+export class UpdateCategoryDto {
+  @ApiPropertyOptional()
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Category name cannot be blank.' }) @MaxLength(100) @Transform(trim)
+  name?: string;
+
+  @ApiPropertyOptional({ nullable: true, description: 'null makes it a top-level category' })
+  @IsOptional() @IsUUID()
+  parentId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional() @IsBoolean()
+  isActive?: boolean;
+}
+
+// -------------------------------------------------------------------- units
+
+export class CreateUnitDto {
+  @ApiProperty({ example: 'BAG50' })
+  @Transform(upper)
+  @Matches(/^[A-Z0-9]{1,10}$/, { message: 'Unit code must be 1 to 10 letters or numbers, e.g. BAG50.' })
+  code: string;
+
+  @ApiProperty({ example: 'Bag (50kg)' })
+  @IsString() @IsNotEmpty({ message: 'Unit name is required.' }) @MaxLength(50) @Transform(trim)
+  name: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional() @IsBoolean()
+  allowsDecimals?: boolean;
+}

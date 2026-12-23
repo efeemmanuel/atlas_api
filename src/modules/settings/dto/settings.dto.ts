@@ -1,0 +1,114 @@
+/**
+ * Request DTOs for settings. Every field in the PATCH body is optional:
+ * only the fields sent are changed.
+ */
+import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
+import { SectorPreset } from '../catalog';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
+
+export const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'];
+export const LANGUAGES = ['en', 'fr'];
+
+export class AddressDto {
+  @ApiPropertyOptional({ example: '12 Marina Road' }) @IsOptional() @IsString() @MaxLength(200) @Transform(trim) line1?: string;
+  @ApiPropertyOptional({ example: 'Lagos' }) @IsOptional() @IsString() @MaxLength(100) @Transform(trim) city?: string;
+  @ApiPropertyOptional({ example: 'Lagos' }) @IsOptional() @IsString() @MaxLength(100) @Transform(trim) state?: string;
+  @ApiPropertyOptional({ example: 'NG' }) @IsOptional() @IsISO31661Alpha2() @Transform(upper) country?: string;
+}
+
+export class OperationalSettingsDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowNegativeStock?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowBackorders?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() proofOfDeliveryRequired?: boolean;
+  @ApiPropertyOptional({ enum: ['code', 'signature', 'both'] }) @IsOptional() @IsIn(['code', 'signature', 'both']) proofMethod?: 'code' | 'signature' | 'both';
+  @ApiPropertyOptional({ example: 48, minimum: 1, maximum: 720 }) @IsOptional() @IsInt() @Min(1) @Max(720) deliveryLinkHours?: number;
+  @ApiPropertyOptional({ description: 'Production receipts need a maker and a checker' }) @IsOptional() @IsBoolean() checkProduction?: boolean;
+  @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
+  @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;
+  @ApiPropertyOptional({ description: 'Shipment loading needs a maker and a checker' }) @IsOptional() @IsBoolean() checkShipmentLoading?: boolean;
+}
+
+export const THEMES = ['glass', 'clean', 'midnight', 'command'] as const;
+
+export class UpdateOrganisationDto {
+  @ApiPropertyOptional({ enum: THEMES, description: 'Look and feel for everyone in the business' })
+  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight or command.' })
+  theme?: string;
+
+  @ApiPropertyOptional({ description: 'Show 3D illustrations' }) @IsOptional() @IsBoolean()
+  show3d?: boolean;
+
+  @ApiPropertyOptional({ description: 'Animations (trucks, routes, transitions)' }) @IsOptional() @IsBoolean()
+  animations?: boolean;
+
+  @ApiPropertyOptional({ example: '#0F766E', description: 'Brand colour; null = Atlas default' })
+  @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #0F766E.' })
+  brandColor?: string | null;
+
+  @ApiPropertyOptional({ example: 'https://res.cloudinary.com/.../logo.png', description: 'Logo URL; null = Atlas logo' })
+  @IsOptional() @IsUrl({ protocols: ['https', 'http'], require_tld: false }, { message: 'Logo must be a web address.' }) @MaxLength(500)
+  logoUrl?: string | null;
+
+  @ApiPropertyOptional({ example: 'Chi Foods Limited' })
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(200) @Transform(trim)
+  legalName?: string;
+
+  @ApiPropertyOptional({ example: 'Chi Foods' })
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Trading name cannot be blank.' }) @MaxLength(150) @Transform(trim)
+  tradingName?: string;
+
+  @ApiPropertyOptional({ example: 'hello@chifoods.com' })
+  @IsOptional() @IsEmail({}, { message: 'Enter a valid email address.' }) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  contactEmail?: string;
+
+  /** Checked against the business's country in the service (0803... or +234...). */
+  @ApiPropertyOptional({ example: '0803 123 4567' })
+  @IsOptional() @IsString() @MaxLength(25)
+  contactPhone?: string;
+
+  @ApiPropertyOptional({ type: AddressDto })
+  @IsOptional() @ValidateNested() @Type(() => AddressDto)
+  address?: AddressDto;
+
+  @ApiPropertyOptional({ example: 'NG' })
+  @IsOptional() @IsISO31661Alpha2({ message: 'Country must be a 2-letter code, e.g. NG.' }) @Transform(upper)
+  country?: string;
+
+  /** Checked in the service against the currency codes Node knows. */
+  @ApiPropertyOptional({ example: 'NGN' })
+  @IsOptional() @IsString() @Length(3, 3, { message: 'Currency must be a 3-letter code, e.g. NGN.' }) @Transform(upper)
+  currency?: string;
+
+  /** Checked in the service against the time zones Node knows. */
+  @ApiPropertyOptional({ example: 'Africa/Lagos' })
+  @IsOptional() @IsString() @MaxLength(64) @Transform(trim)
+  timezone?: string;
+
+  @ApiPropertyOptional({ enum: LANGUAGES })
+  @IsOptional() @IsIn(LANGUAGES)
+  language?: string;
+
+  @ApiPropertyOptional({ enum: DATE_FORMATS })
+  @IsOptional() @IsIn(DATE_FORMATS)
+  dateFormat?: string;
+
+  @ApiPropertyOptional({ type: OperationalSettingsDto })
+  @IsOptional() @ValidateNested() @Type(() => OperationalSettingsDto)
+  settings?: OperationalSettingsDto;
+}
+
+export class ToggleModuleDto {
+  @ApiProperty() @IsBoolean() enabled: boolean;
+}
+
+const PRESET_KEYS = Object.values(SectorPreset).filter((p) => p !== SectorPreset.CUSTOM);
+
+export class ApplyPresetDto {
+  @ApiProperty({ enum: PRESET_KEYS })
+  @IsIn(PRESET_KEYS, { message: `Preset must be one of: ${PRESET_KEYS.join(', ')}.` })
+  preset: Exclude<SectorPreset, SectorPreset.CUSTOM>;
+}

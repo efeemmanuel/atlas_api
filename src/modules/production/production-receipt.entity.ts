@@ -1,0 +1,75 @@
+/**
+ * production_receipts: finished goods made at a factory or warehouse (PRD-00001).
+ * Posted at once (adds stock through StockService); voiding writes a reversal. Both stay visible.
+ */
+import { Column, Entity, Index } from 'typeorm';
+import { TenantBaseEntity } from '../../common/entities/base.entity';
+import { quantity } from '../inventory/entities/stock.entity';
+
+export enum ProductionStatus {
+  POSTED = 'posted',
+  VOIDED = 'voided',
+}
+
+@Entity('production_receipts')
+@Index(['tenantId', 'number'], { unique: true })
+export class ProductionReceipt extends TenantBaseEntity {
+  /** PRD-00001 */
+  @Column({ length: 20 })
+  number: string;
+
+  @Column({ name: 'location_id', type: 'uuid' })
+  locationId: string;
+
+  /** Copied from the location; used for branch scope. */
+  @Index()
+  @Column({ name: 'branch_id', type: 'uuid' })
+  branchId: string;
+
+  @Index()
+  @Column({ name: 'product_id', type: 'uuid' })
+  productId: string;
+
+  @Column({ type: 'numeric', precision: 14, scale: 3, transformer: quantity })
+  quantity: number;
+
+  /** Null for products without batches. */
+  @Column({ name: 'batch_id', type: 'uuid', nullable: true })
+  batchId: string | null;
+
+  @Column({ name: 'batch_number', type: 'varchar', length: 50, nullable: true })
+  batchNumber: string | null;
+
+  @Column({ name: 'manufactured_at', type: 'date', nullable: true })
+  manufacturedAt: string | null;
+
+  @Column({ name: 'expires_at', type: 'date', nullable: true })
+  expiresAt: string | null;
+
+  @Column({ name: 'produced_at', type: 'date' })
+  producedAt: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  shift: string | null;
+
+  @Column({ name: 'production_line', type: 'varchar', length: 50, nullable: true })
+  productionLine: string | null;
+
+  @Column({ type: 'varchar', length: 1000, nullable: true })
+  note: string | null;
+
+  @Column({ type: 'enum', enum: ProductionStatus, default: ProductionStatus.POSTED })
+  status: ProductionStatus;
+
+  @Column({ name: 'created_by', type: 'uuid', nullable: true })
+  createdBy: string | null;
+
+  @Column({ name: 'voided_by', type: 'uuid', nullable: true })
+  voidedBy: string | null;
+
+  @Column({ name: 'voided_at', type: 'timestamptz', nullable: true })
+  voidedAt: Date | null;
+
+  @Column({ name: 'void_reason', type: 'varchar', length: 500, nullable: true })
+  voidReason: string | null;
+}

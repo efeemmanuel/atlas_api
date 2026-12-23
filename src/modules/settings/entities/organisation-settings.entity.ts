@@ -1,0 +1,107 @@
+/**
+ * One row per business: its profile and regional settings.
+ * Created at registration with defaults from the business's country.
+ */
+import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import { SectorPreset } from '../catalog';
+
+export interface Address {
+  line1?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+}
+
+/** Small yes/no rules for the business. More are added as modules need them. */
+export interface OperationalSettings {
+  allowNegativeStock: boolean;
+  allowBackorders: boolean;
+  proofOfDeliveryRequired: boolean;
+  /** How the receiver confirms: one-time code, name + signature, or both. */
+  proofMethod: 'code' | 'signature' | 'both';
+  /** How long a delivery link stays open. */
+  deliveryLinkHours: number;
+  /** Chain of custody: which handovers need a maker + a different checker whose counts agree. */
+  checkProduction: boolean;
+  checkTransferDispatch: boolean;
+  checkTransferReceive: boolean;
+  checkShipmentLoading: boolean;
+}
+
+export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
+  allowNegativeStock: false,
+  allowBackorders: false,
+  proofOfDeliveryRequired: true,
+  proofMethod: 'code',
+  deliveryLinkHours: 48,
+  checkProduction: false,
+  checkTransferDispatch: false,
+  checkTransferReceive: false,
+  checkShipmentLoading: false,
+};
+
+@Entity('organisation_settings')
+export class OrganisationSettings {
+  @PrimaryColumn({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  @Column({ name: 'legal_name', type: 'varchar', length: 200, nullable: true })
+  legalName: string | null;
+
+  @Column({ name: 'trading_name', length: 150 })
+  tradingName: string;
+
+  @Column({ name: 'contact_email', type: 'varchar', length: 254, nullable: true })
+  contactEmail: string | null;
+
+  // Always saved in international format, e.g. +2348031234567.
+  @Column({ name: 'contact_phone', type: 'varchar', length: 20, nullable: true })
+  contactPhone: string | null;
+
+  @Column({ type: 'jsonb', default: {} })
+  address: Address;
+
+  @Column({ length: 2 })
+  country: string;
+
+  @Column({ length: 3 })
+  currency: string;
+
+  @Column({ length: 64 })
+  timezone: string;
+
+  /** Branding: the business's main colour (#RRGGBB). Null = Atlas default. */
+  @Column({ name: 'brand_color', type: 'varchar', length: 7, nullable: true })
+  brandColor: string | null;
+
+  /** Branding: logo image URL (e.g. from POST /files). Null = Atlas logo. */
+  @Column({ name: 'logo_url', type: 'varchar', length: 500, nullable: true })
+  logoUrl: string | null;
+
+  /** Appearance (set by an admin for everyone in the business): glass | clean | midnight | command. */
+  @Column({ length: 20, default: 'glass' })
+  theme: string;
+
+  /** Appearance: show 3D illustrations (off = flat icons). */
+  @Column({ name: 'show_3d', default: true })
+  show3d: boolean;
+
+  /** Appearance: moving trucks, routes and transitions. */
+  @Column({ default: true })
+  animations: boolean;
+
+  @Column({ length: 5, default: 'en' })
+  language: string;
+
+  @Column({ name: 'date_format', length: 12 })
+  dateFormat: string;
+
+  @Column({ name: 'sector_preset', type: 'enum', enum: SectorPreset, default: SectorPreset.CUSTOM })
+  sectorPreset: SectorPreset;
+
+  @Column({ type: 'jsonb', default: DEFAULT_OPERATIONAL_SETTINGS })
+  settings: OperationalSettings;
+
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt: Date;
+}
