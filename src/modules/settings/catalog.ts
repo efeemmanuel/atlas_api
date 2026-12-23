@@ -15,7 +15,7 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { key: 'branches', name: 'Branch management', requires: [] },
   { key: 'products', name: 'Products', requires: [] },
-  { key: 'locations', name: 'Locations', requires: [] },
+  { key: 'locations', name: 'Warehouses', requires: [] },
   { key: 'inventory', name: 'Inventory', requires: ['products', 'locations'] },
   { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },

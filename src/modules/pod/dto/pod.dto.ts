@@ -1,7 +1,7 @@
 /** Request DTOs for delivery links and proof of delivery. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEnum, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { LinkRole } from '../pod.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -58,6 +58,17 @@ export class ReceiveDto extends WhereDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
   note?: string;
+}
+
+export class PositionDto {
+  @ApiProperty({ example: 6.5244 }) @IsLatitude()
+  latitude: number;
+
+  @ApiProperty({ example: 3.3792 }) @IsLongitude()
+  longitude: number;
+
+  @ApiPropertyOptional({ example: 12, description: 'Metres' }) @IsOptional() @IsNumber() @Min(0) @Max(1_000_000)
+  accuracy?: number;
 }
 
 export class CorrectionDto {

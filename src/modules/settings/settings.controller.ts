@@ -42,6 +42,7 @@ export class SettingsController {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
       logoUrl: o.logoUrl,
+      country: o.country,
       currency: o.currency,
       timezone: o.timezone,
       theme: o.theme,

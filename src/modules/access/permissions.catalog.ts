@@ -31,8 +31,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'products.create', area: 'Products', label: 'create products, categories and units', module: 'products' },
   { key: 'products.edit', area: 'Products', label: 'edit or deactivate products and categories', module: 'products' },
 
-  { key: 'locations.view', area: 'Locations', label: 'view locations', module: 'locations' },
-  { key: 'locations.manage', area: 'Locations', label: 'create, edit and deactivate locations', module: 'locations' },
+  { key: 'locations.view', area: 'Warehouses', label: 'view locations', module: 'warehouses' },
+  { key: 'locations.manage', area: 'Warehouses', label: 'create, edit and deactivate locations', module: 'warehouses' },
 
   { key: 'drivers.view', area: 'Drivers', label: 'view drivers', module: 'fleet' },
   { key: 'drivers.manage', area: 'Drivers', label: 'add, edit, suspend and deactivate drivers', module: 'fleet' },

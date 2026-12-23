@@ -26,6 +26,8 @@ import { Transfer, TransferLine } from '../transfers/transfer.entity';
 import { TransfersService } from '../transfers/transfers.service';
 import { ChainService } from '../custody/chain.service';
 import { ChainLink } from '../custody/handover.entity';
+import { VehiclePosition } from '../tracking/position.entity';
+import { TrackingService } from '../tracking/tracking.service';
 import { CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodService } from './pod.service';
 
@@ -49,7 +51,7 @@ describe('Proof of delivery (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_pod', [
-      DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+      VehiclePosition, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     // The dev log line is how the code reaches the tests (no SMS yet).
@@ -84,7 +86,7 @@ describe('Proof of delivery (real database)', () => {
     orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, locations as any, settings as any, sequences, audit);
     const transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
     shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), orders, transfers, crew as any, crew as any, stock, locations as any, settings as any, sequences, audit);
-    pod = new PodService(db, db.getRepository(DeliveryLink), db.getRepository(CustodyRecord), shipments, settings as any, { get: (k: string) => (k === 'NODE_ENV' ? 'test' : undefined) } as unknown as ConfigService, audit, { raiseShortage: jest.fn() } as any, new ChainService(db.getRepository(ChainLink)), { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any);
+    pod = new PodService(db, db.getRepository(DeliveryLink), db.getRepository(CustodyRecord), shipments, settings as any, { get: (k: string) => (k === 'NODE_ENV' ? 'test' : undefined) } as unknown as ConfigService, audit, { raiseShortage: jest.fn() } as any, new ChainService(db.getRepository(ChainLink)), { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any, new TrackingService(db));
 
     rice = await db.getRepository(Product).save({ tenantId: T, sku: 'RICE-50', name: 'Rice 50kg', unitCode: 'BAG', isBatchTracked: false, hasExpiry: false });
     lagos = await db.getRepository(Location).save({ tenantId: T, branchId: LAG, code: 'LAG-WH1', name: 'Lagos Main Warehouse', type: 'warehouse' as any, status: LocationStatus.ACTIVE });
@@ -201,5 +203,23 @@ describe('Proof of delivery (real database)', () => {
     expect(custody.map((c) => c.kind)).toEqual(['loading_confirmed', 'correction']);
     expect(custody[0].lines[0].quantity).toBe(4); // the original is unchanged
     expect(fix.correctsId).toBe(loading.id);
+  });
+
+  it("saves the driver's position on the road only, one row per shipment", async () => {
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false };
+    const { shipment } = await dispatched(2);
+    const driver = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
+    const receiver = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
+    await expectError(pod.position(receiver.token, { latitude: 6.5, longitude: 3.4 }), 'DRIVER_LINK_ONLY');
+    await expectError(pod.position('not-a-real-token', { latitude: 6.5, longitude: 3.4 }), 'LINK_INVALID');
+    await pod.position(driver.token, { latitude: 6.5, longitude: 3.4, accuracy: 11.6 });
+    await pod.position(driver.token, { latitude: 6.6, longitude: 3.5 });
+    const rows = await db.getRepository(VehiclePosition).findBy({ shipmentId: shipment.id });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tenantId: T, vehicleId: shipment.vehicleId, latitude: 6.6, longitude: 3.5, accuracyM: null });
+
+    await shipments.deliver(ada, shipment.id, {});
+    const link = await db.getRepository(DeliveryLink).findOneByOrFail({ id: driver.linkId });
+    await expectError(pod.position(driver.token, { latitude: 6.7, longitude: 3.5 }), link.usedAt ? 'LINK_INVALID' : 'SHIPMENT_INVALID_STATUS');
   });
 });

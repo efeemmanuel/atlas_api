@@ -10,6 +10,7 @@
  * Link holders (no login):
  *   open           what the shipment carries and what's expected
  *   confirmLoading driver confirms loaded quantities (custody record)
+ *   position       where the driver's phone is, while the goods are on the road
  *   sendCode       a 6-digit code for the receiver by SMS (15 minutes, 5 tries; logged in dev when no SMS provider)
  *   receive        quantities per line (shortages need a reason) + proof as the business requires;
  *                  delivers the shipment and closes the link
@@ -31,7 +32,8 @@ import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
-import { ConfirmLoadingDto, CorrectionDto, PodLineDto, ReceiveDto } from './dto/pod.dto';
+import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
+import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodErrors } from './pod.errors';
 
@@ -58,6 +60,7 @@ export class PodService {
     private readonly alerts: AlertsService,
     private readonly chain: ChainService,
     private readonly messaging: MessagingService,
+    private readonly tracking: TrackingService,
   ) {}
 
   // ================================================================== staff
@@ -167,6 +170,17 @@ export class PodService {
     });
     await this.record(link.tenantId, null, 'custody.loading_confirmed', shipment.id, { linkId: link.id, lines });
     return { confirmed: true, lines };
+  }
+
+  async position(token: string, dto: PositionDto) {
+    const manager = this.links.manager;
+    const link = await this.findLink(manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    const shipment = await manager.findOneBy(Shipment, { id: link.shipmentId, tenantId: link.tenantId });
+    if (!shipment) throw PodErrors.linkInvalid();
+    if (!ON_ROAD.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
+    await this.tracking.record(manager, shipment, dto);
+    return { saved: true };
   }
 
   /** A fresh 6-digit code, sent to the receiver by SMS. In dev, when it couldn't be sent, it is logged. */

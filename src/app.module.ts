@@ -38,6 +38,7 @@ import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
+import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     OrdersModule,
     ShipmentsModule,
     PodModule,
+    TrackingModule,
     CostsModule,
     AlertsModule,
     CustodyModule,
