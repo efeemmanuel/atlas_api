@@ -2,7 +2,7 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsTimeZone, IsUrl,
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
@@ -285,9 +285,21 @@ export class ActivityFilters {
 
   @ApiPropertyOptional({ description: 'Before this moment' }) @IsOptional() @IsDateString()
   until?: string;
+
+  @ApiPropertyOptional({ enum: ACTIVITY_KINDS, isArray: true, description: 'One or more, with commas between' })
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value)) @IsArray() @IsIn(ACTIVITY_KINDS, { each: true })
+  kinds?: string[];
+
+  @ApiPropertyOptional({ description: 'Days and hours are counted in this time zone', default: 'Africa/Lagos' }) @IsOptional() @IsTimeZone()
+  tz?: string;
 }
 
 export class ActivityQuery extends IntersectionType(PageDto, ActivityFilters) {
-  @ApiPropertyOptional({ enum: ACTIVITY_KINDS }) @IsOptional() @IsIn(ACTIVITY_KINDS)
-  kind?: string;
+  @ApiPropertyOptional({ enum: ['newest', 'oldest'], default: 'newest' }) @IsOptional() @IsIn(['newest', 'oldest'])
+  sort?: 'newest' | 'oldest';
+}
+
+export class ExportActivityQuery extends ActivityFilters {
+  @ApiPropertyOptional({ enum: ['csv', 'xlsx'], default: 'xlsx' }) @IsOptional() @IsIn(['csv', 'xlsx'])
+  format?: 'csv' | 'xlsx';
 }

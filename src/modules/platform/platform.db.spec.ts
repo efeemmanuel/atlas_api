@@ -33,6 +33,7 @@ import { SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
+import { parseCsv, parseXlsx } from '../../common/bulk/spreadsheet';
 import { changesOf, PlatformActivityService } from './platform-activity.service';
 import { PlatformTenantsService } from './platform-tenants.service';
 import { stepNow, totpAt } from './totp';
@@ -72,7 +73,7 @@ describe('Platform admin', () => {
     auth = new PlatformAuthService(r(PlatformAdmin), r(PlatformSession), jwt, config, audit);
     catalog = new PlatformCatalogService(r(SectorPack), r(Plan), db, settings, audit);
     tenants = new PlatformTenantsService(db, catalog, settings, branches, access, tenantAuth, employees, audit);
-    activity = new PlatformActivityService(db);
+    activity = new PlatformActivityService(db, audit);
     strategy = new JwtStrategy(config, r(User), r(Tenant), r(PlatformAdmin));
     await catalog.onModuleInit();
 
@@ -396,7 +397,7 @@ describe('Platform admin', () => {
     await tenants.changeSetup(efe, t.id, { packIds: [food.id], planId: plan.id, features: {}, limits: { maxUsers: 9, themes: null } } as any);
     await tenants.changeSetup(efe, t.id, { packIds: [], planId: null, features: {}, limits: {} } as any);
     const page = { page: 1, limit: 25 };
-    const [out, into] = (await activity.list({ ...page, tenantId: t.id, kind: 'businesses' })).data as any[];
+    const [out, into] = (await activity.list({ ...page, tenantId: t.id, kinds: ['businesses'] })).data as any[];
     expect(into.changes).toEqual(expect.arrayContaining([
       { label: 'Plan', from: 'No plan', to: 'Steady' }, { label: 'People limit', from: 'As its plan', to: '9' }, { label: 'Themes', from: 'As its plan', to: 'All' },
     ]));
@@ -407,6 +408,21 @@ describe('Platform admin', () => {
     const sum = await activity.summary({ tenantId: t.id });
     expect(sum).toMatchObject({ total: all.total, businesses: 1, people: 1, tenant: 'Zobo 5% Drinks', admins: [{ name: 'Efe Emmanuel', count: all.total }] });
     expect(Object.values(sum.kinds as Record<string, number>).reduce((a, b) => a + b, 0)).toBe(all.total);
+    const add = (l: any[]) => l.reduce((n, x) => n + x.count, 0);
+    expect([add(sum.trend), add(sum.hours), add(sum.topBusinesses)]).toEqual([all.total, all.total, all.total]);
+    const one = await activity.summary({ tenantId: t.id, kinds: ['visits'], since: new Date(Date.now() - 3 * 864e5).toISOString(), tz: 'Africa/Lagos' });
+    expect(one).toMatchObject({ total: 0, interval: 'day' });
+    expect(one.trend).toHaveLength(4); // the empty days are in
+    expect(one.kinds.businesses).toBeGreaterThan(0); // the other kinds keep their counts
+    expect((await activity.summary({ since: '2025-01-01T00:00:00Z' })).interval).toBe('month');
+    expect((await activity.list({ ...page, tenantId: t.id, sort: 'oldest' })).data.map((e) => e.id)).toEqual(all.data.map((e) => e.id).reverse());
+
+    const file = await activity.export(efe, { tenantId: t.id, format: 'csv' });
+    const { rows } = parseCsv(file.buffer.toString('utf8'));
+    expect(rows).toHaveLength(all.total);
+    expect(rows[0]).toMatchObject({ who: 'Efe Emmanuel', what_happened: 'Efe Emmanuel changed what Zobo 5% Drinks has', what_changed: expect.stringContaining('Plan: Steady to No plan') });
+    expect((await parseXlsx((await activity.export(efe, { tenantId: t.id })).buffer)).rows).toHaveLength(all.total);
+    expect((await activity.list({ ...page, adminId: efe.userId, limit: 1 })).data[0]).toMatchObject({ action: 'platform.activity_exported', changes: [{ label: 'Rows', to: String(all.total) }, { label: 'File', to: 'Excel' }] });
   });
 
   it('activity: puts each kind of record in words', () => {

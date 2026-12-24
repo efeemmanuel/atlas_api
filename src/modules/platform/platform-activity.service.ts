@@ -4,9 +4,14 @@
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuditService } from '../../common/audit/audit.service';
+import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
 import { MODULES } from '../settings/catalog';
 import { extraName } from '../settings/extras';
-import { ACTIVITY_KINDS, ActivityFilters, ActivityQuery } from './dto/platform.dto';
+import { ACTIVITY_KINDS, ActivityFilters, ActivityQuery, ExportActivityQuery } from './dto/platform.dto';
+import { inWords, sentence } from './activity-words';
+import { PlatformErrors } from './platform.errors';
 import { PLATFORM_PERMISSIONS } from './platform-permissions';
 
 /** Which kind an action is. Trouble comes first: it is what someone should look at. */
@@ -15,7 +20,7 @@ const KIND = `CASE
   WHEN a.action IN ('platform.login', 'platform.logout', 'platform.set_up', 'platform.admin_created', 'platform.admin_reset') THEN 'signin'
   WHEN a.action = 'platform.entered' THEN 'visits'
   WHEN a.action LIKE 'platform.pack%' OR a.action LIKE 'platform.plan%' THEN 'catalog'
-  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' THEN 'team'
+  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' OR a.action = 'platform.activity_exported' THEN 'team'
   WHEN a.action LIKE 'platform.%' OR a.action LIKE 'invitation.%' OR a.action = 'auth.password_reset_requested' THEN 'businesses'
   WHEN a.action LIKE 'billing.%' THEN 'billing'
   WHEN a.action LIKE 'support.%' THEN 'support'
@@ -24,49 +29,111 @@ const KIND = `CASE
 /** from and to for one value; added and removed for a list. */
 export interface Change { label: string; from?: string; to?: string; added?: string[]; removed?: string[] }
 type Json = Record<string, any>;
+export interface Entry { id: string; at: string; action: string; kind: string; entityType: string | null; entityId: string | null; ip: string | null; tenantId: string | null; tenant: string | null; adminId: string; admin: string; email: string; did: string; subject: string | null; changes: Change[] }
+
+const KIND_NAMES: Record<string, string> = { trouble: 'Sign-in trouble', signin: 'Sign-ins', visits: 'Visits', businesses: 'Businesses', billing: 'Billing', catalog: 'Packs and plans', support: 'Support', team: 'Atlas team', inside: 'Inside a business' };
+const MAX_EXPORT = 50_000;
+/** 'Plan: No plan to Growth' */
+const plain = (c: Change) => `${c.label}: ${[c.from !== undefined ? `${c.from} to ${c.to}` : c.to, c.added?.length && `added ${c.added.join(', ')}`, c.removed?.length && `removed ${c.removed.join(', ')}`].filter(Boolean).join('; ')}`;
 
 @Injectable()
 export class PlatformActivityService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(q: ActivityQuery) {
-    const { from, params } = this.where(q, q.adminId, q.kind);
-    const rows: Json[] = await this.db.query(
-      `SELECT a.id, a.created_at AS at, a.action, ${KIND} AS kind, a.entity_type AS "entityType", a.entity_id AS "entityId", a.details, a.tenant_id AS "tenantId", t.name AS tenant, p.id AS "adminId", p.full_name AS admin,
-              (SELECT u.full_name FROM users u WHERE a.entity_type = 'user' AND u.id = a.entity_id) AS person
-         ${from} ORDER BY a.created_at DESC, a.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
-      params,
-    );
+    const { from, params } = this.where(q);
+    const data = await this.rows(q, `LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, q.sort === 'oldest');
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
-    const names = await this.names(rows);
-    const data = rows.map(({ details, person, ...r }) => ({ ...r, subject: subjectOf(details) ?? person ?? null, changes: changesOf(r.action, details, names) }));
     return { data, total, page: q.page, limit: q.limit };
   }
 
-  /** How many of each kind, who did them, and how many businesses they touched, for the same filters. */
+  private async rows(q: ActivityFilters, limit: string, oldest = false) {
+    const { from, params } = this.where(q);
+    const way = oldest ? 'ASC' : 'DESC';
+    const rows: Json[] = await this.db.query(
+      `SELECT a.id, a.created_at AS at, a.action, ${KIND} AS kind, a.entity_type AS "entityType", a.entity_id AS "entityId", a.details, a.ip, a.tenant_id AS "tenantId", t.name AS tenant, p.id AS "adminId", p.full_name AS admin, p.email,
+              (SELECT u.full_name FROM users u WHERE a.entity_type = 'user' AND u.id = a.entity_id) AS person
+         ${from} ORDER BY a.created_at ${way}, a.id ${limit}`,
+      params,
+    );
+    const names = await this.names(rows);
+    return rows.map(({ details, person, ...r }) => ({ ...r, did: sentence(r.action), subject: subjectOf(details) ?? person ?? null, changes: changesOf(r.action, details, names) }) as unknown as Entry);
+  }
+
+  /**
+   * The figures above the list, for the same filters: how many of each kind (whichever kinds are picked), who did the most,
+   * in which businesses, over time, and at which hours of the week.
+   */
   async summary(q: ActivityFilters) {
-    const every = this.where(q), mine = this.where(q, q.adminId);
-    const [kinds, people, [totals], [chosen]] = await Promise.all([
-      this.db.query(`SELECT ${KIND} AS kind, count(*)::int AS count ${mine.from} GROUP BY 1`, mine.params),
-      this.db.query(`SELECT p.id, p.full_name AS name, count(*)::int AS count ${every.from} GROUP BY p.id ORDER BY count DESC, name`, every.params),
-      this.db.query(`SELECT count(*)::int AS total, count(DISTINCT a.tenant_id)::int AS businesses, count(DISTINCT p.id)::int AS people ${mine.from}`, mine.params),
+    const all = this.where({ ...q, kinds: undefined }), people = this.where({ ...q, adminId: undefined }), mine = this.where(q);
+    const tz = q.tz ?? 'Africa/Lagos';
+    const local = (w: { params: unknown[] }) => `(a.created_at AT TIME ZONE $${w.params.length + 1})`;
+    const [kinds, admins, businesses, [totals], hours, [chosen]] = await Promise.all([
+      this.db.query(`SELECT ${KIND} AS kind, count(*)::int AS count ${all.from} GROUP BY 1`, all.params),
+      this.db.query(`SELECT p.id, p.full_name AS name, count(*)::int AS count ${people.from} GROUP BY p.id ORDER BY count DESC, name`, people.params),
+      this.db.query(`SELECT t.id, t.name, count(*)::int AS count ${mine.from} AND t.id IS NOT NULL GROUP BY t.id ORDER BY count DESC, name LIMIT 6`, mine.params),
+      this.db.query(`SELECT count(*)::int AS total, count(DISTINCT a.tenant_id)::int AS businesses, count(DISTINCT p.id)::int AS people, min(${local(mine)})::date::text AS first ${mine.from}`, [...mine.params, tz]),
+      this.db.query(`SELECT extract(isodow FROM ${local(mine)})::int AS day, extract(hour FROM ${local(mine)})::int AS hour, count(*)::int AS count ${mine.from} GROUP BY 1, 2`, [...mine.params, tz]),
       q.tenantId ? this.db.query(`SELECT name FROM tenants WHERE id = $1`, [q.tenantId]) : [],
     ]);
     const kindCounts = Object.fromEntries(ACTIVITY_KINDS.map((k) => [k, (kinds as Json[]).find((r) => r.kind === k)?.count ?? 0]));
-    return { ...totals, kinds: kindCounts, admins: people, tenant: chosen?.name ?? null };
+    return { total: totals.total, businesses: totals.businesses, people: totals.people, kinds: kindCounts, admins, topBusinesses: businesses, ...(await this.overTime(q, tz, totals.first)), hours, tenant: chosen?.name ?? null };
   }
 
-  private where(q: ActivityFilters, adminId?: string, kind?: string) {
+  /** Counts per day, week or month (the longer the time, the wider the step), with the empty ones in. */
+  private async overTime(q: ActivityFilters, tz: string, first: string | null) {
+    const w = this.where(q);
+    const at = w.params.length;
+    const [{ start, end, days }] = await this.db.query(
+      `SELECT s::text AS start, e::text AS "end", (e - s)::int AS days
+         FROM (SELECT coalesce(($1::timestamptz AT TIME ZONE $3)::date, $4::date, (now() AT TIME ZONE $3)::date) AS s,
+                      least(coalesce((($2::timestamptz - interval '1 second') AT TIME ZONE $3)::date, 'infinity'), (now() AT TIME ZONE $3)::date) AS e) x`,
+      [q.since ?? null, q.until ?? null, tz, first],
+    );
+    const interval = days > 400 ? 'month' : days > 62 ? 'week' : 'day';
+    const trend = await this.db.query(
+      `WITH mine AS (SELECT date_trunc('${interval}', a.created_at AT TIME ZONE $${at + 1})::date AS d ${w.from})
+       SELECT g::date::text AS date, (SELECT count(*) FROM mine WHERE d = g::date)::int AS count
+         FROM generate_series(date_trunc('${interval}', $${at + 2}::timestamp), $${at + 3}::timestamp, interval '1 ${interval}') g ORDER BY g`,
+      [...w.params, tz, start, end],
+    );
+    return { interval, trend };
+  }
+
+  /** Everything the filters leave, as a file. The export itself is recorded. */
+  async export(user: AuthUser, q: ExportActivityQuery) {
+    const { from, params } = this.where(q);
+    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
+    if (total > MAX_EXPORT) throw PlatformErrors.exportTooBig(total, MAX_EXPORT);
+    const tz = q.tz ?? 'Africa/Lagos', format = q.format ?? 'xlsx';
+    const part = (options: Intl.DateTimeFormatOptions, locale = 'en-GB') => { const f = new Intl.DateTimeFormat(locale, { ...options, timeZone: tz }); return (d: Date) => f.format(d); };
+    const [date, time] = [part({ year: 'numeric', month: '2-digit', day: '2-digit' }, 'en-CA'), part({ hour: '2-digit', minute: '2-digit', second: '2-digit' })];
+    const rows = (await this.rows(q, '')).map((e) => ({
+      Date: date(new Date(e.at)), Time: time(new Date(e.at)), Who: e.admin, Email: e.email, Type: KIND_NAMES[e.kind], 'What happened': inWords(e.action, e.admin, e.subject, e.tenant),
+      Business: e.tenant ?? '', 'What changed': e.changes.map(plain).join('; '), 'Internet address': e.ip ?? '',
+    }));
+    await this.audit.record({ actorUserId: user.userId, action: 'platform.activity_exported', entityType: 'platform', details: { rows: total, format } });
+    const headers = ['Date', 'Time', 'Who', 'Email', 'Type', 'What happened', 'Business', 'What changed', 'Internet address'];
+    const name = `atlas-activity-${date(new Date())}.${format}`;
+    return format === 'csv'
+      ? { buffer: writeCsv(headers, rows), type: 'text/csv; charset=utf-8', name }
+      : { buffer: await writeXlsx(headers, rows, 'Activity'), type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', name };
+  }
+
+  private where(q: ActivityFilters) {
     const params: unknown[] = [];
     const where = ['true'];
     if (q.tenantId) where.push(`a.tenant_id = $${params.push(q.tenantId)}`);
-    if (adminId) where.push(`p.id = $${params.push(adminId)}`);
-    if (kind) where.push(`${KIND} = $${params.push(kind)}`);
+    if (q.adminId) where.push(`p.id = $${params.push(q.adminId)}`);
+    if (q.kinds?.length) where.push(`${KIND} = ANY($${params.push(q.kinds)})`);
     if (q.since) where.push(`a.created_at >= $${params.push(q.since)}::timestamptz`);
     if (q.until) where.push(`a.created_at < $${params.push(q.until)}::timestamptz`);
     if (q.q) {
       const n = params.push(`%${q.q.replace(/[\\%_]/g, '\\$&')}%`);
-      where.push(`(t.name ILIKE $${n} OR p.full_name ILIKE $${n} OR ${SUBJECTS.concat('reason').map((k) => `a.details->>'${k}' ILIKE $${n}`).join(' OR ')})`);
+      where.push(`(t.name ILIKE $${n} OR p.full_name ILIKE $${n} OR p.email ILIKE $${n} OR a.ip ILIKE $${n} OR ${SUBJECTS.concat('reason').map((k) => `a.details->>'${k}' ILIKE $${n}`).join(' OR ')})`);
     }
     return { params, from: `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ${where.join(' AND ')}` };
   }
@@ -154,6 +221,8 @@ export function changesOf(action: string, d: Json | null, names = new Map<string
     ...(isPlain(d.before) && isPlain(d.after) ? fields(d.before, d.after) : []),
     ...to('Changed', [d.changed, d.fields].find((l) => Array.isArray(l) && l.length)?.map((k: unknown) => label(String(k)))),
     ...(d.changed?.includes?.('accountNumber') ? [{ label: 'Account number', from: show(d.bankBefore), to: show(d.bankAfter) }] : []),
+    ...to('Rows', d.rows),
+    ...to('File', d.format && (d.format === 'csv' ? 'CSV' : 'Excel')),
     ...to('What was wrong', d.wrong && label(String(d.wrong))),
     ...to('Why', typeof (d.reason ?? d.why) === 'string' ? (d.reason ?? d.why) : null),
   ];

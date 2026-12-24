@@ -27,6 +27,7 @@ export const PlatformErrors = {
   alreadySuspended: (name: string) => new ConflictException({ code: 'ALREADY_SUSPENDED', message: `${name} is already suspended.` }),
   notSuspended: (name: string) => new ConflictException({ code: 'NOT_SUSPENDED', message: `${name} isn't suspended.` }),
   periodBackwards: () => new BadRequestException({ code: 'PERIOD_BACKWARDS', message: 'The first day must come before the last.' }),
+  exportTooBig: (n: number, max: number) => new BadRequestException({ code: 'EXPORT_TOO_BIG', message: `That is ${n.toLocaleString('en-NG')} lines. One file holds ${max.toLocaleString('en-NG')}: choose a shorter time or fewer types.` }),
   periodTooLong: () => new BadRequestException({ code: 'PERIOD_TOO_LONG', message: 'Choose two years or less.' }),
   personNotFound: () => new NotFoundException({ code: 'PERSON_NOT_FOUND', message: 'Person not found in this business.' }),
   personNotActive: (name: string) => new ConflictException({ code: 'PERSON_NOT_ACTIVE', message: `${name}'s account is deactivated.` }),

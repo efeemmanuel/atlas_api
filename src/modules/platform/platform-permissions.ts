@@ -10,7 +10,7 @@
 export interface PlatformPermission { key: string; area: string; name: string; description: string; since?: number; from?: string }
 
 /** Roles remember the version they were last brought up to. */
-export const PLATFORM_PERMISSIONS_VERSION = 2;
+export const PLATFORM_PERMISSIONS_VERSION = 3;
 
 export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'businesses.view', area: 'Businesses', name: 'View businesses', description: 'See every business, its plan, its limits and its people. Also the Overview.' },
@@ -37,6 +37,7 @@ export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'support.reply', area: 'Support', name: 'Answer support requests', description: 'Reply as Atlas and mark requests as solved.' },
 
   { key: 'activity.view', area: 'Activity', name: 'View platform activity', description: 'See what everyone who runs Atlas has done, and when.' },
+  { key: 'activity.export', area: 'Activity', name: 'Export platform activity', description: 'Save the activity as an Excel or CSV file, with emails and internet addresses in it. Each export is recorded.', since: 3 },
 
   { key: 'team.view', area: 'Atlas team', name: 'View the team and roles', description: 'See who runs Atlas, their roles, and what each role allows.' },
   { key: 'team.manage', area: 'Atlas team', name: 'Manage the team', description: 'Add people, give them roles, reset their sign-in, and turn accounts off and on.' },

@@ -35,6 +35,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/processes`: versions are approved by someone other than their author; a run copies its steps, so a later change never touches it. `runs.service.ts` moves steps from the real records.
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
+- Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.
+- `platform-activity.service.ts` turns audit entries into words; a new action gets its sentence in `activity-words.ts`.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

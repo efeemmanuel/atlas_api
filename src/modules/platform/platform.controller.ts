@@ -2,7 +2,7 @@
  * Routes for the people who run Atlas (all under /api/v1/platform). Signing in is public; the rest needs a platform session.
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
- *   GET  /overview, /activity, /activity/summary, /countries, /features      POST /preview
+ *   GET  /overview, /activity, /activity/summary, /activity/export, /countries, /features      POST /preview
  *   GET, POST /packs   PATCH, DELETE /packs/:id   PUT /packs/order     (plans the same)
  *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
@@ -16,13 +16,14 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
-  ActivityFilters, ActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
+  ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
   UpdatePackDto, UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
 import { COUNTRIES } from '../settings/catalog';
 import { PlatformTenantsService } from './platform-tenants.service';
+import { download } from '../../common/bulk/bulk-routes';
 import { PlatformActivityService } from './platform-activity.service';
 import { TenantInsightsService } from './tenant-insights.service';
 
@@ -82,6 +83,11 @@ export class PlatformController {
   @ApiOperation({ summary: 'How many of each kind, by whom and in how many businesses' })
   activitySummary(@Query() q: ActivityFilters) {
     return this.activityLog.summary(q);
+  }
+  @PlatformCan('activity.export') @Get('activity/export')
+  @ApiOperation({ summary: 'The same list as an Excel or CSV file, all pages of it. Recorded.' })
+  async activityExport(@CurrentUser() user: AuthUser, @Query() q: ExportActivityQuery) {
+    return download(await this.activityLog.export(user, q));
   }
 
   // ---------------------------------------------------------- packs and plans
