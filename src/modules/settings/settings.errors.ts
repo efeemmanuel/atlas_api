@@ -7,6 +7,8 @@ export const SettingsErrors = {
 
   themeNotInPlan: () => new ForbiddenException({ code: 'THEME_NOT_IN_PLAN', message: 'This theme is not in your plan. Ask Atlas support to add it.' }),
 
+  scenePackNotInPlan: () => new ForbiddenException({ code: 'SCENE_PACK_NOT_IN_PLAN', message: 'This 3D pack is not in your plan. Ask Atlas support to add it.' }),
+
   moduleDisabled: (module: string) =>
     new ForbiddenException({ code: 'MODULE_DISABLED', message: `The ${module} module is switched off for this business.` }),
 

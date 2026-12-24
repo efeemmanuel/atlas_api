@@ -23,6 +23,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   route names what it needs with `@PlatformCan('plans.manage')`, and inside a business (x-atlas-tenant header) their roles let them only look, or change things too. A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
 - Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise
   `PERMISSIONS_VERSION` and use `since` + `from`, so existing roles keep what they could do.
+- Plans allow features, themes and 3D packs (null = all) and price the rest in `add_ons` ('feature:costs', 'theme:tower', 'scene:night'; names in `settings/extras.ts`). What a business has on top is in
+  `tenant_setups.limits.extras`; billing adds it to each invoice until its plan includes it. Prices it keeps after a change are in `limits.prices`.
 - `modules/support` holds support requests (business to Atlas) and `GET /notifications`, the feed behind the bell.
 - `modules/billing` is what businesses pay Atlas: `billing.runner.ts` makes invoices and sends reminders every hour; payments are recorded by hand. Sums are
   done in kobo (`days.ts`). An invoice is never deleted, only cancelled; a payment is never deleted, only reversed.

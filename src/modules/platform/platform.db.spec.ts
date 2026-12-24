@@ -217,7 +217,7 @@ describe('Platform admin', () => {
       const as = { ...efe, tenantId: t.id };
       const look = async () => {
         const allowed = await settings.themesFor(t.id);
-        return settings.shownTheme((await settings.getOrganisation(t.id)).theme, allowed);
+        return settings.shown((await settings.getOrganisation(t.id)).theme, allowed);
       };
       expect(await settings.themesFor(t.id)).toEqual(['glass', 'clean']);
       expect(await code(settings.updateOrganisation(as, { theme: 'tower' }))).toBe('THEME_NOT_IN_PLAN');
@@ -233,6 +233,37 @@ describe('Platform admin', () => {
 
       await catalog.updatePlan(efe, plan.id, { themes: ['glass'], applyTo: 'new' });
       expect(await look()).toBe('tower'); // it keeps what it had
+    });
+
+    it('3D packs follow the plan like themes, and what a plan leaves out can be had as a priced extra', async () => {
+      const plan = await catalog.createPlan(efe, { name: 'Looks', price: 10000, themes: ['glass'], scenePacks: ['city'], features: ['fleet', 'shipments'], addOns: { 'theme:tower': 5000, 'scene:night': 3000, 'feature:reports': 2000 } });
+      const p = await catalog.createPack(efe, { name: 'Riders', features: ['fleet', 'shipments'] });
+      const packIds = [p.id];
+      const t = await bringIn({ setup: { packIds, planId: plan.id } });
+      const as = { ...efe, tenantId: t.id };
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city']);
+      expect(await code(settings.updateOrganisation(as, { scenePack: 'night' }))).toBe('SCENE_PACK_NOT_IN_PLAN');
+      expect(await settings.offers(t.id)).toEqual({ currency: 'NGN', period: 'monthly', prices: { 'theme:tower': 5000, 'scene:night': 3000 } });
+
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras: ['theme:midnight'] } }))).toBe('EXTRA_NOT_OFFERED');
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds, planId: null, limits: { extras: ['theme:tower'] } }))).toBe('EXTRA_NOT_OFFERED');
+      const extras = ['theme:tower', 'scene:night', 'feature:reports'];
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras } });
+      expect(await settings.themesFor(t.id)).toEqual(['glass', 'tower']);
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city', 'night']);
+      expect(await on(t.id)).toEqual(['fleet', 'reports', 'shipments']);
+      await settings.updateOrganisation(as, { scenePack: 'night' });
+
+      // A new price for new businesses only, and one no longer offered: this business keeps both as they were.
+      await catalog.updatePlan(efe, plan.id, { addOns: { 'theme:tower': 9000, 'feature:reports': 2000 }, applyTo: 'new' });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: { 'theme:tower': 5000, 'scene:night': 3000 }, setup: { limits: { extras } } });
+      await catalog.updatePlan(efe, plan.id, { addOns: { 'theme:tower': 9000, 'feature:reports': 2500 }, applyTo: 'all' });
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras: ['theme:tower', 'scene:night'] } });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: { 'theme:tower': 5000, 'scene:night': 3000 } });
+      expect(await on(t.id)).toEqual(['fleet', 'shipments']);
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: {} });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: {} });
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city']);
     });
 
     it('one in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {

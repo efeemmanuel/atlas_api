@@ -7,7 +7,7 @@ import {
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
 import { MODULE_KEYS } from '../../settings/catalog';
-import { THEMES } from '../../settings/dto/settings.dto';
+import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
 import { CatalogStatus } from '../entities/sector-pack.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -22,6 +22,17 @@ function IsFeatureChanges() {
       propertyName,
       options: { message: 'features must be known features set to true or false.' },
       validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, on]) => MODULE_KEYS.includes(k) && typeof on === 'boolean') },
+    });
+}
+
+/** { 'theme:tower': 5000 }: known things only, each with a price of 0 or more, to the kobo. */
+function IsPrices() {
+  return (target: object, propertyName: string) =>
+    registerDecorator({
+      target: target.constructor,
+      propertyName,
+      options: { message: 'Each extra needs a price of 0 or more.' },
+      validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, p]) => EXTRA_KEYS.includes(k) && typeof p === 'number' && p >= 0 && p <= 999_999_999_999 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-4) },
     });
 }
 
@@ -106,8 +117,15 @@ export class CreatePlanDto {
   features?: string[] | null;
 
   @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
   themes?: string[] | null;
+
+  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
+  scenePacks?: string[] | null;
+
+  @ApiPropertyOptional({ example: { 'theme:tower': 5000 }, description: 'What the plan asks for things it does not include' }) @IsOptional() @IsPrices()
+  addOns?: Record<string, number>;
 
   @ApiPropertyOptional({ nullable: true, description: 'Null = no limit' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
@@ -133,8 +151,16 @@ export class OrderDto {
 
 export class OwnLimitsDto {
   @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
   themes?: string[] | null;
+
+  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
+  scenePacks?: string[] | null;
+
+  @ApiPropertyOptional({ enum: EXTRA_KEYS, isArray: true, description: 'Things on top of the plan, at the price the plan sets' })
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(EXTRA_KEYS, { each: true })
+  extras?: string[];
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
@@ -172,7 +198,7 @@ export class FirstAdminDto {
 }
 
 class BrandingDto {
-  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn([...THEMES])
+  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn(THEMES)
   theme?: string;
 
   @ApiPropertyOptional({ example: '#7c3aed' }) @IsOptional() @IsHexColor() @Length(7, 7)

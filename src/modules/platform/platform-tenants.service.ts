@@ -22,6 +22,7 @@ import { BranchesService } from '../branches/branches.service';
 import { EmployeeErrors } from '../employees/employees.errors';
 import { EmployeesService } from '../employees/employees.service';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { extraName, extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
 import { ActivityQuery, CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
@@ -119,8 +120,9 @@ export class PlatformTenantsService {
     );
     const [owner] = await this.db.query(`SELECT id, full_name AS "fullName", email, phone FROM users WHERE tenant_id = $1 AND is_owner ORDER BY created_at LIMIT 1`, [id]);
     const { packs: _names, plan: _plan, ...use } = await this.settings.getPlan(id);
-    const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup.packIds, setup.planId, setup.features));
-    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits: setup.limits }, features, use, month: month ?? { orders: 0, shipments: 0 } };
+    const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup));
+    const { prices: extraPrices = {}, ...limits } = setup.limits;
+    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use, month: month ?? { orders: 0, shipments: 0 } };
   }
 
   // ================================================================== create
@@ -180,6 +182,9 @@ export class PlatformTenantsService {
       const before = await this.setupOf(m, id, true);
       await this.checkSetup(dto, before);
       const after = m.create(TenantSetup, { tenantId: id, ...setupFrom(dto) });
+      // On the same plan, an extra it keeps also keeps its price.
+      const prices = Object.entries(before.limits.prices ?? {}).filter(([k]) => before.planId === after.planId && after.limits.extras?.includes(k));
+      if (prices.length) after.limits.prices = Object.fromEntries(prices);
       await this.catalog.saveSetup(m, after, user.userId);
       const pick = ({ packIds, planId, features, limits }: TenantSetup) => ({ packIds, planId, features, limits });
       await this.audit.record({ tenantId: id, actorUserId: user.userId, action: 'platform.setup_changed', entityType: 'tenant', entityId: id, details: { before: pick(before), after: pick(after) } }, m);
@@ -288,7 +293,7 @@ export class PlatformTenantsService {
     if (!dto.branding?.theme) return;
     const plan = dto.setup.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.setup.planId }) : null;
     const themes = dto.setup.limits?.themes !== undefined ? dto.setup.limits.themes : plan?.themes;
-    if (themes && !themes.includes(dto.branding.theme)) throw PlatformErrors.themeNotInPlan();
+    if (themes && ![...themes, ...extrasOf(dto.setup.limits?.extras, 'theme')].includes(dto.branding.theme)) throw PlatformErrors.themeNotInPlan();
   }
 
   /** Packs and plan must exist; a retired one may stay but can't be newly given. */
@@ -297,9 +302,12 @@ export class PlatformTenantsService {
     if (packs.length !== dto.packIds.length) throw PlatformErrors.packNotFound();
     const retired = packs.find((p) => p.status === CatalogStatus.RETIRED && !before?.packIds.includes(p.id));
     if (retired) throw PlatformErrors.retired(retired.name);
-    if (!dto.planId) return;
-    const plan = await this.db.getRepository(Plan).findOneBy({ id: dto.planId });
-    if (!plan) throw PlatformErrors.planNotFound();
+    const plan = dto.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.planId }) : null;
+    if (dto.planId && !plan) throw PlatformErrors.planNotFound();
+    const had = before && before.planId === (dto.planId ?? null) ? (before.limits.extras ?? []) : [];
+    const unpriced = dto.limits?.extras?.find((k) => plan?.addOns[k] === undefined && !had.includes(k));
+    if (unpriced) throw PlatformErrors.extraNotOffered(extraName(unpriced));
+    if (!plan) return;
     if (plan.status === CatalogStatus.RETIRED && before?.planId !== plan.id) throw PlatformErrors.retired(plan.name);
   }
 

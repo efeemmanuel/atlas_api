@@ -92,6 +92,10 @@ export class OrganisationSettings {
   @Column({ length: 20, default: 'glass' })
   theme: string;
 
+  /** Appearance: the set of 3D models and scenes: city | harbour | dispatch | night | hologram | toys. */
+  @Column({ name: 'scene_pack', length: 20, default: 'city' })
+  scenePack: string;
+
   /** Appearance: show 3D illustrations (off = flat icons). */
   @Column({ name: 'show_3d', default: true })
   show3d: boolean;

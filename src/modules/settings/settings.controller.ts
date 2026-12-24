@@ -4,6 +4,7 @@
  *   PATCH /settings/organisation        settings.manage
  *   GET   /settings/modules             settings.view    every feature, on or off
  *   GET   /settings/plan                settings.view    packs, plan and limits (set by the platform admin)
+ *   GET   /settings/appearance/offers  appearance.manage  what looks outside the plan cost
  *   GET   /countries                    supported countries and their defaults
  */
 import { Body, Controller, Get, Patch } from '@nestjs/common';
@@ -37,7 +38,7 @@ export class SettingsController {
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, modules, themes] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId)]);
+    const [o, modules, themes, scenePacks] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -45,9 +46,12 @@ export class SettingsController {
       country: o.country,
       currency: o.currency,
       timezone: o.timezone,
-      theme: this.settings.shownTheme(o.theme, themes),
+      theme: this.settings.shown(o.theme, themes),
       /** Themes its plan allows. */
       themes,
+      scenePack: this.settings.shown(o.scenePack, scenePacks),
+      /** 3D packs its plan allows. */
+      scenePacks,
       show3d: o.show3d,
       animations: o.animations,
       /** Keys of the modules switched on, so the app can hide the rest. */
@@ -73,9 +77,16 @@ export class SettingsController {
 
   @Patch('settings/appearance')
   @RequirePermission('appearance.manage')
-  @ApiOperation({ summary: 'Theme, brand colour, logo, 3D and animations' })
+  @ApiOperation({ summary: 'Theme, brand colour, logo, 3D pack, 3D and animations' })
   updateAppearance(@CurrentUser() user: AuthUser, @Body() dto: UpdateAppearanceDto) {
     return this.settings.updateOrganisation(user, dto);
+  }
+
+  @Get('settings/appearance/offers')
+  @RequirePermission('appearance.manage')
+  @ApiOperation({ summary: 'What themes and 3D packs outside the plan cost, if Atlas offers them' })
+  offers(@CurrentUser() user: AuthUser) {
+    return this.settings.offers(user.tenantId);
   }
 
   @Get('settings/modules')
