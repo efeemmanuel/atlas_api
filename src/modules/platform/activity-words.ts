@@ -71,6 +71,9 @@ const DID: Record<string, string> = {
   'payment.recorded': 'recorded payment {it}',
   'payment.reversed': 'took back payment {it}',
   'product.cost_changed': 'changed what {it} costs the business',
+  'process.adopted': 'started using the ready-made process {it}',
+  'process_run.planned': 'planned {it} for later',
+  'process_run.changed': 'changed the plan {it}',
   'route.planned': 'planned the route {it}',
   'route.changed': 'changed the route {it}',
   'route.cancelled': 'cancelled the route {it}',
@@ -112,7 +115,7 @@ const DID: Record<string, string> = {
   'settings.organisation_updated': 'changed the settings of {biz}',
 };
 const NOUN: Record<string, string> = {
-  partner: 'customer or supplier', location: 'warehouse', cost: 'delivery cost', unit: 'unit of measure', alert: 'notification', alert_rules: 'notification rules', bulk_job: 'import', process_run: 'job', custody: 'handover',
+  partner: 'customer or supplier', location: 'warehouse', cost: 'delivery cost', unit: 'unit of measure', alert: 'notification', alert_rules: 'notification rules', bulk_job: 'import', process_run: 'plan', custody: 'handover',
   location_zone: 'zone', order_capture: 'order from a picture', document_capture: 'document from a picture',
 };
 /** 'order.created' = 'created the order {it}'; 'vehicle.maintenance_started' = 'vehicle {it}: maintenance started'. */

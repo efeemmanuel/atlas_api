@@ -1,7 +1,9 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { IsDay } from '../billing/days';
 import { LINK_TYPES, LinkType, Moment, MOMENT_KEYS } from './process.entity';
+import { TEMPLATES } from './templates';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const blankToNull = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value);
@@ -93,18 +95,34 @@ export class RecordsQuery {
   limit: number = 30;
 }
 
-export class StartRunDto {
-  @ApiProperty() @IsUUID()
-  processId: string;
+/** What a plan is about: enough to work out what it needs. */
+export class EstimateDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  processId?: string;
+
+  @ApiPropertyOptional({ enum: TEMPLATES.map((t) => t.key), description: 'A ready-made process, used as Atlas wrote it' }) @IsOptional() @IsIn(TEMPLATES.map((t) => t.key))
+  template?: string;
 
   @ApiProperty() @IsUUID()
   branchId: string;
 
-  @ApiProperty({ example: 'Rice for Mama Ngozi' }) @IsString() @MinLength(2, { message: 'Give the job a name.' }) @MaxLength(150) @Transform(trim)
-  title: string;
+  @ApiPropertyOptional({ description: 'Left out or today: now' }) @IsOptional() @ValidateIf(given) @IsDay()
+  startsOn?: string | null;
 
-  @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsDateString({ strict: true })
+  @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsDay()
   dueOn?: string | null;
+
+  @ApiPropertyOptional({ type: [GoodsDto], description: 'Left out: taken from the linked order, shipment or transfer' })
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => GoodsDto)
+  goods?: GoodsDto[];
+
+  @ApiPropertyOptional({ type: [LinkDto] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => LinkDto)
+  links?: LinkDto[];
+}
+
+export class StartRunDto extends EstimateDto {
+  @ApiProperty({ example: 'Rice for Mama Ngozi' }) @IsString() @MinLength(2, { message: 'Give the plan a name.' }) @MaxLength(150) @Transform(trim)
+  title: string;
 
   @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsUUID()
   locationId?: string | null;
@@ -114,13 +132,15 @@ export class StartRunDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(blankToNull)
   note?: string | null;
+}
+/** The branch, the process and the links stay; those have their own buttons. */
+export class ChangeRunDto extends OmitType(StartRunDto, ['processId', 'template', 'branchId', 'links'] as const) {}
 
-  @ApiPropertyOptional({ type: [GoodsDto], description: 'Left out: taken from the linked order, shipment or transfer' })
-  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => GoodsDto)
-  goods?: GoodsDto[];
-
-  @ApiPropertyOptional({ type: [LinkDto] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => LinkDto)
-  links?: LinkDto[];
+export class WaysQuery {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  q?: string;
+  @ApiPropertyOptional({ default: 30, maximum: 30 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30)
+  limit: number = 30;
 }
 
 export const STEP_ACTIONS = ['done', 'check', 'send_back', 'skip', 'reopen', 'problem', 'solved', 'note'] as const;
@@ -137,7 +157,7 @@ export class CancelRunDto {
   reason: string;
 }
 
-export const RUN_VIEWS = ['running', 'late', 'problem', 'checking', 'done', 'cancelled'] as const;
+export const RUN_VIEWS = ['open', 'planned', 'running', 'late', 'problem', 'checking', 'done', 'cancelled'] as const;
 export class ListRunsQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;

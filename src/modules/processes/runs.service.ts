@@ -15,26 +15,30 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
 import { SettingsService } from '../settings/settings.service';
-import { actualsOf, Facts, factsOf } from './facts';
-import { LinkDto, ListRunsQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
-import { LinkType, PlannedGoods, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion, RunEventKind } from './process.entity';
+import { actualsOf, Facts, factsOf, shipmentsOf } from './facts';
+import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
+import { LinkType, PlannedGoods, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion, RunEventKind, StepDef } from './process.entity';
 import { ProcessErrors } from './processes.errors';
-import { namesOf, othersCanApprove } from './processes.service';
+import { PlansService, TimedStep } from './plans.service';
+import { namesOf, othersCanApprove, ProcessesService } from './processes.service';
 
 const MINUTE = 60_000;
 /** Where each kind of record lives, who may see it, and the lines to plan the goods from. */
-const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string] }> = {
+const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string]; only?: string }> = {
   order: { table: 'orders', permission: 'orders.view', module: 'orders', branches: ['branch_id'], lines: ['order_lines', 'order_id', 'quantity'] },
   shipment: { table: 'shipments', permission: 'shipments.view', module: 'shipments', branches: ['branch_id'], lines: ['shipment_lines', 'shipment_id', 'quantity_planned'] },
   transfer: { table: 'transfers', permission: 'transfers.view', module: 'transfers', branches: ['source_branch_id', 'destination_branch_id'], lines: ['transfer_lines', 'transfer_id', 'quantity_requested'] },
   goods_receipt: { table: 'goods_receipts', permission: 'inventory.view', module: 'inventory', branches: ['branch_id'] },
   production: { table: 'production_receipts', permission: 'production.view', module: 'production', branches: ['branch_id'] },
+  handover: { table: 'handovers', permission: 'handovers.make', module: 'production', branches: ['branch_id'], only: `stage::text = 'production'` },
 };
+/** Not ended: planned for later, or running. */
+const ACTIVE = `r.status IN ('planned','running')`;
 const open = (s: ProcessRunStep) => s.status !== 'done' && s.status !== 'skipped';
 const LATE = `(r.status = 'running' AND (r.due_on < (now() AT TIME ZONE os.timezone)::date OR EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.status IN ('active','checking') AND x.planned_at < now())))`;
 const PROBLEM = `(r.status = 'running' AND EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.problem IS NOT NULL))`;
 const CHECKING = `(r.status = 'running' AND EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.status = 'checking'))`;
-const SHOW: Record<string, string> = { running: `r.status = 'running'`, late: LATE, problem: PROBLEM, checking: CHECKING, done: `r.status = 'done'`, cancelled: `r.status = 'cancelled'` };
+const SHOW: Record<string, string> = { open: ACTIVE, planned: `r.status = 'planned'`, running: `r.status = 'running'`, late: LATE, problem: PROBLEM, checking: CHECKING, done: `r.status = 'done'`, cancelled: `r.status = 'cancelled'` };
 
 @Injectable()
 export class RunsService {
@@ -45,6 +49,8 @@ export class RunsService {
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly plans: PlansService,
+    private readonly processes: ProcessesService,
   ) {}
 
   // ==================================================================== seeing
@@ -70,12 +76,13 @@ export class RunsService {
     const from = `FROM process_runs r JOIN processes p ON p.id = r.process_id JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE ${where.join(' AND ')}`;
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
     const data = await this.db.query(
-      `SELECT r.id, r.number, r.title, r.status, r.branch_id AS "branchId", r.due_on::text AS "dueOn", r.created_at AS "startedAt", r.finished_at AS "finishedAt", p.name AS process,
+      `SELECT r.id, r.number, r.title, r.status, r.branch_id AS "branchId", coalesce(r.starts_on, (r.created_at AT TIME ZONE os.timezone)::date)::text AS "startsOn", r.due_on::text AS "dueOn",
+              (SELECT (max(x.planned_at) AT TIME ZONE os.timezone)::date::text FROM process_run_steps x WHERE x.run_id = r.id) AS "endsOn", coalesce(r.begun_at, r.created_at) AS "startedAt", r.finished_at AS "finishedAt", p.name AS process, r.goods,
               ${LATE} AS late, ${PROBLEM} AS problem, ${CHECKING} AS checking,
               (SELECT count(*)::int FROM process_run_steps x WHERE x.run_id = r.id) AS steps,
               (SELECT count(*)::int FROM process_run_steps x WHERE x.run_id = r.id AND x.status IN ('done','skipped')) AS finished,
               (SELECT x.name FROM process_run_steps x WHERE x.run_id = r.id AND x.status IN ('active','checking') ORDER BY x.position LIMIT 1) AS step
-         ${from} ORDER BY (r.status = 'running') DESC, r.created_at DESC, r.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
+         ${from} ORDER BY ${ACTIVE} DESC, CASE WHEN ${ACTIVE} THEN r.due_on END, r.created_at DESC, r.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
       params,
     );
     return { data, total, page: q.page, limit: q.limit };
@@ -84,7 +91,7 @@ export class RunsService {
   async summary(tenantId: string, branchId: string | undefined, scope: BranchScope) {
     const { params, where } = this.filter(tenantId, scope, branchId);
     const [row] = await this.db.query(
-      `SELECT count(*) FILTER (WHERE r.status = 'running')::int AS running, count(*) FILTER (WHERE ${LATE})::int AS late, count(*) FILTER (WHERE ${PROBLEM})::int AS problem,
+      `SELECT count(*) FILTER (WHERE r.status = 'planned')::int AS planned, count(*) FILTER (WHERE r.status = 'running')::int AS running, count(*) FILTER (WHERE ${LATE})::int AS late, count(*) FILTER (WHERE ${PROBLEM})::int AS problem,
               count(*) FILTER (WHERE ${CHECKING})::int AS checking, count(*) FILTER (WHERE r.status = 'done' AND r.finished_at > now() - interval '30 days')::int AS "done30"
          FROM process_runs r JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE ${where.join(' AND ')}`,
       params,
@@ -109,7 +116,8 @@ export class RunsService {
     await this.find(m, user.tenantId, id, scope);
     await this.syncOne(id);
     const run = await this.find(m, user.tenantId, id, scope);
-    const [steps, links, events, version, process, actual, lone] = await Promise.all([
+    const held = await this.access.getAccess(user.tenantId, user.userId);
+    const [steps, links, events, version, process, actual, lone, shipments] = await Promise.all([
       m.find(ProcessRunStep, { where: { runId: id }, order: { position: 'ASC' } }),
       m.find(ProcessRunLink, { where: { runId: id }, order: { createdAt: 'ASC' } }),
       m.find(ProcessRunEvent, { where: { runId: id }, order: { at: 'ASC' } }),
@@ -117,11 +125,12 @@ export class RunsService {
       m.findOneByOrFail(Process, { id: run.processId }),
       actualsOf(m, id),
       othersCanApprove(m, user.tenantId, user.userId, run.branchId).then((others) => !others),
+      held.has('shipments.view') ? shipmentsOf(m, id) : [],
     ]);
     const name = await namesOf(m, user.tenantId, [run.startedBy, ...steps.map((s) => s.doneBy), ...events.map((e) => e.actorId)]);
     const place = run.locationId ? await m.query(`SELECT name FROM locations WHERE id = $1 AND tenant_id = $2`, [run.locationId, user.tenantId]) : [];
     return {
-      id, number: run.number, title: run.title, status: run.status, branchId: run.branchId, dueOn: run.dueOn, note: run.note, startedAt: run.createdAt, startedBy: name(run.startedBy), finishedAt: run.finishedAt,
+      id, number: run.number, title: run.title, status: run.status, branchId: run.branchId, startsOn: run.startsOn, dueOn: run.dueOn, note: run.note, startedAt: run.begunAt ?? run.createdAt, startedBy: name(run.startedBy), finishedAt: run.finishedAt,
       process: { id: process.id, name: version.name, version: version.version },
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
@@ -133,6 +142,8 @@ export class RunsService {
         /** Checking your own step is only possible when nobody else can. */
         mayCheck: s.status === 'checking' && (s.doneBy !== user.userId || lone),
       })),
+      /** What drives for it: linked, or of a linked order or transfer. */
+      shipments,
       links: links.map((l) => ({ id: l.id, recordType: l.recordType, recordId: l.recordId, label: l.label })),
       history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: e.note, by: name(e.actorId), at: e.at })),
       shareUrl: run.shareToken && this.shareUrl(run.shareToken),
@@ -163,30 +174,133 @@ export class RunsService {
     if (scope !== 'all' && !scope.includes(dto.branchId)) throw ProcessErrors.branch();
     const [branch] = await this.db.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [dto.branchId, user.tenantId]);
     if (!branch) throw ProcessErrors.branch();
-    if (dto.locationId && !(await this.db.query(`SELECT 1 FROM locations WHERE id = $1 AND tenant_id = $2`, [dto.locationId, user.tenantId])).length) throw ProcessErrors.locationNotFound();
-    const links: (LinkDto & { label: string })[] = [];
-    for (const l of dto.links ?? []) links.push({ ...l, label: await this.record(user, l) });
-    const goods = dto.goods?.length ? await this.goods(user.tenantId, dto.goods) : await this.goodsFrom(user.tenantId, links);
+    if (dto.locationId) await this.assertPlace(user.tenantId, dto.locationId);
+    const { links, goods } = await this.about(user, dto);
+    if (dto.startsOn && dto.dueOn && dto.dueOn < dto.startsOn) throw ProcessErrors.endsBeforeStart();
+    const today = await this.plans.today(user.tenantId);
+    const later = !!dto.startsOn && dto.startsOn > today;
+    const processId = dto.processId ?? (await this.processes.fromTemplate(user, dto.template));
+
+    const p = await this.db.manager.findOneBy(Process, { id: processId, tenantId: user.tenantId });
+    if (!p) throw ProcessErrors.notFound();
+    const v = await this.version(this.db.manager, p);
+    const plan = await this.plans.estimate(user, { branchId: dto.branchId, goods, steps: v.steps, versionId: v.id, startsOn: dto.startsOn ?? null, dueOn: dto.dueOn ?? null });
 
     const id = await this.db.transaction(async (m) => {
-      const p = await m.findOne(Process, { where: { id: dto.processId, tenantId: user.tenantId }, lock: { mode: 'pessimistic_read' } });
-      if (!p) throw ProcessErrors.notFound();
-      if (!p.isActive) throw ProcessErrors.inactive();
-      if (!p.currentVersionId) throw ProcessErrors.notApproved();
-      const v = await m.findOneByOrFail(ProcessVersion, { id: p.currentVersionId });
       const run = await m.save(ProcessRun, m.create(ProcessRun, {
         tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'RUN', m), processId: p.id, versionId: v.id, branchId: dto.branchId, title: dto.title,
-        dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null, startedBy: user.userId,
+        status: later ? 'planned' : 'running', startsOn: dto.startsOn ?? today, begunAt: later ? null : new Date(), dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null, startedBy: user.userId,
       }));
-      let at = Date.now();
-      await m.save(ProcessRunStep, v.steps.map((s, position) => m.create(ProcessRunStep, { tenantId: user.tenantId, runId: run.id, position, ...s, plannedAt: s.minutes ? new Date((at += s.minutes * MINUTE)) : null })));
+      await m.save(ProcessRunStep, plan.steps.map(({ from: _, ...s }, position) => m.create(ProcessRunStep, { tenantId: user.tenantId, runId: run.id, position, ...s })));
       if (links.length) await m.save(ProcessRunLink, links.map((l) => m.create(ProcessRunLink, { tenantId: user.tenantId, runId: run.id, recordType: l.recordType, recordId: l.recordId, label: l.label })));
-      await this.note(m, run, 'started', null, null, user.userId);
-      await this.log(m, user, 'process_run.started', run, { process: p.number, version: v.version });
-      await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
+      await this.note(m, run, later ? 'planned' : 'started', null, null, user.userId);
+      await this.log(m, user, later ? 'process_run.planned' : 'process_run.started', run, { process: p.number, version: v.version });
+      if (!later) await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
       return run.id;
     });
     return this.get(user, id, 'all');
+  }
+
+  /** What a plan would need, before it is made. */
+  async estimate(user: AuthUser, dto: EstimateDto, scope: BranchScope) {
+    if (scope !== 'all' && !scope.includes(dto.branchId)) throw ProcessErrors.branch();
+    const { goods } = await this.about(user, dto);
+    let steps: StepDef[], versionId: string | null = null;
+    if (dto.processId) {
+      const p = await this.db.manager.findOneBy(Process, { id: dto.processId, tenantId: user.tenantId });
+      if (!p) throw ProcessErrors.notFound();
+      const v = await this.version(this.db.manager, p);
+      [steps, versionId] = [v.steps, v.id];
+    } else steps = (await this.processes.template(user.tenantId, dto.template)).steps;
+    return this.plans.estimate(user, { branchId: dto.branchId, goods, steps, versionId, startsOn: dto.startsOn ?? null, dueOn: dto.dueOn ?? null });
+  }
+
+  /** What an open plan still needs: what was already made, or already left, isn't asked for again. */
+  async needs(user: AuthUser, id: string, scope: BranchScope) {
+    const m = this.db.manager;
+    const run = await this.find(m, user.tenantId, id, scope);
+    if (run.status !== 'planned' && run.status !== 'running') return null;
+    const [steps, actual] = await Promise.all([m.find(ProcessRunStep, { where: { runId: id }, order: { position: 'ASC' } }), actualsOf(m, id)]);
+    // Only what is still ahead: goods that were made need no materials, goods that left need no vehicle.
+    const ahead = steps.filter(open);
+    const making = ahead.some((s) => s.doneWhen === 'goods_made');
+    const goods = run.goods.flatMap((g) => {
+      const has = actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name));
+      const left = Math.round((g.planned - ((making ? has?.made : has?.left) ?? 0)) * 1000) / 1000;
+      return left > 0 ? [{ ...g, planned: left }] : [];
+    });
+    const { makes, goods: asked, materials, load, money } = await this.plans.estimate(user, { branchId: run.branchId, goods, steps: ahead, versionId: null, startsOn: null, dueOn: null });
+    return { makes, goods: asked, materials, load, money };
+  }
+
+  async change(user: AuthUser, runId: string, dto: ChangeRunDto, scope: BranchScope) {
+    if (dto.locationId) await this.assertPlace(user.tenantId, dto.locationId);
+    const goods = dto.goods ? await this.goods(user.tenantId, dto.goods) : [];
+    const today = await this.plans.today(user.tenantId);
+    const now = await this.find(this.db.manager, user.tenantId, runId, scope);
+    // Other goods or another day: the times are worked out again, before anything is locked.
+    let steps: TimedStep[] = [];
+    if (now.status === 'planned') {
+      const v = await this.db.manager.findOneByOrFail(ProcessVersion, { id: now.versionId });
+      steps = (await this.plans.estimate(user, { branchId: now.branchId, goods, steps: v.steps, versionId: v.id, startsOn: dto.startsOn ?? today, dueOn: dto.dueOn ?? null })).steps;
+    }
+    await this.db.transaction(async (m) => {
+      const run = await this.going(m, user, runId, scope);
+      // The day it started is history.
+      const startsOn = run.status === 'planned' ? (dto.startsOn ?? today) : run.startsOn;
+      if (startsOn && dto.dueOn && dto.dueOn < startsOn) throw ProcessErrors.endsBeforeStart();
+      const before = { title: run.title, startsOn: run.startsOn, dueOn: run.dueOn, goods: run.goods.map((g) => `${g.planned} ${g.unit} ${g.name}`.trim()) };
+      Object.assign(run, { title: dto.title, startsOn, dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null });
+      await m.save(ProcessRun, run);
+      if (run.status === 'planned') for (const [position, s] of steps.entries()) await m.update(ProcessRunStep, { runId, position }, { minutes: s.minutes, plannedAt: s.plannedAt });
+      const after = { title: run.title, startsOn, dueOn: run.dueOn, goods: goods.map((g) => `${g.planned} ${g.unit} ${g.name}`.trim()) };
+      const said = [
+        before.title !== after.title && `Name: ${after.title}`,
+        before.startsOn !== after.startsOn && `Starts ${after.startsOn}`,
+        before.dueOn !== after.dueOn && (after.dueOn ? `Finish by ${after.dueOn}, was ${before.dueOn ?? 'not set'}` : 'No longer has a day to finish by'),
+        String(before.goods) !== String(after.goods) && `Goods: ${after.goods.join(', ') || 'none'}, was ${before.goods.join(', ') || 'none'}`,
+      ].filter(Boolean).join('. ');
+      await this.note(m, run, 'changed', null, said.slice(0, 500) || null, user.userId);
+      await this.log(m, user, 'process_run.changed', run, { before, after });
+      if (run.status === 'planned' && startsOn && startsOn <= today) await this.beginIn(m, run, user);
+      else if (run.status === 'running') await this.moveOn(m, run, (await factsOf(m, [runId])).get(runId));
+    });
+    return this.get(user, runId, scope);
+  }
+
+  /** Starts a planned one before its day. */
+  async begin(user: AuthUser, runId: string, scope: BranchScope) {
+    await this.db.transaction(async (m) => {
+      const run = await this.find(m, user.tenantId, runId, scope, true);
+      if (run.status !== 'planned') throw ProcessErrors.begun();
+      await this.beginIn(m, run, user);
+    });
+    return this.get(user, runId, scope);
+  }
+
+  /** It starts now, so its times count from now. `user` null: its day came. */
+  private async beginIn(m: EntityManager, run: ProcessRun, user: AuthUser | null) {
+    Object.assign(run, { status: 'running', begunAt: new Date(), startsOn: await this.plans.today(run.tenantId, m) });
+    await m.save(ProcessRun, run);
+    let at = +run.begunAt!;
+    for (const s of await m.find(ProcessRunStep, { where: { runId: run.id }, order: { position: 'ASC' } })) if (s.minutes) await m.update(ProcessRunStep, s.id, { plannedAt: new Date((at += s.minutes * MINUTE)) });
+    await this.note(m, run, 'started', null, null, user?.userId ?? null);
+    if (user) await this.log(m, user, 'process_run.started', run);
+    await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
+  }
+
+  private async version(m: EntityManager, p: Process) {
+    if (!p.isActive) throw ProcessErrors.inactive();
+    if (!p.currentVersionId) throw ProcessErrors.notApproved();
+    return m.findOneByOrFail(ProcessVersion, { id: p.currentVersionId });
+  }
+  private async assertPlace(tenantId: string, id: string) {
+    if (!(await this.db.query(`SELECT 1 FROM locations WHERE id = $1 AND tenant_id = $2`, [id, tenantId])).length) throw ProcessErrors.locationNotFound();
+  }
+  private async about(user: AuthUser, dto: EstimateDto) {
+    const links: (LinkDto & { label: string })[] = [];
+    for (const l of dto.links ?? []) links.push({ ...l, label: await this.record(user, l) });
+    return { links, goods: dto.goods?.length ? await this.goods(user.tenantId, dto.goods) : await this.goodsFrom(user.tenantId, links) };
   }
 
   /** Records this person may link, newest first. */
@@ -195,7 +309,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) return { data: [] };
     const data = await this.db.query(
-      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
+      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ${r.only ?? 'true'} AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
       [user.tenantId, scope === 'all' ? null : scope, `%${(q.q ?? '').replace(/[\\%_]/g, (c) => `\\${c}`)}%`],
     );
     return { data };
@@ -207,7 +321,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) throw ProcessErrors.recordNotFound();
     const [row] = await this.db.query(
-      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
+      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ${r.only ?? 'true'} AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
       [l.recordId, user.tenantId, scope === 'all' ? null : scope],
     );
     if (!row) throw ProcessErrors.recordNotFound();
@@ -239,6 +353,7 @@ export class RunsService {
     const { action, note = null } = dto;
     await this.db.transaction(async (m) => {
       const run = await this.find(m, user.tenantId, runId, scope, true);
+      if (run.status === 'planned') throw ProcessErrors.notStarted();
       if (run.status !== 'running') throw ProcessErrors.ended();
       const steps = await m.find(ProcessRunStep, { where: { runId }, order: { position: 'ASC' } });
       const s = steps.find((x) => x.id === stepId);
@@ -322,8 +437,13 @@ export class RunsService {
     });
   }
 
-  /** Every minute: jobs whose real records moved. */
+  /** Every minute: plans whose day came, and those whose real records moved. */
   async syncAll() {
+    const due: { id: string }[] = await this.db.query(`SELECT r.id FROM process_runs r JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE r.status = 'planned' AND r.starts_on <= (now() AT TIME ZONE os.timezone)::date`);
+    for (const d of due) await this.db.transaction(async (m) => {
+      const run = await m.findOne(ProcessRun, { where: { id: d.id, status: 'planned' }, lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' } });
+      if (run) await this.beginIn(m, run, null);
+    });
     const rows: { id: string }[] = await this.db.query(
       `SELECT DISTINCT r.id FROM process_runs r JOIN process_run_steps s ON s.run_id = r.id JOIN process_run_links k ON k.run_id = r.id WHERE r.status = 'running' AND s.status IN ('waiting','active') AND s.done_when IS NOT NULL`,
     );
@@ -337,20 +457,20 @@ export class RunsService {
   async link(user: AuthUser, runId: string, dto: LinkDto, scope: BranchScope) {
     const label = await this.record(user, dto);
     await this.db.transaction(async (m) => {
-      const run = await this.running(m, user, runId, scope);
+      const run = await this.going(m, user, runId, scope);
       const added = await m.createQueryBuilder().insert().into(ProcessRunLink).values({ tenantId: user.tenantId, runId, recordType: dto.recordType, recordId: dto.recordId, label }).orIgnore().returning('id').execute();
       if (!added.raw.length) throw ProcessErrors.alreadyLinked();
       if (!run.goods.length) await m.update(ProcessRun, runId, { goods: await this.goodsFrom(user.tenantId, [dto]) });
       await this.note(m, run, 'linked', label, null, user.userId);
       await this.log(m, user, 'process_run.linked', run, { record: label });
-      await this.moveOn(m, run, (await factsOf(m, [runId])).get(runId));
+      if (run.status === 'running') await this.moveOn(m, run, (await factsOf(m, [runId])).get(runId));
     });
     return this.get(user, runId, scope);
   }
 
   async unlink(user: AuthUser, runId: string, linkId: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
-      const run = await this.running(m, user, runId, scope);
+      const run = await this.going(m, user, runId, scope);
       const l = await m.findOneBy(ProcessRunLink, { id: linkId, runId });
       if (!l) throw ProcessErrors.recordNotFound();
       await m.delete(ProcessRunLink, l.id);
@@ -374,7 +494,7 @@ export class RunsService {
 
   async cancel(user: AuthUser, runId: string, reason: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
-      const run = await this.running(m, user, runId, scope);
+      const run = await this.going(m, user, runId, scope);
       await m.update(ProcessRun, runId, { status: 'cancelled', finishedAt: new Date() });
       await this.note(m, run, 'cancelled', null, reason, user.userId);
       await this.log(m, user, 'process_run.cancelled', run, { reason });
@@ -389,9 +509,10 @@ export class RunsService {
     if (!run || (scope !== 'all' && !scope.includes(run.branchId))) throw ProcessErrors.runNotFound();
     return run;
   }
-  private async running(m: EntityManager, user: AuthUser, id: string, scope: BranchScope) {
+  /** Planned or running, and locked. */
+  private async going(m: EntityManager, user: AuthUser, id: string, scope: BranchScope) {
     const run = await this.find(m, user.tenantId, id, scope, true);
-    if (run.status !== 'running') throw ProcessErrors.ended();
+    if (run.status !== 'planned' && run.status !== 'running') throw ProcessErrors.ended();
     return run;
   }
   /** clock_timestamp keeps the order of things that happen in one go. */

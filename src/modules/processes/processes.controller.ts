@@ -17,14 +17,14 @@
  *   POST   /process-runs/:id/cancel                   processes.start
  *   GET    /follow/:token                             no sign-in; the token is the key; rate-limited
  */
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { ActiveDto, CancelRunDto, DecideDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto } from './process.dto';
+import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, WaysQuery } from './process.dto';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 
@@ -62,7 +62,7 @@ export class ProcessesController {
 
   @Patch(':id')
   @RequirePermission('processes.approve')
-  @ApiOperation({ summary: 'Switch it on or off. Running jobs carry on' })
+  @ApiOperation({ summary: 'Switch it on or off. Running plans carry on' })
   setActive(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ActiveDto) {
     return this.processes.setActive(user, id, dto.isActive);
   }
@@ -96,12 +96,13 @@ export class ProcessesController {
   }
 }
 
-@ApiTags('Process jobs')
+@ApiTags('Plans')
 @ApiBearerAuth()
 @Controller('process-runs')
 export class RunsController {
   constructor(
     private readonly runs: RunsService,
+    private readonly processes: ProcessesService,
     private readonly access: AccessService,
   ) {}
 
@@ -119,9 +120,45 @@ export class RunsController {
 
   @Get('records')
   @RequirePermission('processes.view')
-  @ApiOperation({ summary: 'Records that can be linked to a job; only those this person may see' })
+  @ApiOperation({ summary: 'Records that can be linked to a plan; only those this person may see' })
   records(@CurrentUser() user: AuthUser, @Query() q: RecordsQuery) {
     return this.runs.records(user, q);
+  }
+
+  @Get('ways')
+  @RequirePermission('processes.start')
+  @ApiOperation({ summary: "How a plan can go: the business's own processes and the ready-made ones" })
+  ways(@CurrentUser() user: AuthUser, @Query() q: WaysQuery) {
+    return this.processes.ways(user.tenantId, q.q, q.limit);
+  }
+
+  @Post('estimate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('processes.start')
+  @ApiOperation({ summary: 'What a plan would need: days, stock, materials, loads and money. Saves nothing' })
+  async estimate(@CurrentUser() user: AuthUser, @Body() dto: EstimateDto) {
+    return this.runs.estimate(user, dto, await this.access.requireScope(user, 'processes.start'));
+  }
+
+  @Get(':id/needs')
+  @RequirePermission('processes.view')
+  @ApiOperation({ summary: 'What an open plan still needs' })
+  async needs(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return { needs: await this.runs.needs(user, id, await this.access.requireScope(user, 'processes.view')) };
+  }
+
+  @Put(':id')
+  @RequirePermission('processes.start')
+  async change(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeRunDto) {
+    return this.runs.change(user, id, dto, await this.access.requireScope(user, 'processes.start'));
+  }
+
+  @Post(':id/begin')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('processes.start')
+  @ApiOperation({ summary: 'Start a planned one before its day' })
+  async begin(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.runs.begin(user, id, await this.access.requireScope(user, 'processes.start'));
   }
 
   @Get(':id')
@@ -179,7 +216,7 @@ export class RunsController {
   }
 }
 
-@ApiTags('Follow a job (no login)')
+@ApiTags('Follow a plan (no login)')
 @Public()
 @Throttle({ default: { limit: 60, ttl: 60_000 } })
 @Controller('follow')
@@ -187,7 +224,7 @@ export class FollowController {
   constructor(private readonly runs: RunsService) {}
 
   @Get(':token')
-  @ApiOperation({ summary: 'What the customer sees of a shared job' })
+  @ApiOperation({ summary: 'What the customer sees of a shared plan' })
   page(@Param('token') token: string) {
     return this.runs.shared(token);
   }

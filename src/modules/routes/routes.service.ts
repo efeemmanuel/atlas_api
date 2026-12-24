@@ -19,6 +19,7 @@ import { SettingsService } from '../settings/settings.service';
 import { Provision, Shipment } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { Point, TrafficService } from '../tracking/traffic.service';
+import { measureOf } from '../vehicles/capacity';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { bestOrder, leg, Place, Speeds } from './planner';
 import { Route, RouteStop } from './route.entity';
@@ -363,9 +364,8 @@ function words(s: { kind: string }, c: Cargo) {
 
 /** The most that is on the vehicle at any moment, against what it may carry (when its capacity is a weight or a volume). */
 export function loadOf(stops: { shipmentId: string; kind: string }[], cargo: Cargo[], vehicle: { capacity: number | null; unit: string | null } | null | undefined) {
-  const unit = (vehicle?.unit ?? '').trim().toLowerCase();
-  const by = /^(t|tons?|tonnes?)$/.test(unit) ? 1000 : /^(kgs?|kilos?|kilograms?)$/.test(unit) ? 1 : null;
-  const volume = /^(m3|m³|cbm|cubic met(er|re)s?)$/.test(unit);
+  const measure = measureOf(vehicle?.unit);
+  const volume = measure?.kind === 'm³';
   const most = (of: (c: Cargo) => number) => {
     const later = new Set(stops.filter((s) => s.kind === 'pickup').map((s) => s.shipmentId));
     let on = cargo.filter((c) => !later.has(c.id)).reduce((t, c) => t + of(c), 0), top = on;
@@ -376,6 +376,6 @@ export function loadOf(stops: { shipmentId: string; kind: string }[], cargo: Car
     return Math.round(top * 100) / 100;
   };
   const load = volume ? most((c) => c.m3) : most((c) => c.kg);
-  const capacity = vehicle?.capacity && (volume || by) ? vehicle.capacity * (by ?? 1) : null;
+  const capacity = vehicle?.capacity && measure ? vehicle.capacity * measure.times : null;
   return { unit: volume ? 'm³' : 'kg', load, capacity, over: capacity !== null && load > capacity, unknown: cargo.reduce((t, c) => t + (volume ? c.unmeasured : c.unweighed), 0) };
 }
