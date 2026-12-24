@@ -21,6 +21,7 @@ import { PlatformTenantsService } from './platform-tenants.service';
 import { PlatformController } from './platform.controller';
 import { PlatformTeamController } from './platform-team.controller';
 import { PlatformTeamService } from './platform-team.service';
+import { PlatformActivityService } from './platform-activity.service';
 import { TenantInsightsService } from './tenant-insights.service';
 
 @Module({
@@ -41,6 +42,6 @@ import { TenantInsightsService } from './tenant-insights.service';
     DashboardModule,
   ],
   controllers: [PlatformController, PlatformTeamController],
-  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService, TenantInsightsService],
+  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService, TenantInsightsService, PlatformActivityService],
 })
 export class PlatformModule {}

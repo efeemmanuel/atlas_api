@@ -24,7 +24,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { extraName, extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
-import { ActivityQuery, CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
+import { CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
 import { CatalogStatus, SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -238,7 +238,7 @@ export class PlatformTenantsService {
   async unlock(user: AuthUser, tenantId: string, personId: string) {
     const person = await this.person(tenantId, personId);
     await this.db.getRepository(User).update({ id: person.id, tenantId }, { lockedUntil: null, failedLoginCount: 0 });
-    await this.audit.record({ tenantId, actorUserId: user.userId, action: 'platform.person_unlocked', entityType: 'user', entityId: person.id });
+    await this.audit.record({ tenantId, actorUserId: user.userId, action: 'platform.person_unlocked', entityType: 'user', entityId: person.id, details: { name: person.fullName } });
     return { message: `${person.fullName} can sign in again.` };
   }
 
@@ -247,21 +247,6 @@ export class PlatformTenantsService {
   }
   revokeInvitation(user: AuthUser, tenantId: string, id: string) {
     return this.employees.revokeInvitation(inside(user, tenantId), id);
-  }
-
-  // ================================================================ activity
-
-  /** What platform admins did, newest first: on these screens and inside businesses. */
-  async activity(q: ActivityQuery) {
-    const params = [q.tenantId ?? null, q.adminId ?? null];
-    const from = `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ($1::uuid IS NULL OR a.tenant_id = $1) AND ($2::uuid IS NULL OR p.id = $2)`;
-    const data = await this.db.query(
-      `SELECT a.id, a.created_at AS at, a.action, a.entity_type AS "entityType", a.details, a.tenant_id AS "tenantId", t.name AS tenant, p.full_name AS admin
-         ${from} ORDER BY a.created_at DESC, a.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
-      params,
-    );
-    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
-    return { data, total, page: q.page, limit: q.limit };
   }
 
   // ================================================================= helpers

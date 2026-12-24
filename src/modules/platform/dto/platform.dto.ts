@@ -1,5 +1,5 @@
 /** Request DTOs for the platform admin. */
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
@@ -268,10 +268,26 @@ export class InsightsQuery {
   to?: string;
 }
 
-export class ActivityQuery extends PageDto {
+export const ACTIVITY_KINDS = ['trouble', 'signin', 'visits', 'businesses', 'billing', 'catalog', 'support', 'team', 'inside'] as const;
+
+export class ActivityFilters {
   @ApiPropertyOptional({ description: 'What one platform admin did' }) @IsOptional() @IsUUID()
   adminId?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   tenantId?: string;
+
+  @ApiPropertyOptional({ description: 'A business, a platform admin, or what it was done to' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'From this moment' }) @IsOptional() @IsDateString()
+  since?: string;
+
+  @ApiPropertyOptional({ description: 'Before this moment' }) @IsOptional() @IsDateString()
+  until?: string;
+}
+
+export class ActivityQuery extends IntersectionType(PageDto, ActivityFilters) {
+  @ApiPropertyOptional({ enum: ACTIVITY_KINDS }) @IsOptional() @IsIn(ACTIVITY_KINDS)
+  kind?: string;
 }

@@ -2,7 +2,7 @@
  * Routes for the people who run Atlas (all under /api/v1/platform). Signing in is public; the rest needs a platform session.
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
- *   GET  /overview, /activity, /countries, /features      POST /preview
+ *   GET  /overview, /activity, /activity/summary, /countries, /features      POST /preview
  *   GET, POST /packs   PATCH, DELETE /packs/:id   PUT /packs/order     (plans the same)
  *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
@@ -16,13 +16,14 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
-  ActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
+  ActivityFilters, ActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
   UpdatePackDto, UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
 import { COUNTRIES } from '../settings/catalog';
 import { PlatformTenantsService } from './platform-tenants.service';
+import { PlatformActivityService } from './platform-activity.service';
 import { TenantInsightsService } from './tenant-insights.service';
 
 const STRICT = { default: { limit: 10, ttl: 60_000 } };
@@ -38,6 +39,7 @@ export class PlatformController {
     private readonly catalog: PlatformCatalogService,
     private readonly tenants: PlatformTenantsService,
     private readonly insights: TenantInsightsService,
+    private readonly activityLog: PlatformActivityService,
   ) {}
 
   // ------------------------------------------------------------------ sign-in
@@ -74,7 +76,12 @@ export class PlatformController {
   @PlatformCan('activity.view') @Get('activity')
   @ApiOperation({ summary: 'Everything platform admins did, on these screens and inside businesses' })
   activity(@Query() q: ActivityQuery) {
-    return this.tenants.activity(q);
+    return this.activityLog.list(q);
+  }
+  @PlatformCan('activity.view') @Get('activity/summary')
+  @ApiOperation({ summary: 'How many of each kind, by whom and in how many businesses' })
+  activitySummary(@Query() q: ActivityFilters) {
+    return this.activityLog.summary(q);
   }
 
   // ---------------------------------------------------------- packs and plans
