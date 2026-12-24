@@ -59,7 +59,7 @@ export class EmployeesController {
   @RequirePermission('employees.view')
   @ApiOperation({ summary: 'List employees' })
   list(@CurrentUser() user: AuthUser, @Query() query: ListEmployeesQuery) {
-    return this.employees.list(user.tenantId, query);
+    return this.employees.list(user.tenantId, query, user.hidden);
   }
 
   @Post('invite')

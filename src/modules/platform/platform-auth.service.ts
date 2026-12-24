@@ -11,7 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { ArrayContains, IsNull, LessThan, Repository } from 'typeorm';
+import { ArrayContains, ILike, IsNull, LessThan, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { LOCK_MINUTES, MAX_FAILED_LOGINS } from '../auth/auth.service';
 import { PlatformLoginDto, PlatformSetUpDto } from './dto/platform.dto';
@@ -103,6 +103,11 @@ export class PlatformAuthService {
       await m.query("SELECT pg_advisory_xact_lock(hashtext('platform_roles'))"); // two servers starting at once
       const found = await m.findOneBy(PlatformRole, { isSystem: true });
       if (found) {
+        // Super admin's own version says which starter roles this Atlas has had already.
+        for (const { since, ...r } of STARTER_ROLES.filter((r) => (r.since ?? 0) > found.permissionsVersion)) {
+          if (!(await m.findOne(PlatformRole, { where: { name: ILike(r.name) } }))) await m.save(PlatformRole, m.create(PlatformRole, { ...r, isSystem: false, permissionsVersion: PLATFORM_PERMISSIONS_VERSION }));
+        }
+        if (found.permissionsVersion < PLATFORM_PERMISSIONS_VERSION) await m.update(PlatformRole, found.id, { permissionsVersion: PLATFORM_PERMISSIONS_VERSION });
         for (const r of await m.findBy(PlatformRole, { isSystem: false, permissionsVersion: LessThan(PLATFORM_PERMISSIONS_VERSION) })) {
           await m.update(PlatformRole, r.id, { permissions: upgradePlatform(r.permissions, r.permissionsVersion), permissionsVersion: PLATFORM_PERMISSIONS_VERSION });
         }
@@ -110,7 +115,7 @@ export class PlatformAuthService {
       }
       const [top] = await m.save(PlatformRole, [
         { name: SUPER_ADMIN, description: 'Full access to everything on Atlas.', isSystem: true, permissions: [] },
-        ...STARTER_ROLES.map((r) => ({ ...r, isSystem: false })),
+        ...STARTER_ROLES.map(({ since, ...r }) => ({ ...r, isSystem: false })),
       ].map((r) => m.create(PlatformRole, { ...r, permissionsVersion: PLATFORM_PERMISSIONS_VERSION })));
       await m.query("UPDATE platform_admins SET role_ids = ARRAY[$1::uuid] WHERE role_ids = '{}'", [top.id]);
       return top;

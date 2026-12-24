@@ -29,6 +29,7 @@ import { BillingModule } from './modules/billing/billing.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { CustodyModule } from './modules/custody/custody.module';
+import { ExportsModule } from './modules/exports/exports.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
@@ -102,6 +103,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     SupportModule,
     BillingModule,
     PlatformModule,
+    ExportsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -21,6 +21,8 @@ import { OrdersService } from './orders.service';
 
 const VIEW = 'orders.view';
 const CREATE = 'orders.create';
+/** Whoever writes an order types its prices, so they must be able to see them. */
+const PRICES = 'private.prices';
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -41,6 +43,11 @@ export class OrdersController {
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Orders, newest first' })
   async list(@CurrentUser() user: AuthUser, @Query() q: ListOrdersQuery) {
+    // Sorting or filtering by a total would give away what is hidden.
+    if (user.hidden?.includes('prices')) {
+      q.minTotal = q.maxTotal = undefined;
+      if (q.sort?.startsWith('total')) q.sort = 'newest';
+    }
     return this.orders.list(user.tenantId, q, await this.scope(user, VIEW));
   }
 
@@ -52,7 +59,7 @@ export class OrdersController {
   }
 
   @Post()
-  @RequirePermission(CREATE)
+  @RequirePermission(CREATE, PRICES)
   @ApiOperation({ summary: "Create a draft order (the customer's delivery address is copied onto it)" })
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
     return this.orders.create(user, dto, await this.scope(user, CREATE));
@@ -73,7 +80,7 @@ export class OrdersController {
   }
 
   @Patch(':id')
-  @RequirePermission('orders.edit')
+  @RequirePermission('orders.edit', PRICES)
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   @ApiConflictResponse({ description: 'ORDER_NOT_DRAFT' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrderDto) {

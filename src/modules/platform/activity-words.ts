@@ -35,6 +35,7 @@ const DID: Record<string, string> = {
   'support.request_sent': 'started the support conversation {it} with {biz}',
   'support.replied': 'answered {biz} on {it}',
   'support.solved': 'marked {it} from {biz} as solved',
+  'export.downloaded': 'saved {it} to a file in {biz}',
   'platform.activity_exported': 'saved the activity to a file',
   'billing.settings_changed': 'changed the billing settings',
   'billing.account_changed': 'changed how {biz} is billed',

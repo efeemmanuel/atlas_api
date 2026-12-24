@@ -76,7 +76,10 @@ export class SearchService {
       const match = (c: string) => `${c} ILIKE ${c === 'phone' && digits.length >= 4 ? param(`%${digits}%`) : '$2'}`;
       const scope = granted.get(k.permission);
       if (!scope || (k.module && !on.has(k.module))) return;
-      const where = [`tenant_id = $1`, `(${[k.title, ...(k.also ?? [])].map(match).join(' OR ')})`];
+      // A hidden phone or number must not be found by guessing it either.
+      const secret = (c: string) => (c === 'licence_number' ? 'numbers' : c === 'phone' || c === 'email' ? (k.table === 'partners' ? 'customers' : 'staff') : '');
+      const open = (c: string) => !user.hidden?.includes(secret(c));
+      const where = [`tenant_id = $1`, `(${[k.title, ...(k.also ?? []).filter(open)].map(match).join(' OR ')})`];
       if (k.only) where.push(k.only);
       if (k.branches && scope !== 'all') {
         const mine = param(scope);
@@ -84,7 +87,7 @@ export class SearchService {
       }
       const rank = `(${k.title} ILIKE $3)::int`;
       parts.push(
-        `(SELECT '${k.type}' AS type, id, ${k.title} AS title, ${k.note} AS note, ${rank} AS rank, ${i} AS kind
+        `(SELECT '${k.type}' AS type, id, ${k.title} AS title, ${open(k.note) ? k.note : 'NULL'} AS note, ${rank} AS rank, ${i} AS kind
             FROM ${k.table} WHERE ${where.join(' AND ')} ORDER BY rank DESC, created_at DESC LIMIT ${PER_KIND})`,
       );
     });

@@ -52,7 +52,7 @@ export class DriversService {
     return { byStatus: status.byStatus, total: status.total, byAvailability: availability.byStatus };
   }
 
-  async list(tenantId: string, query: ListDriversQuery, scope: BranchScope = 'all') {
+  async list(tenantId: string, query: ListDriversQuery, scope: BranchScope = 'all', hidden: string[] = []) {
     const base: FindOptionsWhere<Driver> = {
       tenantId,
       ...branchWhere(scope, query.branchId),
@@ -61,7 +61,7 @@ export class DriversService {
       ...(query.licenceExpiringWithinDays !== undefined && { licenceExpiresAt: LessThanOrEqual(isoDay(query.licenceExpiringWithinDays)) }),
     };
     const [data, total] = await this.drivers.findAndCount({
-      where: searchWhere(base, query.q),
+      where: searchWhere(base, query.q, hidden),
       order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'licence' ? { licenceExpiresAt: 'ASC' } : { fullName: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
@@ -70,7 +70,7 @@ export class DriversService {
   }
 
   /** Drivers who can take a trip on the given date: active, available, licence valid. */
-  assignable(tenantId: string, query: AssignableQuery, scope: BranchScope = 'all') {
+  assignable(tenantId: string, query: AssignableQuery, scope: BranchScope = 'all', hidden: string[] = []) {
     const base: FindOptionsWhere<Driver> = {
       tenantId,
       ...branchWhere(scope, query.branchId),
@@ -78,7 +78,7 @@ export class DriversService {
       availability: DriverAvailability.AVAILABLE,
       licenceExpiresAt: MoreThanOrEqual(query.date ?? isoDay()),
     };
-    return this.drivers.find({ where: searchWhere(base, query.q), order: { fullName: 'ASC' }, take: query.limit });
+    return this.drivers.find({ where: searchWhere(base, query.q, hidden), order: { fullName: 'ASC' }, take: query.limit });
   }
 
   async get(tenantId: string, id: string, scope: BranchScope = 'all'): Promise<Driver> {
@@ -245,5 +245,5 @@ function withoutUndefined<T extends object>(obj: T): Partial<T> {
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** Matches name, code, phone or licence number. */
-const searchWhere = (base: FindOptionsWhere<Driver>, q?: string) =>
-  q ? ['fullName', 'code', 'phone', 'licenceNumber'].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;
+const searchWhere = (base: FindOptionsWhere<Driver>, q?: string, hidden: string[] = []) =>
+  q ? ['fullName', 'code', ...(hidden.includes('staff') ? [] : ['phone']), ...(hidden.includes('numbers') ? [] : ['licenceNumber'])].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;

@@ -198,7 +198,7 @@ export class ShipmentsService {
     if (!!dto.driverId !== !!dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
     const [branch] = await this.dataSource.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [dto.branchId, t]);
     if (!branch || (scope !== 'all' && !scope.includes(dto.branchId))) throw ShipmentErrors.branchNotAllowed();
-    const facts = await this.directFacts(t, dto);
+    const facts = await this.directFacts(user, dto);
     const id = await this.dataSource.transaction(async (manager) => {
       const s = await manager.save(
         manager.create(Shipment, {
@@ -216,22 +216,26 @@ export class ShipmentsService {
   }
 
   /** What the form says, as the shipment keeps it. */
-  private async directFacts(tenantId: string, dto: UpdateDeliveryDto) {
-    if (dto.customerId && !(await this.dataSource.query(`SELECT 1 FROM partners WHERE id = $1 AND tenant_id = $2 AND is_customer`, [dto.customerId, tenantId])).length) throw ShipmentErrors.customerNotFound();
+  private async directFacts({ tenantId, hidden }: AuthUser, dto: UpdateDeliveryDto) {
+    const [customer] = dto.customerId ? await this.dataSource.query(`SELECT phone, email FROM partners WHERE id = $1 AND tenant_id = $2 AND is_customer`, [dto.customerId, tenantId]) : [];
+    if (dto.customerId && !customer) throw ShipmentErrors.customerNotFound();
     const { country } = await this.settings.getOrganisation(tenantId);
+    // Someone who only saw dots couldn't type these: the customer's own are used.
+    const blind = hidden?.includes('customers');
     const place = (p: PlaceDto): AddressCopy => ({ label: null, line1: p.line1, line2: null, city: p.city || null, state: p.state || null, country, postalCode: null, latitude: p.latitude ?? null, longitude: p.longitude ?? null });
     return {
       customerPartnerId: dto.customerId ?? null, pickupAddress: dto.pickup ? place(dto.pickup) : null, destinationAddress: place(dto.address),
-      receiverName: dto.receiverName, receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : null, receiverEmail: dto.receiverEmail?.toLowerCase() ?? null,
+      receiverName: dto.receiverName, receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : (blind && customer?.phone) || null, receiverEmail: dto.receiverEmail?.toLowerCase() ?? ((blind && customer?.email) || null),
       expectedDeliveryFrom: dto.deliverOn ?? null, expectedDeliveryTo: dto.deliverOn ?? null, note: dto.note || null,
     };
   }
 
   /** Until it leaves, everything on a direct delivery can still be put right. */
   async updateDirect(user: AuthUser, id: string, dto: UpdateDeliveryDto, scope: BranchScope = 'all') {
-    const facts = await this.directFacts(user.tenantId, dto);
+    const facts = await this.directFacts(user, dto);
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
+      if (user.hidden?.includes('customers') && s.customerPartnerId === facts.customerPartnerId) Object.assign(facts, { receiverPhone: dto.receiverPhone ? facts.receiverPhone : s.receiverPhone, receiverEmail: dto.receiverEmail ? facts.receiverEmail : s.receiverEmail });
       if (s.sourceType !== ShipmentSource.DIRECT || !PLANNING.includes(s.status)) throw ShipmentErrors.notDraft(s.number, s.status);
       // The same line stays the same row, so a count already made of it still fits.
       const old = await manager.find(ShipmentLine, { where: { shipmentId: id }, order: { lineNumber: 'ASC' } });

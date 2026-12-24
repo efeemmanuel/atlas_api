@@ -60,9 +60,9 @@ describe('Platform team and roles', () => {
   });
   afterAll(() => db?.destroy());
 
-  it('starts with five roles, once, and whoever ran Atlas before is a Super admin', async () => {
+  it('starts with six roles, once, and whoever ran Atlas before is a Super admin', async () => {
     await Promise.all([auth.ensureRoles(), auth.ensureRoles()]);
-    expect(Object.keys(roles).sort()).toEqual(['Finance', 'Onboarding', 'Super admin', 'Support', 'Viewer']);
+    expect(Object.keys(roles).sort()).toEqual(['Finance', 'IT person', 'Onboarding', 'Super admin', 'Support', 'Viewer']);
     expect(ada.platformCan).toEqual(PLATFORM_KEYS);
     for (const r of STARTER_ROLES) expect(withNeeds(r.permissions)).toEqual(PLATFORM_KEYS.filter((k) => r.permissions.includes(k)));
     await team.deleteRole(ada, roles.Viewer);
@@ -153,6 +153,8 @@ describe('Platform team and roles', () => {
     const works = await keys(await join('Onboarding'));
     expect(works).toContain('orders.create');
     expect(works.filter((k) => k.startsWith('support.'))).toEqual([]); // can't speak for Atlas
+    // Private details and files are never part of "make changes": each is given on its own.
+    expect([...looks, ...works].filter((k) => k.startsWith('private.') || k.endsWith('.export'))).toEqual([]);
     expect([...looks, ...works]).not.toContain('analytics.view');
   });
 

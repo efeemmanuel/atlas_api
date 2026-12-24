@@ -36,6 +36,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.
+- `modules/exports` saves any list: add it to `export-kinds.ts`. Private details (phones, emails, licence numbers, prices…) are hidden from whoever lacks `private.*` by field name in
+  `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.
 - `platform-activity.service.ts` turns audit entries into words; a new action gets its sentence in `activity-words.ts`.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.

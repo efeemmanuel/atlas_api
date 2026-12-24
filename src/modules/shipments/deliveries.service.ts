@@ -36,7 +36,7 @@ export class DeliveriesService {
     );
   }
 
-  async day(tenantId: string, q: DayQuery, access: Map<string, BranchScope>, scope: BranchScope) {
+  async day(tenantId: string, q: DayQuery, access: Map<string, BranchScope>, scope: BranchScope, hidden: string[] = []) {
     const term = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     /** Names only for people who may see those records. */
     const sees = (p: string) => access.has(p);
@@ -61,7 +61,7 @@ export class DeliveriesService {
            AND (CASE WHEN s.status IN ('delivered','returned') THEN (coalesce(s.delivered_at, s.updated_at) AT TIME ZONE clock.timezone)::date = clock.day
                      ELSE s.expected_delivery_to = clock.day OR (clock.day = clock.today AND (s.expected_delivery_to < clock.day OR s.expected_delivery_to IS NULL OR s.dispatched_at IS NOT NULL)) END)
       )`;
-    const search = term ? `(d.number ILIKE $8 OR d.receiver ILIKE $8 OR d."receiverPhone" ILIKE $8 OR d.customer ILIKE $8 OR d.driver ILIKE $8 OR d.vehicle ILIKE $8 OR concat_ws(' ', d."destinationAddress"->>'line1', d."destinationAddress"->>'city') ILIKE $8)` : 'true';
+    const search = term ? `(d.number ILIKE $8 OR d.receiver ILIKE $8 OR ${hidden.includes('customers') ? '' : 'd."receiverPhone" ILIKE $8 OR'} d.customer ILIKE $8 OR d.driver ILIKE $8 OR d.vehicle ILIKE $8 OR concat_ws(' ', d."destinationAddress"->>'line1', d."destinationAddress"->>'city') ILIKE $8)` : 'true';
     const withTerm = term ? [...params, term] : params;
     const [{ proofOfDeliveryRequired }, [counts], data] = await Promise.all([
       this.settings.getOperational(tenantId),

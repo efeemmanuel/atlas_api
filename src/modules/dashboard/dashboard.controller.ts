@@ -9,11 +9,12 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsUUID } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { download } from '../../common/bulk/bulk-routes';
+import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { DashboardService } from './dashboard.service';
+import { analyticsParts, DashboardService } from './dashboard.service';
 import { ReportName, ReportsService } from './reports.service';
 
 export enum ReportFormat {
@@ -53,6 +54,7 @@ export class DashboardController {
     private readonly dashboard: DashboardService,
     private readonly reports: ReportsService,
     private readonly access: AccessService,
+    private readonly audit: AuditService,
   ) {}
 
   @Get('dashboard')
@@ -60,14 +62,18 @@ export class DashboardController {
   async get(@CurrentUser() user: AuthUser, @Query() q: DashboardQueryDto) {
     // The Analytics screen reads these totals too.
     const scope = this.access.requireScope(user, 'dashboard.view').catch(() => this.access.requireScope(user, 'analytics.view'));
-    return this.dashboard.get(user.tenantId, user.userId, await scope, q);
+    const has = await this.access.getAccess(user.tenantId, user.userId);
+    const home = has.has('dashboard.view');
+    return this.dashboard.get(user.tenantId, user.userId, await scope, q, {
+      orders: home || has.has('analytics.sales'), onTime: home || has.has('analytics.deliveries'), costs: has.has('costs.view') || has.has('analytics.costs'),
+    });
   }
 
   @Get('analytics/trends')
   @RequirePermission('analytics.view')
   @ApiOperation({ summary: 'Orders, deliveries, on-time and costs per day or week, for charts' })
   async trends(@CurrentUser() user: AuthUser, @Query() q: TrendsQueryDto) {
-    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'analytics.view'), q);
+    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'analytics.view'), q, analyticsParts(await this.access.getAccess(user.tenantId, user.userId)));
   }
 
   @Get('reports/:name')
@@ -81,6 +87,8 @@ export class DashboardController {
     const format = q.format ?? ReportFormat.JSON;
     if (format !== ReportFormat.JSON) await this.access.requireScope(user, 'reports.export');
     const table = await this.reports.build(user.tenantId, await this.access.requireScope(user, 'reports.view'), name, q);
-    return format === ReportFormat.JSON ? table : download(await this.reports.file(table, format));
+    if (format === ReportFormat.JSON) return table;
+    await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'export.downloaded', entityType: 'export', details: { name: `${name} report`, rows: table.rows.length, format } });
+    return download(await this.reports.file(table, format));
   }
 }

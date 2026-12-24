@@ -69,11 +69,11 @@ export class EmployeesService {
     return { ...counts, invited };
   }
 
-  async list(tenantId: string, query: ListEmployeesQuery) {
+  async list(tenantId: string, query: ListEmployeesQuery, hidden: string[] = []) {
     const base: FindOptionsWhere<User> = { tenantId, ...(query.status && { status: query.status }) };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
     const [data, total] = await this.users.findAndCount({
-      where: term ? [{ ...base, fullName: term }, { ...base, email: term }] : base,
+      where: term ? [{ ...base, fullName: term }, ...(hidden.includes('staff') ? [] : [{ ...base, email: term }])] : base,
       order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'last_login' ? { lastLoginAt: { direction: 'DESC', nulls: 'LAST' } } : { fullName: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,

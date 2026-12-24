@@ -23,6 +23,11 @@ const ACTIVE = `('assigned','ready','dispatched','in_transit')`;
 const num = (v: unknown) => (v == null ? 0 : Number(v));
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
 
+/** The parts of analytics, each with its own permission. */
+export const ANALYTICS_PARTS = ['sales', 'deliveries', 'costs'] as const;
+export type AnalyticsPart = (typeof ANALYTICS_PARTS)[number];
+export const analyticsParts = (access: { has: (key: string) => boolean }): AnalyticsPart[] => ANALYTICS_PARTS.filter((p) => access.has(`analytics.${p}`));
+
 @Injectable()
 export class DashboardService {
   constructor(private readonly dataSource: DataSource) {}
@@ -44,7 +49,7 @@ export class DashboardService {
    * Figures over time for charts: one row per day or week in the period (empty buckets are zeros).
    * Orders by order date; deliveries and on-time by delivered date; costs by cost date.
    */
-  async trends(tenantId: string, scope: BranchScope, q: DashboardQuery & { interval?: 'day' | 'week' }) {
+  async trends(tenantId: string, scope: BranchScope, q: DashboardQuery & { interval?: 'day' | 'week' }, parts: readonly AnalyticsPart[] = ANALYTICS_PARTS) {
     const branches = this.branchesFor(scope, q.branchId);
     const { from, to } = this.period(q);
     const unit = q.interval === 'week' ? 'week' : 'day';
@@ -69,10 +74,12 @@ export class DashboardService {
         ORDER BY b.bucket`,
       [tenantId, branches, from, to],
     );
-    return { period: { from, to }, interval: unit, rows };
+    // A part they may not see is null, not zero.
+    const blank = { ...(!parts.includes('sales') && { orders: null, orderValue: null }), ...(!parts.includes('deliveries') && { delivered: null, onTime: null, late: null }), ...(!parts.includes('costs') && { costs: null }) };
+    return { period: { from, to }, interval: unit, parts, rows: (rows as any[]).map((r) => ({ ...r, ...blank })) as any[] };
   }
 
-  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery) {
+  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, cards: { [card: string]: boolean } = {}) {
     const branches = this.branchesFor(scope, q.branchId);
     const { from, to } = this.period(q);
     const on = new Set<string>((await this.dataSource.query(`SELECT module_key FROM tenant_modules WHERE tenant_id = $1 AND enabled`, [tenantId])).map((r: any) => r.module_key));
@@ -80,13 +87,13 @@ export class DashboardService {
     const filter = q.branchId ? `&branchId=${q.branchId}` : '';
 
     const [orders, shipments, fleet, stock, transfers, costs, onTime, alerts, handovers, activity] = await Promise.all([
-      on.has('orders') ? this.orders(args) : null,
+      on.has('orders') && cards.orders !== false ? this.orders(args) : null,
       on.has('shipments') ? this.shipments(args) : null,
       on.has('fleet') ? this.fleet(args) : null,
       on.has('inventory') ? this.stock(args) : null,
       on.has('transfers') ? this.transfers(args) : null,
-      on.has('costs') ? this.costs(args) : null,
-      on.has('shipments') ? this.onTime(args) : null,
+      on.has('costs') && cards.costs !== false ? this.costs(args) : null,
+      on.has('shipments') && cards.onTime !== false ? this.onTime(args) : null,
       on.has('alerts') ? this.alerts(args) : null,
       on.has('inventory') ? this.handovers(args) : null,
       this.activity(tenantId, userId, scope),

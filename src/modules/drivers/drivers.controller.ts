@@ -52,14 +52,14 @@ export class DriversController {
   @RequirePermission('drivers.view')
   @ApiOperation({ summary: 'List drivers in your branches' })
   async list(@CurrentUser() user: AuthUser, @Query() query: ListDriversQuery) {
-    return this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'));
+    return this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
   }
 
   @Get('assignable')
   @RequirePermission('drivers.view')
   @ApiOperation({ summary: 'Drivers who can take a trip: active, available, licence valid on the date' })
   async assignable(@CurrentUser() user: AuthUser, @Query() query: AssignableQuery) {
-    return this.drivers.assignable(user.tenantId, query, await this.scope(user, 'drivers.view'));
+    return this.drivers.assignable(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
   }
 
   @Post()

@@ -43,7 +43,7 @@ export class PartnersController {
   @RequirePermission('partners.view')
   @ApiOperation({ summary: 'List customers and suppliers' })
   list(@CurrentUser() user: AuthUser, @Query() query: ListPartnersQuery) {
-    return this.partners.list(user.tenantId, query);
+    return this.partners.list(user.tenantId, query, user.hidden);
   }
 
   @Post()
