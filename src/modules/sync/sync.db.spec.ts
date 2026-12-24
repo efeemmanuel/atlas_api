@@ -74,6 +74,7 @@ describe('Offline sync (real database)', () => {
     const settings = {
       isModuleEnabled: async () => true,
       getOrganisation: async () => ({ timezone: 'Africa/Lagos' }),
+      assertCountsGoThroughApproval: async () => undefined,
       assertNoCheckRequired: async () => {
         if (gate) throw new ConflictException({ code: 'CHECK_REQUIRED', message: 'This step needs a maker and a checker.' });
       },

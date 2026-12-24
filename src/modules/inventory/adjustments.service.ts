@@ -12,7 +12,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, FindOptionsWhere, In, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere, In, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
@@ -25,7 +25,7 @@ import { CreateAdjustmentDto, CreateReasonDto, ListAdjustmentsQuery, OpeningBala
 import { AdjustmentReason, AdjustmentType, StockAdjustment, StockAdjustmentLine } from './entities/documents.entity';
 import { MovementType, StockMovement } from './entities/stock.entity';
 import { InventoryErrors } from './inventory.errors';
-import { StockChange, StockService } from './stock.service';
+import { ApplyOptions, StockChange, StockService } from './stock.service';
 
 export const DEFAULT_REASONS = ['Stock count', 'Damaged', 'Expired', 'Theft or loss', 'Found', 'Data entry correction'];
 const SOURCE = 'stock_adjustment';
@@ -160,6 +160,33 @@ export class AdjustmentsService {
     return result;
   }
 
+  /** What an approved stock count puts right, inside the caller's transaction. Null when everything matched. */
+  async fromCount(
+    manager: EntityManager,
+    user: AuthUser,
+    count: { locationId: string; branchId: string; number: string; lines: { productId: string; batchId: string | null; counted: number; change: number }[] },
+    onShort: NonNullable<ApplyOptions['onShort']>,
+  ): Promise<string | null> {
+    if (count.lines.every((l) => l.change === 0)) return null;
+    const reason = (await this.listReasons(user.tenantId)).find((r) => r.name === DEFAULT_REASONS[0]);
+    const note = `Approved count ${count.number}`;
+    const adjustment = await manager.save(
+      manager.create(StockAdjustment, { tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'ADJ', manager), locationId: count.locationId, branchId: count.branchId, type: AdjustmentType.COUNT, reasonId: reason?.id ?? null, note, createdBy: user.userId }),
+    );
+    const changes: StockChange[] = count.lines.filter((l) => l.change !== 0).map((l) => ({ productId: l.productId, locationId: count.locationId, batchId: l.batchId, quantity: l.change, type: MovementType.ADJUSTMENT, sourceType: SOURCE, sourceId: adjustment.id, reasonCode: reason?.name ?? DEFAULT_REASONS[0], note }));
+    const movements = await this.stock.apply(manager, user, changes, { onShort });
+    await this.saveLines(manager, user.tenantId, adjustment.id, count.lines.map((l) => ({ productId: l.productId, batchId: l.batchId, countedQuantity: l.counted })), movements);
+    return adjustment.id;
+  }
+
+  /** The batch must belong to the product, and be given when the product has batches. */
+  async assertBatch(manager: EntityManager, tenantId: string, productId: string, batchId: string | null) {
+    const product = await this.products.get(tenantId, productId);
+    if (product.isBatchTracked && !batchId) throw InventoryErrors.batchRequired(product.name);
+    if (!product.isBatchTracked && batchId) throw InventoryErrors.batchNotTracked(product.name);
+    if (batchId) await this.stock.getBatch(manager, tenantId, productId, batchId);
+  }
+
   /** First stock at a location. Allowed once per location. */
   async opening(user: AuthUser, dto: OpeningBalancesDto, scope: BranchScope = 'all') {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
@@ -205,7 +232,7 @@ export class AdjustmentsService {
 
   /** One line per request line; quantity_change comes from the movement written (0 when nothing changed). */
   private saveLines(
-    manager: import('typeorm').EntityManager,
+    manager: EntityManager,
     tenantId: string,
     adjustmentId: string,
     lines: { productId: string; batchId?: string | null; countedQuantity: number | null }[],

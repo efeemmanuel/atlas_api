@@ -117,7 +117,12 @@ export class SyncService {
         },
       },
       'goods_receipt.post': { module: 'inventory', permission: 'inventory.receive', dto: NoBody, needsId: true, run: (c) => this.receipts.post(c.user, c.id, c.scope) },
-      'stock_adjustment.create': { module: 'inventory', permission: 'inventory.adjust', dto: CreateAdjustmentDto, needsId: false, run: (c) => this.adjustments.create(c.user, c.body, c.scope) },
+      'stock_adjustment.create': { module: 'inventory', permission: 'inventory.adjust', dto: CreateAdjustmentDto, needsId: false,
+        run: async (c) => {
+          await this.settings.assertCountsGoThroughApproval(c.user.tenantId, c.body.type);
+          return this.adjustments.create(c.user, c.body, c.scope);
+        },
+      },
       'transfer.dispatch': {
         module: 'transfers', permission: 'transfers.dispatch', dto: DispatchTransferDto, needsId: true,
         run: async (c) => {

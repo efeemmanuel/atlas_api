@@ -18,5 +18,6 @@ import { WorkplaceService } from './workplace.service';
   imports: [TypeOrmModule.forFeature(STAFF_ENTITIES), AccessModule, SettingsModule, SequencesModule, NoticesModule],
   controllers: [StaffController, PlatformStaffController],
   providers: [WorkplaceService, AwayService, LeaveService, StaffService, StaffFilesService, StaffRunner],
+  exports: [WorkplaceService], // who is above whom, for stock counts
 })
 export class StaffModule {}

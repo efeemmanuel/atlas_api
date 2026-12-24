@@ -12,6 +12,8 @@ export const SettingsErrors = {
   moduleDisabled: (module: string) =>
     new ForbiddenException({ code: 'MODULE_DISABLED', message: `The ${module} module is switched off for this business.` }),
 
+  useStockCounts: () => new ConflictException({ code: 'USE_STOCK_COUNTS', message: 'Counts go through Stock counts, where somebody else approves them. Start one there.' }),
+
   invalidPhone: (example: string) =>
     new BadRequestException({ code: 'INVALID_PHONE', message: `Enter a valid phone number, e.g. ${example}.` }),
 

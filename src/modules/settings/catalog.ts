@@ -17,6 +17,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'products', name: 'Products', requires: [] },
   { key: 'locations', name: 'Warehouses', requires: [] },
   { key: 'inventory', name: 'Inventory', requires: ['products', 'locations'] },
+  { key: 'counts', name: 'Stock counts', requires: ['inventory'] },
   { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
   { key: 'orders', name: 'Orders', requires: ['customers', 'products'] },
