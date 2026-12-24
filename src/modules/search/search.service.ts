@@ -28,6 +28,7 @@ const KINDS: Kind[] = [
   { type: 'invoice', table: 'sales_invoices', permission: 'invoices.view', module: 'invoices', title: 'number', note: "bill_to->>'name'", also: ["bill_to->>'name'"], branches: ['branch_id'] },
   { type: 'order', table: 'orders', permission: 'orders.view', module: 'orders', title: 'number', note: 'status::text', also: ['customer_reference'], branches: ['branch_id'] },
   { type: 'shipment', table: 'shipments', permission: 'shipments.view', module: 'shipments', title: 'number', note: 'status::text', also: ['receiver_name', 'provider_reference'], branches: ['branch_id'] },
+  { type: 'route', table: 'routes', permission: 'shipments.view', module: 'shipments', title: 'number', note: "to_char(day, 'FMDD Mon YYYY')", branches: ['branch_id'] },
   { type: 'transfer', table: 'transfers', permission: 'transfers.view', module: 'transfers', title: 'number', note: 'status::text', branches: ['source_branch_id', 'destination_branch_id'] },
   { type: 'customer', table: 'partners', permission: 'partners.view', module: 'customers', title: 'name', note: 'code', also: ['code', 'phone', 'email'], only: 'is_customer' },
   { type: 'supplier', table: 'partners', permission: 'partners.view', module: 'suppliers', title: 'name', note: 'code', also: ['code', 'phone', 'email'], only: 'is_supplier' },

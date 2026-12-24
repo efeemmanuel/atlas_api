@@ -139,6 +139,16 @@ describe('Permanent figures (real database)', () => {
     expect(await totals('trips.late')).toMatchObject([{ count: 1 }]);
   });
 
+  it('on a route, every kilometre belongs to one stop only', async () => {
+    const route = { routeId: USER, vehicleId: (await vehicle()).id };
+    const first = await trip({ ...route, deliveredAt: new Date('2026-11-02T23:45:00Z') }), second = await trip(route);
+    for (const [at, lat] of [['23:35', 6.5], ['23:40', 6.51], ['23:45', 6.52], ['23:50', 6.53], ['23:55', 6.54]] as const) await seen(first, `2026-11-02T${at}:00Z`, lat);
+    await facts.refresh();
+    const km = async (s: any) => (await repo(TripFact).findOneBy({ shipmentId: s.id })).km;
+    expect(await km(first)).toBeCloseTo(2.22, 1);
+    expect(await km(second)).toBeCloseTo(2.22, 1);
+  });
+
   it('a failed trip ends when it failed, and one without positions has no distance', async () => {
     const s = await trip({ status: 'returned', deliveredAt: null, onTime: null });
     await repo(ShipmentEvent).insert({ tenantId: T, shipmentId: s.id, fromStatus: 'in_transit', toStatus: 'delivery_failed', actorType: 'user', actorId: USER, occurredAt: new Date('2026-11-03T01:00:00Z') });

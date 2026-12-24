@@ -95,6 +95,7 @@ export class FactsService {
        seen AS (
          SELECT DISTINCT ON (t.id, p.seen_at) t.id, p.seen_at, p.latitude::float AS lat, p.longitude::float AS lng
            FROM trip t JOIN vehicle_trail p ON p.tenant_id = t.tenant_id AND (p.shipment_id = t.id OR p.vehicle_id = t.vehicle_id) AND p.seen_at BETWEEN t.dispatched_at AND t.ended_at
+                AND (t.route_id IS NULL OR p.seen_at >= coalesce((SELECT max(b.delivered_at) FROM shipments b WHERE b.route_id = t.route_id AND b.id <> t.id AND b.delivered_at < t.ended_at), t.dispatched_at))
           ORDER BY t.id, p.seen_at
        ),
        legs AS (

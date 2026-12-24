@@ -104,6 +104,14 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'vehicle_id', type: 'uuid', nullable: true })
   vehicleId: string | null;
 
+  /** The route it goes on with others (modules/routes), and the how-manieth stop it is. */
+  @Index()
+  @Column({ name: 'route_id', type: 'uuid', nullable: true })
+  routeId: string | null;
+
+  @Column({ name: 'route_stop', type: 'int', nullable: true })
+  routeStop: number | null;
+
   @Column({ name: 'provider_name', type: 'varchar', length: 150, nullable: true })
   providerName: string | null;
 

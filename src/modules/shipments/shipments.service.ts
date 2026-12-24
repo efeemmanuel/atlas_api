@@ -284,15 +284,19 @@ export class ShipmentsService {
     return this.get(user.tenantId, id);
   }
 
-  private async assignIn(manager: EntityManager, user: AuthUser, s: Shipment, dto: AssignShipmentDto) {
+  /** `day`: the day it goes, when that is known (a route). The crew may still be out on another day's trip then. */
+  async assignIn(manager: EntityManager, user: AuthUser, s: Shipment, dto: AssignShipmentDto, day?: string) {
     if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'assigned');
+    // Somebody else carries it now, so it leaves the route it was on.
+    if (s.routeId && !day && (s.driverId !== dto.driverId || s.vehicleId !== dto.vehicleId)) Object.assign(s, { routeId: null, routeStop: null });
     if (dto.provision === Provision.INTERNAL) {
       if (!dto.driverId || !dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
       await this.assertFree(manager, s, dto.driverId, dto.vehicleId);
-      const day = s.expectedDeliveryFrom && s.expectedDeliveryFrom > today() ? s.expectedDeliveryFrom : today();
+      const from = day ?? (s.expectedDeliveryFrom && s.expectedDeliveryFrom > today() ? s.expectedDeliveryFrom : today());
       if (!(await this.outTogether(manager, s, dto.driverId, dto.vehicleId))) {
-        await this.drivers.assertAssignable(user.tenantId, dto.driverId, day);
-        await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, day);
+        const later = !!day && day > today();
+        await this.drivers.assertAssignable(user.tenantId, dto.driverId, from, later);
+        await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, from, later);
       }
       Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null });
     } else {
@@ -471,7 +475,7 @@ export class ShipmentsService {
       if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'cancelled');
       if (s.transferId) await this.transfers.setShipment(manager, user.tenantId, s.transferId, null);
       const from = s.status;
-      s.status = S.CANCELLED;
+      Object.assign(s, { status: S.CANCELLED, routeId: null, routeStop: null });
       await manager.save(s);
       await this.addEvent(manager, user, s.id, from, S.CANCELLED, note);
     });
@@ -605,7 +609,15 @@ export class ShipmentsService {
     await this.orders.recordShipped(manager, user, s.orderId!, lines.map((l) => ({ lineId: l.orderLineId!, quantity: l.quantityLoaded! })));
   }
 
-  /** A driver or vehicle can only be on one open shipment at a time, except that a rider takes many direct deliveries on the same vehicle. */
+  /** Before it leaves: off its route, and nobody carries it any more. */
+  async takeOffRoute(manager: EntityManager, user: AuthUser, s: Shipment, note: string) {
+    const from = s.status;
+    Object.assign(s, { routeId: null, routeStop: null, driverId: null, vehicleId: null, provision: null, status: S.DRAFT });
+    await manager.save(s);
+    await this.addEvent(manager, user, s.id, from, S.DRAFT, note);
+  }
+
+  /** A driver or vehicle can only be on one open shipment at a time, except for shipments on the same route or on another day's, and that a rider takes many direct deliveries on the same vehicle. */
   private async assertFree(manager: EntityManager, s: Shipment, driverId: string, vehicleId: string) {
     const { tenantId } = s;
     const open = await manager.find(Shipment, { where: [
@@ -613,22 +625,27 @@ export class ShipmentsService {
       { tenantId, vehicleId, status: In(BUSY), id: Not(s.id) },
     ] });
     const together = (b: Shipment) => s.sourceType === ShipmentSource.DIRECT && b.sourceType === ShipmentSource.DIRECT && b.driverId === driverId && b.vehicleId === vehicleId;
-    const busy = open.filter((b) => !together(b));
+    const routes: { id: string; day: string }[] = s.routeId || open.some((b) => b.routeId) ? await manager.query('SELECT id, day::text AS day FROM routes WHERE tenant_id = $1 AND id = ANY($2::uuid[])', [tenantId, [s.routeId, ...open.map((b) => b.routeId)].filter(Boolean)]) : [];
+    const dayOf = (x: Shipment) => routes.find((r) => r.id === x.routeId)?.day ?? (!ON_ROAD.includes(x.status) && x.expectedDeliveryFrom && x.expectedDeliveryFrom > today() ? x.expectedDeliveryFrom : today());
+    // Another day, or two rounds on one day with the same driver and vehicle.
+    const apart = (b: Shipment) => (!!s.routeId || !!b.routeId) && (dayOf(b) !== dayOf(s) || (!!s.routeId && !!b.routeId && (b.routeId === s.routeId || (b.driverId === driverId && b.vehicleId === vehicleId))));
+    const busy = open.filter((b) => !together(b) && !apart(b));
     const onDriver = busy.find((b) => b.driverId === driverId);
     if (onDriver) throw ShipmentErrors.driverBusy((await this.drivers.get(tenantId, driverId)).fullName, onDriver.number);
     const onVehicle = busy.find((b) => b.vehicleId === vehicleId);
     if (onVehicle) throw ShipmentErrors.vehicleBusy((await this.vehicles.get(tenantId, vehicleId)).registrationNumber, onVehicle.number);
   }
 
-  /** Is this rider already on the road with this vehicle, on another direct delivery? Then both are "on a trip", and that is fine. */
+  /** Is this driver already on the road with this vehicle, on the same route or on another direct delivery? Then both are "on a trip", and that is fine. */
   private outTogether(manager: EntityManager, s: Shipment, driverId: string, vehicleId: string) {
-    if (s.sourceType !== ShipmentSource.DIRECT) return false;
-    return manager.exists(Shipment, { where: { tenantId: s.tenantId, driverId, vehicleId, sourceType: ShipmentSource.DIRECT, status: In(ON_ROAD), id: Not(s.id) } });
+    const out = { tenantId: s.tenantId, driverId, vehicleId, status: In(ON_ROAD), id: Not(s.id) };
+    const others = [...(s.routeId ? [{ ...out, routeId: s.routeId }] : []), ...(s.sourceType === ShipmentSource.DIRECT ? [{ ...out, sourceType: ShipmentSource.DIRECT }] : [])];
+    return others.length ? manager.exists(Shipment, { where: others }) : false;
   }
 
   private async freeCrew(manager: EntityManager, tenantId: string, s: Shipment) {
     if (s.provision !== Provision.INTERNAL) return;
-    if (s.sourceType === ShipmentSource.DIRECT) {
+    if (s.sourceType === ShipmentSource.DIRECT || s.routeId) {
       // One at a time per driver: two last deliveries ending together must not each think the other is still out.
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [s.driverId]);
       if (await this.outTogether(manager, s, s.driverId!, s.vehicleId!)) return;

@@ -55,6 +55,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/invoices` (module `invoices`) is what customers owe the business; `modules/billing` is what businesses owe Atlas. An invoice takes prices from the order (locked, so nothing is invoiced twice), keeps what the goods cost
   (`unit_cost`), and is only cancelled; a payment covers the oldest invoices first and is only reversed (owners are told, also when the bank account changes). `toInvoice` finds what was delivered and never invoiced.
 - Cost prices (`inventory/cost-prices.ts`): `products.cost_price` is a moving average, changed in the same transaction that brings goods in or takes a receipt back. Anything new that brings in stock at a cost calls `cameInAt`.
+- `modules/routes`: one vehicle, one day, many shipments (`shipments.route_id`, `route_stop`). `planner.ts` finds the order (exact up to ten stops), never AI. Times come from TomTom (`TrafficService`, the one place that asks it),
+  else from `road_speeds`, else from the distance; `source` says which, and screens must show it. How far along a route is comes from its shipments, never stored. `assertFree` lets one crew carry a whole route.
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.

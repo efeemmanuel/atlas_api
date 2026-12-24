@@ -77,7 +77,7 @@ export class VehiclesService {
   /** Vehicles that can take a trip on the date: active, available, required documents valid. */
   async assignable(tenantId: string, query: AssignableVehiclesQuery, scope: BranchScope = 'all') {
     const candidates = await this.vehicles.find({
-      where: searchWhere({ tenantId, ...branchWhere(scope, query.branchId), status: VehicleStatus.ACTIVE, availability: VehicleAvailability.AVAILABLE }, query.q),
+      where: searchWhere({ tenantId, ...branchWhere(scope, query.branchId), status: VehicleStatus.ACTIVE, availability: query.onTripToo === 'true' ? In([VehicleAvailability.AVAILABLE, VehicleAvailability.ON_TRIP]) : VehicleAvailability.AVAILABLE }, query.q),
       order: { registrationNumber: 'ASC' },
     });
     const problems = await this.maintenance.documentProblems(tenantId, candidates.map((v) => v.id), query.date);
@@ -85,11 +85,11 @@ export class VehiclesService {
   }
 
   /** For Shipments: refuses with the exact reason a vehicle can't take a trip on `date`. */
-  async assertAssignable(tenantId: string, id: string, date = isoDay()): Promise<Vehicle> {
+  async assertAssignable(tenantId: string, id: string, date = isoDay(), later = false): Promise<Vehicle> {
     const v = await this.get(tenantId, id);
     if (v.status === VehicleStatus.RETIRED) throw VehicleErrors.retired(v.registrationNumber);
     if (v.status === VehicleStatus.IN_MAINTENANCE) throw VehicleErrors.inMaintenance(v.registrationNumber);
-    if (v.availability === VehicleAvailability.ON_TRIP) throw VehicleErrors.onTrip(v.registrationNumber);
+    if (v.availability === VehicleAvailability.ON_TRIP && !later) throw VehicleErrors.onTrip(v.registrationNumber);
     if (v.availability === VehicleAvailability.UNAVAILABLE) throw VehicleErrors.unavailable(v.registrationNumber);
     throwDocumentProblem(v, (await this.maintenance.documentProblems(tenantId, [v.id], date)).get(v.id) ?? null);
     return v;
