@@ -30,6 +30,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
   `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
+- `modules/processes`: versions are approved by someone other than their author; a run copies its steps, so a later change never touches it. `runs.service.ts` moves steps from the real records.
+- A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
+  driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

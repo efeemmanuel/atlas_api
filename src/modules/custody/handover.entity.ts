@@ -29,7 +29,9 @@ export interface HandoverLine {
   /** order of lines; also the key counts refer to (transfer line id, shipment line id, or 'main'). */
   key: string;
   lineNumber: number;
-  productId: string;
+  productId: string | null;
+  /** Direct deliveries: what it is, in words. */
+  description?: string | null;
   /** Set when confirmed. */
   agreed?: number;
 }

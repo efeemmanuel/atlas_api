@@ -94,7 +94,7 @@ export class PodService {
       .getMany();
     const lines = shipment.lines.map((l) => {
       const difference = l.quantityLoaded != null && l.quantityDelivered != null ? round3(l.quantityDelivered - l.quantityLoaded) : null;
-      return { lineId: l.id, lineNumber: l.lineNumber, productId: l.productId, loaded: l.quantityLoaded, received: l.quantityDelivered, difference };
+      return { lineId: l.id, lineNumber: l.lineNumber, productId: l.productId, description: l.description, loaded: l.quantityLoaded, received: l.quantityDelivered, difference };
     });
     return {
       shipmentId,
@@ -129,7 +129,7 @@ export class PodService {
   async open(token: string) {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
-    const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.map((l) => l.productId)) } });
+    const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
     return {
       role: link.role,
@@ -144,7 +144,7 @@ export class PodService {
       },
       lines: shipment.lines.map((l) => {
         const p = products.find((x) => x.id === l.productId);
-        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
+        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
       }),
       proof: { required: ops.proofOfDeliveryRequired, method: ops.proofMethod },
     };

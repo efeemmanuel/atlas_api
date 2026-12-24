@@ -125,7 +125,7 @@ export class RunsService {
       process: { id: process.id, name: version.name, version: version.version },
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
-      goods: run.goods.map((g) => ({ ...g, ...(actual.goods.find((a) => a.productId === g.productId) ?? { made: 0, received: 0, left: 0, delivered: 0 }), productId: g.productId })),
+      goods: run.goods.map((g) => ({ ...g, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), productId: g.productId, name: g.name })),
       steps: steps.map((s) => ({
         id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
         doneBy: name(s.doneBy), automatic: s.automatic, problem: s.problem, problemAt: s.problemAt,
@@ -226,8 +226,11 @@ export class RunsService {
     const type = (['order', 'transfer', 'shipment'] as const).find((t) => links.some((l) => l.recordType === t));
     if (!type) return [];
     const [table, key, quantity] = RECORDS[type].lines!;
-    const rows = await this.db.query(`SELECT product_id AS "productId", ${quantity}::float AS planned FROM ${table} WHERE tenant_id = $1 AND ${key} = ANY($2) AND product_id IS NOT NULL`, [tenantId, links.filter((l) => l.recordType === type).map((l) => l.recordId)]);
-    return rows.length ? this.goods(tenantId, rows) : [];
+    const ids = links.filter((l) => l.recordType === type).map((l) => l.recordId);
+    const rows = await this.db.query(`SELECT product_id AS "productId", ${quantity}::float AS planned FROM ${table} WHERE tenant_id = $1 AND ${key} = ANY($2) AND product_id IS NOT NULL`, [tenantId, ids]);
+    // Direct deliveries say what they carry in words.
+    const worded: PlannedGoods[] = type === 'shipment' ? await this.db.query(`SELECT NULL AS "productId", description AS name, '' AS unit, sum(quantity_planned)::float AS planned FROM shipment_lines WHERE tenant_id = $1 AND shipment_id = ANY($2) AND product_id IS NULL GROUP BY description ORDER BY min(line_number)`, [tenantId, ids]) : [];
+    return [...(rows.length ? await this.goods(tenantId, rows) : []), ...worded];
   }
 
   // ===================================================================== moving

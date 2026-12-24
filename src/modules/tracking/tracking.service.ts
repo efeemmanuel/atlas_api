@@ -105,8 +105,8 @@ export class TrackingService {
   async trip(tenantId: string, scope: BranchScope, shipmentId: string) {
     const [row] = await this.dataSource.query(
       `SELECT a.route, a.traffic_minutes AS "trafficMinutes", a.checked_at AS "checkedAt",
-              coalesce((SELECT json_agg(json_build_object('name', p.name, 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float, 'unit', p.unit_code) ORDER BY l.line_number)
-                          FROM shipment_lines l JOIN products p ON p.id = l.product_id AND p.tenant_id = $1 WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
+              coalesce((SELECT json_agg(json_build_object('name', coalesce(p.name, l.description), 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float, 'unit', p.unit_code) ORDER BY l.line_number)
+                          FROM shipment_lines l LEFT JOIN products p ON p.id = l.product_id AND p.tenant_id = $1 WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
          FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
         WHERE s.tenant_id = $1 AND s.id = $2 AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3))`,
       [tenantId, shipmentId, branches(scope)],

@@ -37,19 +37,20 @@ export async function factsOf(db: DataSource | EntityManager, runIds: string[]):
   return facts;
 }
 
-export interface Actual { productId: string; made: number; received: number; left: number; delivered: number }
+/** Goods without a product (direct deliveries) are told apart by their description. */
+export interface Actual { productId: string | null; name: string | null; made: number; received: number; left: number; delivered: number }
 
 /** What really moved, per product, and how many different vehicles carried it. */
 export async function actualsOf(db: DataSource | EntityManager, runId: string): Promise<{ goods: Actual[]; vehicles: number }> {
   const goods: Actual[] = await db.query(
     `WITH ${LINKED}
-     SELECT product_id AS "productId", sum(made)::float AS made, sum(received)::float AS received, sum(sent)::float AS "left", sum(delivered)::float AS delivered FROM (
-       SELECT product_id, quantity AS made, 0 AS received, 0 AS sent, 0 AS delivered FROM p
-       UNION ALL SELECT x.product_id, 0, x.quantity, 0, 0 FROM g JOIN goods_receipt_lines x ON x.receipt_id = g.id WHERE g.posted_at IS NOT NULL
-       UNION ALL SELECT x.product_id, 0, coalesce(x.quantity_received, 0), 0, 0 FROM t JOIN transfer_lines x ON x.transfer_id = t.id
-       UNION ALL SELECT x.product_id, 0, 0, coalesce(x.quantity_loaded, 0), coalesce(x.quantity_delivered, 0) FROM s JOIN shipment_lines x ON x.shipment_id = s.id WHERE s.dispatched_at IS NOT NULL
-       UNION ALL SELECT x.product_id, 0, 0, coalesce(x.quantity_dispatched, 0), 0 FROM t JOIN transfer_lines x ON x.transfer_id = t.id WHERE NOT EXISTS (SELECT 1 FROM shipments q WHERE q.transfer_id = t.id AND q.status <> 'cancelled')
-     ) z GROUP BY product_id`,
+     SELECT product_id AS "productId", name, sum(made)::float AS made, sum(received)::float AS received, sum(sent)::float AS "left", sum(delivered)::float AS delivered FROM (
+       SELECT product_id, NULL AS name, quantity AS made, 0 AS received, 0 AS sent, 0 AS delivered FROM p
+       UNION ALL SELECT x.product_id, NULL, 0, x.quantity, 0, 0 FROM g JOIN goods_receipt_lines x ON x.receipt_id = g.id WHERE g.posted_at IS NOT NULL
+       UNION ALL SELECT x.product_id, NULL, 0, coalesce(x.quantity_received, 0), 0, 0 FROM t JOIN transfer_lines x ON x.transfer_id = t.id
+       UNION ALL SELECT x.product_id, x.description, 0, 0, coalesce(x.quantity_loaded, 0), coalesce(x.quantity_delivered, 0) FROM s JOIN shipment_lines x ON x.shipment_id = s.id WHERE s.dispatched_at IS NOT NULL
+       UNION ALL SELECT x.product_id, NULL, 0, 0, coalesce(x.quantity_dispatched, 0), 0 FROM t JOIN transfer_lines x ON x.transfer_id = t.id WHERE NOT EXISTS (SELECT 1 FROM shipments q WHERE q.transfer_id = t.id AND q.status <> 'cancelled')
+     ) z GROUP BY product_id, name`,
     [[runId]],
   );
   const [{ n }] = await db.query(`WITH ${LINKED} SELECT count(DISTINCT vehicle_id)::int AS n FROM s WHERE dispatched_at IS NOT NULL`, [[runId]]);

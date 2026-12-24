@@ -27,7 +27,7 @@ import { DriversService } from '../drivers/drivers.service';
 import { MovementType } from '../inventory/entities/stock.entity';
 import { StockChange, StockService, round3, today } from '../inventory/stock.service';
 import { LocationsService } from '../locations/locations.service';
-import { OrderLine, OrderStatus } from '../orders/order.entity';
+import { AddressCopy, OrderLine, OrderStatus } from '../orders/order.entity';
 import { OrdersService } from '../orders/orders.service';
 import { Product } from '../products/entities/product.entity';
 import { SettingsService } from '../settings/settings.service';
@@ -36,11 +36,14 @@ import { TransfersService } from '../transfers/transfers.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import {
   AssignShipmentDto,
+  CreateDeliveryDto,
   CreateShipmentDto,
   CreateShipmentReasonDto,
   DeliverShipmentDto,
   ListShipmentsQuery,
+  PlaceDto,
   ShipmentLineDto,
+  UpdateDeliveryDto,
   UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentSource, ShipmentStatus } from './shipment.entity';
@@ -51,6 +54,8 @@ const S = ShipmentStatus;
 const PLANNING = [S.DRAFT, S.ASSIGNED, S.READY];
 /** Holds a driver / vehicle. */
 const BUSY = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
+/** The goods are on the vehicle. */
+const ON_ROAD = [S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 /** Open: can still be late. */
 const SHIPMENT_ORDER = {
   newest: { createdAt: 'DESC' },
@@ -187,11 +192,62 @@ export class ShipmentsService {
     return result;
   }
 
+  /** A delivery on its own: no order, no stock. With a driver and vehicle it is given to them at once; all or nothing. */
+  async createDirect(user: AuthUser, dto: CreateDeliveryDto, scope: BranchScope = 'all') {
+    const t = user.tenantId;
+    if (!!dto.driverId !== !!dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
+    const [branch] = await this.dataSource.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [dto.branchId, t]);
+    if (!branch || (scope !== 'all' && !scope.includes(dto.branchId))) throw ShipmentErrors.branchNotAllowed();
+    const facts = await this.directFacts(t, dto);
+    const id = await this.dataSource.transaction(async (manager) => {
+      const s = await manager.save(
+        manager.create(Shipment, {
+          tenantId: t, number: await this.sequences.next(t, 'SHP', manager), branchId: dto.branchId, sourceType: ShipmentSource.DIRECT, createdBy: user.userId, ...facts,
+        }),
+      );
+      await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, productId: null, description: x.description, quantityPlanned: x.quantity, batches: [] })));
+      await this.addEvent(manager, user, s.id, null, S.DRAFT);
+      if (dto.driverId) await this.assignIn(manager, user, s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId });
+      return s.id;
+    });
+    const result = await this.get(t, id);
+    await this.record(user, 'shipment.created', id, { number: result.number, direct: true, driverId: result.driverId, vehicleId: result.vehicleId });
+    return result;
+  }
+
+  /** What the form says, as the shipment keeps it. */
+  private async directFacts(tenantId: string, dto: UpdateDeliveryDto) {
+    if (dto.customerId && !(await this.dataSource.query(`SELECT 1 FROM partners WHERE id = $1 AND tenant_id = $2 AND is_customer`, [dto.customerId, tenantId])).length) throw ShipmentErrors.customerNotFound();
+    const { country } = await this.settings.getOrganisation(tenantId);
+    const place = (p: PlaceDto): AddressCopy => ({ label: null, line1: p.line1, line2: null, city: p.city || null, state: p.state || null, country, postalCode: null, latitude: p.latitude ?? null, longitude: p.longitude ?? null });
+    return {
+      customerPartnerId: dto.customerId ?? null, pickupAddress: dto.pickup ? place(dto.pickup) : null, destinationAddress: place(dto.address),
+      receiverName: dto.receiverName, receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : null, receiverEmail: dto.receiverEmail?.toLowerCase() ?? null,
+      expectedDeliveryFrom: dto.deliverOn ?? null, expectedDeliveryTo: dto.deliverOn ?? null, note: dto.note || null,
+    };
+  }
+
+  /** Until it leaves, everything on a direct delivery can still be put right. */
+  async updateDirect(user: AuthUser, id: string, dto: UpdateDeliveryDto, scope: BranchScope = 'all') {
+    const facts = await this.directFacts(user.tenantId, dto);
+    await this.dataSource.transaction(async (manager) => {
+      const s = await this.find(manager, user.tenantId, id, scope, true);
+      if (s.sourceType !== ShipmentSource.DIRECT || !PLANNING.includes(s.status)) throw ShipmentErrors.notDraft(s.number, s.status);
+      // The same line stays the same row, so a count already made of it still fits.
+      const old = await manager.find(ShipmentLine, { where: { shipmentId: id }, order: { lineNumber: 'ASC' } });
+      if (old.length > dto.items.length) await manager.delete(ShipmentLine, old.slice(dto.items.length).map((l) => l.id));
+      await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { ...(old[i] ?? { tenantId: user.tenantId, shipmentId: id, lineNumber: i + 1, productId: null, batches: [] }), description: x.description, quantityPlanned: x.quantity })));
+      await manager.save(Object.assign(s, facts));
+    });
+    await this.record(user, 'shipment.updated', id, { fields: Object.keys(dto) });
+    return this.get(user.tenantId, id);
+  }
+
   async update(user: AuthUser, id: string, dto: UpdateShipmentDto, scope: BranchScope = 'all') {
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       if (s.status !== S.DRAFT) throw ShipmentErrors.notDraft(s.number, s.status);
-      if (dto.lines) {
+      if (dto.lines && s.sourceType !== ShipmentSource.DIRECT) {
         const plan = s.orderId
           ? await this.planFromOrder(manager, user.tenantId, s.orderId, dto.lines, s.id)
           : await this.planFromTransfer(manager, user.tenantId, s.transferId!, dto.lines, s.id);
@@ -217,26 +273,31 @@ export class ShipmentsService {
   /** Internal: driver + vehicle (assignable, not on another open shipment). External: a provider. */
   async assign(user: AuthUser, id: string, dto: AssignShipmentDto, scope: BranchScope = 'all') {
     await this.dataSource.transaction(async (manager) => {
-      const s = await this.find(manager, user.tenantId, id, scope, true);
-      if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'assigned');
-      if (dto.provision === Provision.INTERNAL) {
-        if (!dto.driverId || !dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
-        await this.assertFree(manager, user.tenantId, s.id, dto.driverId, dto.vehicleId);
-        const day = s.expectedDeliveryFrom && s.expectedDeliveryFrom > today() ? s.expectedDeliveryFrom : today();
-        await this.drivers.assertAssignable(user.tenantId, dto.driverId, day);
-        await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, day);
-        Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null });
-      } else {
-        if (!dto.providerName) throw ShipmentErrors.providerRequired();
-        Object.assign(s, { provision: Provision.EXTERNAL, driverId: null, vehicleId: null, providerName: dto.providerName, providerContact: dto.providerContact || null, providerReference: dto.providerReference || null });
-      }
-      const from = s.status;
-      s.status = from === S.DRAFT ? S.ASSIGNED : from;
-      await manager.save(s);
-      await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Driver and vehicle assigned' : `Provider: ${s.providerName}`);
+      await this.assignIn(manager, user, await this.find(manager, user.tenantId, id, scope, true), dto);
     });
     await this.record(user, 'shipment.assigned', id, { ...dto });
     return this.get(user.tenantId, id);
+  }
+
+  private async assignIn(manager: EntityManager, user: AuthUser, s: Shipment, dto: AssignShipmentDto) {
+    if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'assigned');
+    if (dto.provision === Provision.INTERNAL) {
+      if (!dto.driverId || !dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
+      await this.assertFree(manager, s, dto.driverId, dto.vehicleId);
+      const day = s.expectedDeliveryFrom && s.expectedDeliveryFrom > today() ? s.expectedDeliveryFrom : today();
+      if (!(await this.outTogether(manager, s, dto.driverId, dto.vehicleId))) {
+        await this.drivers.assertAssignable(user.tenantId, dto.driverId, day);
+        await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, day);
+      }
+      Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null });
+    } else {
+      if (!dto.providerName) throw ShipmentErrors.providerRequired();
+      Object.assign(s, { provision: Provision.EXTERNAL, driverId: null, vehicleId: null, providerName: dto.providerName, providerContact: dto.providerContact || null, providerReference: dto.providerReference || null });
+    }
+    const from = s.status;
+    s.status = from === S.DRAFT ? S.ASSIGNED : from;
+    await manager.save(s);
+    await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Driver and vehicle assigned' : `Provider: ${s.providerName}`);
   }
 
   ready(user: AuthUser, id: string, note: string | undefined, scope: BranchScope = 'all') {
@@ -264,7 +325,7 @@ export class ShipmentsService {
     {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       if (s.status !== S.ASSIGNED && s.status !== S.READY) throw ShipmentErrors.invalidStatus(s.number, s.status, 'dispatched');
-      if (s.provision === Provision.INTERNAL) {
+      if (s.provision === Provision.INTERNAL && !(await this.outTogether(manager, s, s.driverId!, s.vehicleId!))) {
         await this.drivers.assertAssignable(user.tenantId, s.driverId!);
         await this.vehicles.assertAssignable(user.tenantId, s.vehicleId!);
       }
@@ -276,7 +337,7 @@ export class ShipmentsService {
 
       if (s.sourceType === ShipmentSource.ORDER) await this.dispatchOrder(manager, user, s, lines, loaded);
       else {
-        await this.transfers.dispatchIn(manager, user, s.transferId!, { lines: lines.map((l) => ({ lineId: l.transferLineId!, quantity: loaded.get(l.id)! })) }, 'all', s.id);
+        if (s.transferId) await this.transfers.dispatchIn(manager, user, s.transferId, { lines: lines.map((l) => ({ lineId: l.transferLineId!, quantity: loaded.get(l.id)! })) }, 'all', s.id);
         for (const line of lines) line.quantityLoaded = loaded.get(line.id)!;
         await manager.save(lines);
       }
@@ -355,20 +416,21 @@ export class ShipmentsService {
     }
   }
 
-  /** After a failed delivery: goods back into stock at a chosen location, or written off. Orders only. */
+  /** After a failed delivery: goods back into stock at a chosen location, or written off. Direct deliveries go back to the sender. Not for transfers. */
   async returnGoods(user: AuthUser, id: string, locationId: string | undefined, writeOff: boolean, note: string | undefined, scope: BranchScope = 'all') {
-    if (!writeOff && !locationId) throw ShipmentErrors.returnLocationRequired();
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
+      const direct = s.sourceType === ShipmentSource.DIRECT;
+      if (!direct && !writeOff && !locationId) throw ShipmentErrors.returnLocationRequired();
       if (s.status !== S.DELIVERY_FAILED) throw ShipmentErrors.invalidStatus(s.number, s.status, 'returned');
       if (s.sourceType === ShipmentSource.TRANSFER) {
         throw ShipmentErrors.invalidStatus(s.number, 'a transfer shipment', 'returned here. Receive it on the transfer, with the shortfall reason');
       }
       const lines = await this.linesOf(manager, user.tenantId, id);
-      if (!writeOff) {
+      if (!writeOff && !direct) {
         const location = await this.locations.assertActiveLocation(user.tenantId, locationId!, scope);
         const changes: StockChange[] = lines.flatMap((l) =>
-          l.batches.map((b) => ({ productId: l.productId, locationId: location.id, batchId: b.batchId, quantity: b.quantity, type: MovementType.RETURN, sourceType: SOURCE, sourceId: s.id, note: note ?? null })),
+          l.batches.map((b) => ({ productId: l.productId!, locationId: location.id, batchId: b.batchId, quantity: b.quantity, type: MovementType.RETURN, sourceType: SOURCE, sourceId: s.id, note: note ?? null })),
         );
         await this.stock.apply(manager, user, changes);
         s.returnLocationId = location.id;
@@ -384,7 +446,7 @@ export class ShipmentsService {
       const from = s.status;
       s.status = S.RETURNED;
       await manager.save(s);
-      await this.addEvent(manager, user, s.id, from, S.RETURNED, writeOff ? `Written off${note ? `: ${note}` : ''}` : `Back into stock${note ? `: ${note}` : ''}`);
+      await this.addEvent(manager, user, s.id, from, S.RETURNED, writeOff && !direct ? `Written off${note ? `: ${note}` : ''}` : `Back ${direct ? 'to the sender' : 'into stock'}${note ? `: ${note}` : ''}`);
     });
     await this.record(user, 'shipment.returned', id, { locationId, writeOff, note });
     return this.get(user.tenantId, id);
@@ -512,12 +574,12 @@ export class ShipmentsService {
           taken.push({ batchId: a.batchId, quantity: take });
           a.quantity = round3(a.quantity - take);
           left = round3(left - take);
-          changes.push({ productId: line.productId, locationId: orderLine.shipFromLocationId, batchId: a.batchId, quantity: -take, consumeReserved: take, type: MovementType.ISSUE, sourceType: SOURCE, sourceId: s.id });
+          changes.push({ productId: line.productId!, locationId: orderLine.shipFromLocationId, batchId: a.batchId, quantity: -take, consumeReserved: take, type: MovementType.ISSUE, sourceType: SOURCE, sourceId: s.id });
         }
         // Reserved stock should always cover the plan; if not (e.g. after a manual adjustment), the issue
         // below still checks availability and refuses with STOCK_INSUFFICIENT.
         if (left > 0) {
-          changes.push({ productId: line.productId, locationId: orderLine.shipFromLocationId, batchId: null, quantity: -left, type: MovementType.ISSUE, sourceType: SOURCE, sourceId: s.id });
+          changes.push({ productId: line.productId!, locationId: orderLine.shipFromLocationId, batchId: null, quantity: -left, type: MovementType.ISSUE, sourceType: SOURCE, sourceId: s.id });
           taken.push({ batchId: null, quantity: left });
         }
         orderLine.allocations = orderLine.allocations.filter((a) => a.quantity > 0);
@@ -531,20 +593,34 @@ export class ShipmentsService {
     await this.orders.recordShipped(manager, user, s.orderId!, lines.map((l) => ({ lineId: l.orderLineId!, quantity: l.quantityLoaded! })));
   }
 
-  /** A driver or vehicle can only be on one open shipment at a time. */
-  private async assertFree(manager: EntityManager, tenantId: string, shipmentId: string, driverId: string, vehicleId: string) {
-    const busy = await manager.find(Shipment, { where: [
-      { tenantId, driverId, status: In(BUSY), id: Not(shipmentId) },
-      { tenantId, vehicleId, status: In(BUSY), id: Not(shipmentId) },
+  /** A driver or vehicle can only be on one open shipment at a time, except that a rider takes many direct deliveries on the same vehicle. */
+  private async assertFree(manager: EntityManager, s: Shipment, driverId: string, vehicleId: string) {
+    const { tenantId } = s;
+    const open = await manager.find(Shipment, { where: [
+      { tenantId, driverId, status: In(BUSY), id: Not(s.id) },
+      { tenantId, vehicleId, status: In(BUSY), id: Not(s.id) },
     ] });
+    const together = (b: Shipment) => s.sourceType === ShipmentSource.DIRECT && b.sourceType === ShipmentSource.DIRECT && b.driverId === driverId && b.vehicleId === vehicleId;
+    const busy = open.filter((b) => !together(b));
     const onDriver = busy.find((b) => b.driverId === driverId);
     if (onDriver) throw ShipmentErrors.driverBusy((await this.drivers.get(tenantId, driverId)).fullName, onDriver.number);
     const onVehicle = busy.find((b) => b.vehicleId === vehicleId);
     if (onVehicle) throw ShipmentErrors.vehicleBusy((await this.vehicles.get(tenantId, vehicleId)).registrationNumber, onVehicle.number);
   }
 
+  /** Is this rider already on the road with this vehicle, on another direct delivery? Then both are "on a trip", and that is fine. */
+  private outTogether(manager: EntityManager, s: Shipment, driverId: string, vehicleId: string) {
+    if (s.sourceType !== ShipmentSource.DIRECT) return false;
+    return manager.exists(Shipment, { where: { tenantId: s.tenantId, driverId, vehicleId, sourceType: ShipmentSource.DIRECT, status: In(ON_ROAD), id: Not(s.id) } });
+  }
+
   private async freeCrew(manager: EntityManager, tenantId: string, s: Shipment) {
     if (s.provision !== Provision.INTERNAL) return;
+    if (s.sourceType === ShipmentSource.DIRECT) {
+      // One at a time per driver: two last deliveries ending together must not each think the other is still out.
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [s.driverId]);
+      if (await this.outTogether(manager, s, s.driverId!, s.vehicleId!)) return;
+    }
     await this.drivers.markAvailable(manager, tenantId, s.driverId!);
     await this.vehicles.markAvailable(manager, tenantId, s.vehicleId!);
   }
