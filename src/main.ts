@@ -5,6 +5,7 @@
  *  - the /api/v1 prefix
  *  - the visitor's real address, when the request comes through the web app (TRUST_PROXY)
  *  - input validation with DTOs (rejects unknown fields, converts types)
+ *  - dots instead of private details, for whoever may not see them
  *  - hiding @Exclude() fields (like passwordHash) from every response
  *  - Swagger docs at /docs
  */
@@ -13,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { PrivateDetailsInterceptor } from './modules/access/private-details.interceptor';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -33,7 +35,7 @@ async function bootstrap() {
       transform: true, // turn JSON into DTO class instances
     }),
   );
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+  app.useGlobalInterceptors(app.get(PrivateDetailsInterceptor), new ClassSerializerInterceptor(app.get(Reflector)));
 
   // Swagger docs (not exposed in production).
   if (config.get('NODE_ENV') !== 'production') {

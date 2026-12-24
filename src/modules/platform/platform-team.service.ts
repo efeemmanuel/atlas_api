@@ -14,7 +14,7 @@ import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
 import { allowed, platformAccess, PlatformAccess } from './platform-access';
 import { PlatformAuthService } from './platform-auth.service';
-import { PLATFORM_KEYS, PLATFORM_PERMISSIONS, PLATFORM_PERMISSIONS_VERSION, withNeeds } from './platform-permissions';
+import { PLATFORM_KEYS, PLATFORM_PERMISSIONS, PLATFORM_PERMISSIONS_VERSION, platformLevel, withNeeds } from './platform-permissions';
 import { PlatformErrors } from './platform.errors';
 
 @Injectable()
@@ -102,7 +102,7 @@ export class PlatformTeamService implements OnModuleInit {
 
   permissions() {
     const areas = [...new Set(PLATFORM_PERMISSIONS.map((p) => p.area))];
-    return areas.map((area) => ({ area, permissions: PLATFORM_PERMISSIONS.filter((p) => p.area === area).map(({ key, name, description }) => ({ key, name, description })) }));
+    return areas.map((area) => ({ area, permissions: PLATFORM_PERMISSIONS.filter((p) => p.area === area).map(({ key, name, description }) => ({ key, name, description, level: platformLevel(key), needs: withNeeds([key]).filter((k) => k !== key) })) }));
   }
 
   async roles() {

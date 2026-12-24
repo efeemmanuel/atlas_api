@@ -29,11 +29,14 @@ import { BillingModule } from './modules/billing/billing.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { CustodyModule } from './modules/custody/custody.module';
+import { ExportsModule } from './modules/exports/exports.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
 import { SearchModule } from './modules/search/search.module';
 import { ProcessesModule } from './modules/processes/processes.module';
+import { NoticesModule } from './modules/notices/notices.module';
+import { StaffModule } from './modules/staff/staff.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
@@ -97,11 +100,14 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     AiPaperworkModule,
     SearchModule,
     TasksModule,
+    NoticesModule,
+    StaffModule,
     ProcessesModule,
     SyncModule,
     SupportModule,
     BillingModule,
     PlatformModule,
+    ExportsModule,
   ],
   controllers: [HealthController],
   providers: [

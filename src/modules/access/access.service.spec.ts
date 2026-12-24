@@ -11,6 +11,7 @@ import { AccessService } from './access.service';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
 import { PermissionGuard } from './permission.guard';
+import { REQUIRED_PERMISSIONS_KEY } from './require-permission.decorator';
 
 /** Matches a stored row against a TypeORM `where`, understanding In() and ILike(). */
 function matches(row: any, where: any = {}): boolean {
@@ -166,6 +167,26 @@ describe('AccessService', () => {
     await service.applyInvitationAccess(manager as any, T, 'u-tunde', { roles: ['Dispatcher'], branches: ['LAG'] }, 'u-ada');
     expect(await service.requireScope(tunde, 'branches.view')).toEqual(['b-lag']);
   });
+
+  it('private details and file downloads are only handed out by those who have them, and nobody gives themselves more', async () => {
+    const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['roles.view', 'roles.manage', 'roles.assign', 'private.staff'] });
+    await service.assign(ada, 'u-tunde', { roleId: clerk.id, scopeType: ScopeType.TENANT });
+    await expectError(service.createRole(tunde, { name: 'Peek', permissions: ['orders.view', 'private.prices'] }), 'BEYOND_YOU');
+    await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['orders.view', 'orders.export'] }), 'BEYOND_YOU');
+    const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['orders.view', 'private.staff'] });
+    await expectError(service.updateRole(tunde, plain.id, { permissions: ['orders.view', 'private.numbers'] }), 'BEYOND_YOU');
+    await expectError(service.assign(tunde, 'u-tunde', { roleId: plain.id, scopeType: ScopeType.TENANT }), 'NOT_YOURSELF');
+    // What a role already holds stays when somebody without it changes the rest.
+    const seller = await service.createRole(ada, { name: 'Seller', permissions: ['orders.view', 'private.prices'] });
+    expect((await service.updateRole(tunde, seller.id, { permissions: ['orders.view', 'orders.create', 'private.prices'] })).permissions).toContain('private.prices');
+  });
+
+  it('says which private details a person may see, and in which branches', async () => {
+    const r = await service.createRole(ada, { name: 'Desk', permissions: ['drivers.view', 'private.staff'] });
+    await service.assign(ada, 'u-tunde', { roleId: r.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
+    expect([...(await service.sees(tunde))]).toEqual([['staff', ['b-lag']]]);
+    expect((await service.sees(ada)).size).toBe(5);
+  });
 });
 
 describe('PermissionGuard', () => {
@@ -174,16 +195,17 @@ describe('PermissionGuard', () => {
 
   it('lets routes without @RequirePermission through, and checks the rest', async () => {
     const access = { getAccess: jest.fn(async () => new Map([['branches.view', 'all']])) };
-    const reflector = { getAllAndOverride: jest.fn() } as unknown as Reflector;
+    let needs: string[] | undefined;
+    const reflector = { getAllAndOverride: (key: string) => (key === REQUIRED_PERMISSIONS_KEY ? needs : undefined) } as unknown as Reflector;
     const guard = new PermissionGuard(reflector, access as any);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(undefined);
+    needs = undefined;
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['branches.view']);
+    needs = ['branches.view'];
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['employees.invite']);
+    needs = ['employees.invite'];
     await expectError(guard.canActivate(ctx(tunde)), 'PERMISSION_DENIED');
   });
 });

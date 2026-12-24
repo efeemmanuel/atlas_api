@@ -70,4 +70,8 @@ export class Task extends TenantBaseEntity {
 
   @Column({ name: 'completed_by', type: 'uuid', nullable: true })
   completedBy: string | null;
+
+  /** Whose task it is while they are out of office and somebody else has it. It returns to them (modules/staff/away.service.ts). */
+  @Column({ name: 'passed_from_id', type: 'uuid', nullable: true })
+  passedFromId: string | null;
 }

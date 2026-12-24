@@ -10,13 +10,14 @@ import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
 import { RoleAssignment } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
+import { PrivateDetailsInterceptor } from './private-details.interceptor';
 import { PermissionGuard } from './permission.guard';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Role, RoleAssignment, User, Branch, Tenant, PlatformAdmin]), SettingsModule],
   controllers: [AccessController],
-  providers: [AccessService, PermissionGuard],
+  providers: [AccessService, PermissionGuard, PrivateDetailsInterceptor],
   // Registration, branches and employees use AccessService; AppModule registers PermissionGuard globally.
-  exports: [AccessService, PermissionGuard],
+  exports: [AccessService, PermissionGuard, PrivateDetailsInterceptor],
 })
 export class AccessModule {}

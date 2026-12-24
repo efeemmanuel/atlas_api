@@ -15,6 +15,8 @@ export interface AuthUser {
   platform?: true;
   /** What their platform roles allow (keys from platform-permissions.ts). */
   platformCan?: string[];
+  /** Private details they may not see (everywhere): searches must not match on them either. */
+  hidden?: string[];
 }
 
 export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionContext): AuthUser => {

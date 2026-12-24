@@ -65,7 +65,7 @@ export class ShipmentsController {
   @RequirePermission(VIEW)
   @ApiOperation({ summary: "One day's deliveries: customer, driver, vehicle, items and address together" })
   async day(@CurrentUser() user: AuthUser, @Query() q: DayQuery) {
-    return this.deliveries.day(user.tenantId, q, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, VIEW));
+    return this.deliveries.day(user.tenantId, q, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, VIEW), user.hidden);
   }
 
   @Post('deliveries')

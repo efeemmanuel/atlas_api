@@ -15,12 +15,16 @@ export interface PermissionDef {
   description: string;
   module: string | null;
   from?: string[];
+  /** The same, for roles that held at least one of these. */
+  fromAny?: string[];
+  /** Useless or unsafe without these; ticking it in a role ticks them too. */
+  needs?: string[];
   /** The version that added it (default 1). */
   since?: number;
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 2;
+export const PERMISSIONS_VERSION = 4;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -42,11 +46,28 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'employees.edit', area: 'Employees', name: 'Edit employees', description: "Change a person's name, phone and other details.", module: null },
   { key: 'employees.deactivate', area: 'Employees', name: 'Deactivate employees', description: 'Stop a person signing in, or let them back in.', module: null },
   { key: 'employees.import', area: 'Employees', name: 'Import employees', description: 'Add or deactivate many people at once from a spreadsheet.', module: null, from: ['employees.invite', 'employees.deactivate'] },
+  { key: 'employees.export', area: 'Employees', name: 'Save employees to a file', description: 'Download employees as an Excel or CSV file. Each download is recorded.', module: null, since: 3, needs: ['employees.view'] },
+
+  // Asking for leave, going out of office and deciding about the people under you need no permission: everyone has those.
+  { key: 'staff.view', area: 'Staff', name: 'View the staff directory', description: 'See every department and team, who reports to whom, and who is away.', module: 'staff', since: 4 },
+  { key: 'staff.manage', area: 'Staff', name: 'Manage departments, teams and line managers', description: "Make departments and teams, and set each person's job, place and line manager.", module: 'staff', since: 4, needs: ['staff.view'] },
+  { key: 'staff.export', area: 'Staff', name: 'Save the staff directory to a file', description: 'Download it as an Excel or CSV file. Each download is recorded.', module: 'staff', since: 4, needs: ['staff.view'] },
+  { key: 'leave.view', area: 'Leave', name: "View everyone's leave", description: 'See all leave requests, balances and the leave calendar. Reasons stay with those who decide.', module: 'staff', since: 4 },
+  { key: 'leave.approve', area: 'Leave', name: "Approve anyone's leave", description: 'Decide about leave of the whole business, never about your own. Line managers decide about their own people without this.', module: 'staff', since: 4, needs: ['leave.view'] },
+  { key: 'leave.setup', area: 'Leave', name: 'Set up leave', description: 'Kinds of leave, days a year (also for one person), working days and public holidays.', module: 'staff', since: 4, needs: ['leave.view'] },
+  { key: 'leave.export', area: 'Leave', name: 'Save leave to a file', description: 'Download leave requests as an Excel or CSV file. Each download is recorded.', module: 'staff', since: 4, needs: ['leave.view'] },
 
   { key: 'roles.view', area: 'Roles', name: 'View roles', description: 'See the roles and what each one allows.', module: null },
   { key: 'roles.manage', area: 'Roles', name: 'Create and edit roles', description: 'Make roles and choose what they allow. Give this only to people you trust with everything.', module: null },
   { key: 'roles.assign', area: 'Roles', name: 'Give roles to people', description: 'Choose which roles a person has and the branches they apply to.', module: null, from: ['roles.manage'] },
   { key: 'roles.delete', area: 'Roles', name: 'Delete roles', description: 'Remove a role nobody is using.', module: null, from: ['roles.manage'] },
+
+  // Whoever doesn't hold these gets dots (or nothing) instead, everywhere: private-details.ts.
+  { key: 'private.customers', area: 'Private details', name: "See customers' and suppliers' phones and emails", description: 'Without this they show as dots on every screen and in every file, also on orders and deliveries.', module: null, since: 3, fromAny: ['partners.view', 'orders.view', 'shipments.view', 'chain.view'] },
+  { key: 'private.staff', area: 'Private details', name: "See staff and drivers' phones and emails", description: 'Without this they show as dots, emergency contacts too. People always see their own.', module: null, since: 3, fromAny: ['employees.view', 'drivers.view', 'shipments.view', 'locations.view', 'tasks.manage'] },
+  { key: 'private.numbers', area: 'Private details', name: 'See licence, tax and document numbers', description: "Driver's licences, tax numbers of customers and suppliers, and vehicle papers. Expiry dates always show.", module: null, since: 3, fromAny: ['partners.view', 'drivers.view', 'vehicles.view'] },
+  { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'Prices on orders, their totals, and order value on the dashboard and in analytics. Needed for writing orders.', module: 'orders', since: 3, fromAny: ['orders.view', 'orders.create', 'orders.edit', 'dashboard.view', 'analytics.view', 'ai.orders'] },
+  { key: 'private.servicing', area: 'Private details', name: 'See what servicing cost', description: 'The cost of each service and repair on a vehicle.', module: 'fleet', since: 3, fromAny: ['vehicles.view', 'vehicles.maintenance'] },
 
   { key: 'products.view', area: 'Products', name: 'View products', description: 'See products, categories and units.', module: 'products' },
   { key: 'products.create', area: 'Products', name: 'Add products', description: 'Create new products.', module: 'products' },
@@ -54,22 +75,26 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'products.deactivate', area: 'Products', name: 'Deactivate products', description: 'Stop a product being used, or bring it back.', module: 'products', from: ['products.edit'] },
   { key: 'products.setup', area: 'Products', name: 'Manage categories and units', description: 'Add and change product categories and units of measure.', module: 'products', from: ['products.create', 'products.edit'] },
   { key: 'products.import', area: 'Products', name: 'Import products', description: 'Add many products at once from a spreadsheet.', module: 'products', from: ['products.create'] },
+  { key: 'products.export', area: 'Products', name: 'Save products to a file', description: 'Download products as an Excel or CSV file. Each download is recorded.', module: 'products', since: 3, needs: ['products.view'] },
 
   { key: 'locations.view', area: 'Warehouses', name: 'View warehouses', description: 'See warehouses, shops and factory floors.', module: 'locations' },
   { key: 'locations.manage', area: 'Warehouses', name: 'Add and edit warehouses', description: 'Create warehouses, shops and factory floors, and change their details.', module: 'locations' },
   { key: 'locations.deactivate', area: 'Warehouses', name: 'Open and close warehouses', description: 'Deactivate a warehouse, or bring it back.', module: 'locations', from: ['locations.manage'] },
+  { key: 'locations.export', area: 'Warehouses', name: 'Save warehouses to a file', description: 'Download warehouses as an Excel or CSV file. Each download is recorded.', module: 'locations', since: 3, needs: ['locations.view'] },
 
   { key: 'partners.view', area: 'Customers and suppliers', name: 'View customers and suppliers', description: 'See customers, suppliers and their addresses.', module: null },
   { key: 'partners.create', area: 'Customers and suppliers', name: 'Add customers and suppliers', description: 'Create new customers and suppliers.', module: null },
   { key: 'partners.edit', area: 'Customers and suppliers', name: 'Edit customers and suppliers', description: 'Change their details and delivery addresses.', module: null },
   { key: 'partners.deactivate', area: 'Customers and suppliers', name: 'Deactivate customers and suppliers', description: 'Stop a customer or supplier being used, or bring them back.', module: null, from: ['partners.edit'] },
   { key: 'partners.import', area: 'Customers and suppliers', name: 'Import customers and suppliers', description: 'Add many at once from a spreadsheet.', module: null, from: ['partners.create'] },
+  { key: 'partners.export', area: 'Customers and suppliers', name: 'Save customers and suppliers to a file', description: 'Download customers and suppliers as an Excel or CSV file. Each download is recorded.', module: null, since: 3, needs: ['partners.view'] },
 
   { key: 'orders.view', area: 'Orders', name: 'View orders', description: 'See customer orders and how far along they are.', module: 'orders' },
-  { key: 'orders.create', area: 'Orders', name: 'Create orders', description: 'Enter new customer orders as drafts.', module: 'orders' },
-  { key: 'orders.edit', area: 'Orders', name: 'Edit orders', description: 'Change an order before it is confirmed.', module: 'orders', from: ['orders.create'] },
+  { key: 'orders.create', area: 'Orders', name: 'Create orders', description: 'Enter new customer orders as drafts.', module: 'orders', needs: ['private.prices'] },
+  { key: 'orders.edit', area: 'Orders', name: 'Edit orders', description: 'Change an order before it is confirmed.', module: 'orders', from: ['orders.create'], needs: ['private.prices'] },
   { key: 'orders.confirm', area: 'Orders', name: 'Confirm orders', description: 'Approve a draft order so it can be shipped.', module: 'orders', from: ['orders.create'] },
   { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
+  { key: 'orders.export', area: 'Orders', name: 'Save orders to a file', description: 'Download orders as an Excel or CSV file. Each download is recorded.', module: 'orders', since: 3, needs: ['orders.view'] },
 
   { key: 'shipments.view', area: 'Shipments', name: 'View shipments', description: 'See shipments, their progress and proof of delivery.', module: 'shipments' },
   { key: 'shipments.manage', area: 'Shipments', name: 'Create and edit shipments', description: 'Plan shipments from orders and change their details.', module: 'shipments' },
@@ -78,6 +103,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'shipments.deliver', area: 'Shipments', name: 'Record delivery results', description: 'Mark a shipment delivered, failed, retried or returned, and note delays.', module: 'shipments', from: ['shipments.manage'] },
   { key: 'shipments.cancel', area: 'Shipments', name: 'Cancel shipments', description: 'Stop a shipment that will not go out.', module: 'shipments', from: ['shipments.manage'] },
   { key: 'shipments.reasons', area: 'Shipments', name: 'Manage delivery reasons', description: 'Add to the list of reasons for failed and late deliveries.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'shipments.export', area: 'Shipments', name: 'Save shipments to a file', description: 'Download shipments as an Excel or CSV file. Each download is recorded.', module: 'shipments', since: 3, needs: ['shipments.view'] },
 
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', module: 'shipments', from: ['pod.record'] },
@@ -88,6 +114,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'transfers.dispatch', area: 'Transfers', name: 'Send transfers out', description: 'Record stock leaving for another warehouse.', module: 'transfers' },
   { key: 'transfers.receive', area: 'Transfers', name: 'Receive transfers', description: 'Record what arrived, and any shortage or damage.', module: 'transfers' },
   { key: 'transfers.cancel', area: 'Transfers', name: 'Cancel transfers', description: 'Stop a transfer that will not go ahead.', module: 'transfers', from: ['transfers.create'] },
+  { key: 'transfers.export', area: 'Transfers', name: 'Save transfers to a file', description: 'Download transfers as an Excel or CSV file. Each download is recorded.', module: 'transfers', since: 3, needs: ['transfers.view'] },
 
   { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches, goods receipts and the stock ledger.', module: 'inventory' },
   { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
@@ -96,6 +123,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.recall', area: 'Inventory', name: 'Recall batches', description: 'Block a batch and see everywhere it went.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
+  { key: 'inventory.export', area: 'Inventory', name: 'Save stock levels and goods receipts to a file', description: 'Download stock levels and goods receipts as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 3, needs: ['inventory.view'] },
 
   { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
   { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
@@ -111,20 +139,27 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vehicles.maintenance', area: 'Vehicles', name: 'Manage maintenance', description: 'Plan services, record repairs and take a vehicle off the road.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.retire', area: 'Vehicles', name: 'Retire vehicles', description: 'Take a vehicle out of use for good.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.import', area: 'Vehicles', name: 'Import vehicles', description: 'Add many vehicles at once from a spreadsheet.', module: 'fleet', from: ['vehicles.manage'] },
+  { key: 'vehicles.export', area: 'Vehicles', name: 'Save vehicles to a file', description: 'Download vehicles as an Excel or CSV file. Each download is recorded.', module: 'fleet', since: 3, needs: ['vehicles.view'] },
 
   { key: 'drivers.view', area: 'Drivers', name: 'View drivers', description: 'See drivers, their licences and availability.', module: 'fleet' },
   { key: 'drivers.manage', area: 'Drivers', name: 'Add and edit drivers', description: 'Add drivers, change their details and mark them available or not.', module: 'fleet' },
   { key: 'drivers.suspend', area: 'Drivers', name: 'Suspend drivers', description: 'Stop a driver being given trips, or let them drive again.', module: 'fleet', from: ['drivers.manage'] },
   { key: 'drivers.deactivate', area: 'Drivers', name: 'Deactivate drivers', description: 'Take a driver off the list for good.', module: 'fleet', from: ['drivers.manage'] },
   { key: 'drivers.import', area: 'Drivers', name: 'Import drivers', description: 'Add many drivers at once from a spreadsheet.', module: 'fleet', from: ['drivers.manage'] },
+  { key: 'drivers.export', area: 'Drivers', name: 'Save drivers to a file', description: 'Download drivers as an Excel or CSV file. Each download is recorded.', module: 'fleet', since: 3, needs: ['drivers.view'] },
 
   { key: 'costs.view', area: 'Delivery costs', name: 'View delivery costs', description: 'See what each delivery cost and the cost report.', module: 'costs' },
   { key: 'costs.record', area: 'Delivery costs', name: 'Record delivery costs', description: 'Add fuel, tolls, transport fees and other costs to a shipment.', module: 'costs' },
   { key: 'costs.reverse', area: 'Delivery costs', name: 'Reverse delivery costs', description: 'Undo a cost entered by mistake.', module: 'costs' },
   { key: 'costs.types', area: 'Delivery costs', name: 'Manage cost types', description: 'Add to the list of cost types, such as fuel or tolls.', module: 'costs', from: ['costs.record'] },
+  { key: 'costs.export', area: 'Delivery costs', name: 'Save delivery costs to a file', description: 'Download delivery costs as an Excel or CSV file. Each download is recorded.', module: 'costs', since: 3, needs: ['costs.view'] },
 
   { key: 'dashboard.view', area: 'Dashboard, analytics and reports', name: 'View the dashboard', description: "See the home screen with today's numbers.", module: 'reports', from: ['reports.view'] },
   { key: 'analytics.view', area: 'Dashboard, analytics and reports', name: 'View analytics', description: 'See business trends: orders, deliveries, on-time rate and costs over time.', module: 'reports' },
+  { key: 'analytics.sales', area: 'Dashboard, analytics and reports', name: 'See orders in analytics', description: 'Orders over time and by branch. Order value also needs "See prices and totals".', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.deliveries', area: 'Dashboard, analytics and reports', name: 'See deliveries in analytics', description: 'Deliveries over time, and who is on time or late: branches, drivers and transport companies.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.costs', area: 'Dashboard, analytics and reports', name: 'See costs in analytics', description: 'What deliveries cost over time, and the cost of each one.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.export', area: 'Dashboard, analytics and reports', name: 'Save analytics to a file', description: 'Download the figures as an Excel or CSV file: only the parts this role can see. Each download is recorded.', module: 'reports', since: 3, needs: ['analytics.view'] },
   { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
   { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
 
@@ -132,7 +167,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'alerts.acknowledge', area: 'Notifications', name: 'Handle notifications', description: 'Take one on and close it when it is sorted out.', module: 'alerts' },
   { key: 'alerts.configure', area: 'Notifications', name: 'Change notification rules', description: 'Choose what raises a notification and when.', module: 'alerts' },
 
-  { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'] },
+  { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'], needs: ['private.prices'] },
   { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
 
   { key: 'tasks.view', area: 'Tasks', name: "View everyone's tasks", description: 'See the tasks of everyone in your branches. Your own are always shown.', module: null },
@@ -155,9 +190,15 @@ export const PERMISSIONS: PermissionDef[] = [
 export const PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
 export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key === key);
 
+/** What kind of thing it lets a person do: the headings inside each area of a role. */
+export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve', 'leave.approve'];
+export const levelOf = (key: string): PermissionLevel =>
+  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
+
 /** What a role saved at an older version should hold now. */
 export function upgradePermissions(held: string[], version: number): string[] {
-  const added = PERMISSIONS.filter((p) => (p.since ?? 1) > version && p.from?.every((k) => held.includes(k))).map((p) => p.key);
+  const added = PERMISSIONS.filter((p) => (p.since ?? 1) > version && (p.from?.every((k) => held.includes(k)) || p.fromAny?.some((k) => held.includes(k)))).map((p) => p.key);
   return [...new Set([...held, ...added])].filter((k) => PERMISSION_KEYS.includes(k));
 }
 

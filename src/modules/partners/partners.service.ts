@@ -54,7 +54,7 @@ export class PartnersService {
     return { byStatus: status.byStatus, total: status.total, byTier: tier.byStatus };
   }
 
-  async list(tenantId: string, query: ListPartnersQuery) {
+  async list(tenantId: string, query: ListPartnersQuery, hidden: string[] = []) {
     const kinds = await this.kinds(tenantId);
     const base: FindOptionsWhere<Partner> = {
       tenantId,
@@ -65,7 +65,7 @@ export class PartnersService {
     };
     const term = query.q && ILike(`%${escapeLike(query.q)}%`);
     const [data, total] = await this.partners.findAndCount({
-      where: term ? ['name', 'code', 'phone', 'email'].map((f) => ({ ...base, [f]: term })) : base,
+      where: term ? ['name', 'code', ...(hidden.includes('customers') ? [] : ['phone', 'email'])].map((f) => ({ ...base, [f]: term })) : base,
       order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'code' ? { code: 'ASC' } : { name: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,

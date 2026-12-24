@@ -25,7 +25,8 @@ import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
-import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, upgradePermissions } from './permissions.catalog';
+import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, levelOf, upgradePermissions } from './permissions.catalog';
+import { SECRETS, secretPermission, type Sees } from './private-details';
 
 /** Where a permission applies: every branch, or only these branch IDs. */
 export type BranchScope = 'all' | string[];
@@ -57,13 +58,19 @@ export class AccessService implements OnModuleInit {
 
   /**
    * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
-   * Support there speaks as Atlas, so it follows their platform permission to answer; analytics needs its own one too.
+   * Support there speaks as Atlas, so it follows their platform permission to answer. Analytics, private details and
+   * saving to files each need a platform permission of their own, whatever else they may do.
    */
   private async platformKeys(userId: string): Promise<string[]> {
     const can = (await platformAccess(this.platformAdmins.manager, userId))?.can ?? [];
     if (!can.includes('businesses.enter')) return [];
-    const keys = can.includes('businesses.work') ? PERMISSION_KEYS : PERMISSION_KEYS.filter((k) => k.endsWith('.view'));
-    return keys.filter((k) => (can.includes('support.reply') || !k.startsWith('support.')) && (can.includes('businesses.analytics') || k !== 'analytics.view'));
+    return PERMISSION_KEYS.filter((k) => {
+      if (k.endsWith('.export')) return can.includes('businesses.export') && (k !== 'analytics.export' || can.includes('businesses.analytics'));
+      if (k.startsWith('private.')) return can.includes('businesses.private');
+      if (k.startsWith('analytics.')) return can.includes('businesses.analytics');
+      if (k.startsWith('support.') && !can.includes('support.reply')) return false;
+      return can.includes('businesses.work') || k.endsWith('.view');
+    });
   }
 
   /** Every permission this person has, with the branches it applies to. */
@@ -95,6 +102,12 @@ export class AccessService implements OnModuleInit {
     return scope;
   }
 
+  /** Which private details this person may see, and where. */
+  async sees(user: AuthUser): Promise<Sees> {
+    const access = await this.getAccess(user.tenantId, user.userId);
+    return new Map(SECRETS.flatMap((s) => (access.has(secretPermission(s)) ? [[s, access.get(secretPermission(s))!] as const] : [])));
+  }
+
   /** For GET /auth/me/permissions: lets the frontend show or hide buttons. */
   async myPermissions(user: AuthUser) {
     const access = await this.getAccess(user.tenantId, user.userId);
@@ -110,7 +123,7 @@ export class AccessService implements OnModuleInit {
       if (!p.module || (await this.settings.isModuleEnabled(tenantId, p.module))) visible.push(p);
     }
     const areas = [...new Set(visible.map((p) => p.area))];
-    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, name, description }) => ({ key, name, description })) }));
+    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, name, description, needs }) => ({ key, name, description, level: levelOf(key), needs })) }));
   }
 
   async listRoles(tenantId: string) {
@@ -127,6 +140,7 @@ export class AccessService implements OnModuleInit {
 
   async createRole(user: AuthUser, dto: CreateRoleDto) {
     this.assertKnownPermissions(dto.permissions);
+    await this.assertMayGive(user, dto.permissions);
     await this.assertRoleNameFree(user.tenantId, dto.name);
 
     const role = await this.saveRole(
@@ -145,7 +159,10 @@ export class AccessService implements OnModuleInit {
   async updateRole(user: AuthUser, id: string, dto: UpdateRoleDto) {
     const role = await this.findRole(user.tenantId, id);
     if (role.isSystem) throw AccessErrors.roleIsSystem();
-    if (dto.permissions) this.assertKnownPermissions(dto.permissions);
+    if (dto.permissions) {
+      this.assertKnownPermissions(dto.permissions);
+      await this.assertMayGive(user, dto.permissions.filter((k) => !role.permissions.includes(k)));
+    }
     if (dto.name && dto.name.toLowerCase() !== role.name.toLowerCase()) await this.assertRoleNameFree(user.tenantId, dto.name);
 
     const before = [...role.permissions];
@@ -183,6 +200,10 @@ export class AccessService implements OnModuleInit {
     const employee = await this.findEmployee(user.tenantId, employeeId);
     const role = await this.findRole(user.tenantId, dto.roleId);
     const branchIds = await this.checkScope(user.tenantId, dto.scopeType, dto.branchIds);
+    if (employeeId === user.userId) {
+      const held = await this.getAccess(user.tenantId, user.userId);
+      if ((role.isSystem ? PERMISSION_KEYS : role.permissions).some((k) => !held.has(k))) throw AccessErrors.notToYourself(role.name);
+    }
 
     if (await this.assignments.exists({ where: { userId: employeeId, roleId: role.id } })) {
       throw AccessErrors.roleAlreadyAssigned(employee.fullName, role.name);
@@ -375,6 +396,13 @@ export class AccessService implements OnModuleInit {
     const a = await this.assignments.findOne({ where: { id, tenantId, userId } });
     if (!a) throw AccessErrors.assignmentNotFound();
     return a;
+  }
+
+  /** Private details and file downloads can only be handed out by someone who has them. */
+  private async assertMayGive(user: AuthUser, keys: string[]) {
+    const held = await this.getAccess(user.tenantId, user.userId);
+    const beyond = keys.find((k) => (k.startsWith('private.') || k.endsWith('.export')) && !held.has(k));
+    if (beyond) throw AccessErrors.beyondYou(beyond);
   }
 
   /** "branches" needs at least one branch, all belonging to this business. Returns the IDs to save. */

@@ -52,7 +52,7 @@ export function parseCsv(text: string) {
 /** Quotes a value only when it needs it. Also stops spreadsheet formula injection ("=..."). */
 function csvValue(value: string): string {
   let v = value ?? '';
-  if (/^[=+\-@]/.test(v)) v = `'${v}`;
+  if (/^[=+\-@]/.test(v) && !/^-\d+(\.\d+)?$/.test(v)) v = `'${v}`;
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
@@ -80,11 +80,12 @@ export async function parseXlsx(buffer: Buffer) {
   return toRows(lines);
 }
 
-export async function writeXlsx(headers: string[], rows: SheetRow[], sheetName = 'Sheet1'): Promise<Buffer> {
+export async function writeXlsx(headers: string[], rows: SheetRow[], sheetName = 'Sheet1', numbers: string[] = []): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(sheetName);
   sheet.columns = headers.map((h) => ({ header: h, key: h, width: Math.max(14, h.length + 4) }));
   sheet.getRow(1).font = { bold: true };
-  rows.forEach((r) => sheet.addRow(r));
+  // Figures as real numbers, so Excel can add them up.
+  rows.forEach((r) => sheet.addRow(numbers.length ? { ...r, ...Object.fromEntries(numbers.map((h) => [h, r[h] === '' || r[h] == null ? null : Number(r[h])])) } : r));
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }

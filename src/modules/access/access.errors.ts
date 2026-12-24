@@ -29,6 +29,12 @@ export const AccessErrors = {
   roleAlreadyAssigned: (person: string, role: string) =>
     new ConflictException({ code: 'ROLE_ALREADY_ASSIGNED', message: `${person} already has the ${role} role.` }),
 
+  beyondYou: (key: string) =>
+    new ForbiddenException({ code: 'BEYOND_YOU', message: `You can't give "${findPermission(key)?.name ?? key}" because you don't have it yourself.` }),
+
+  notToYourself: (role: string) =>
+    new ForbiddenException({ code: 'NOT_YOURSELF', message: `${role} can do more than you can, so someone else has to give it to you.` }),
+
   assignmentNotFound: () => new NotFoundException({ code: 'ASSIGNMENT_NOT_FOUND', message: 'Role assignment not found.' }),
 
   scopeBranchesRequired: () =>

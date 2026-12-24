@@ -28,6 +28,7 @@ async function expectError(p: Promise<unknown>, code: string) {
 describe('Tasks (real database)', () => {
   let db: DataSource, tasks: TasksService;
   let ada: any, tunde: any, chidi: any, kofi: any;
+  const tell = jest.fn();
   /** userId -> permissions held, with their branch scope. */
   const grants = new Map<string, Map<string, BranchScope>>();
 
@@ -41,8 +42,8 @@ describe('Tasks (real database)', () => {
         return s;
       },
     } as unknown as AccessService;
-    const settings = { getOrganisation: async () => ({ timezone: 'Africa/Lagos' }) };
-    tasks = new TasksService(db, db.getRepository(Task), access, new SequencesService(db), settings as any, { record: jest.fn() } as unknown as AuditService);
+    const settings = { getOrganisation: async () => ({ timezone: 'Africa/Lagos' }), isModuleEnabled: async () => false };
+    tasks = new TasksService(db, db.getRepository(Task), access, new SequencesService(db), settings as any, { record: jest.fn() } as unknown as AuditService, { tell } as any);
 
     const user = async (tenantId: string, email: string, fullName: string) => {
       const u = await db.getRepository(User).save({ tenantId, email, fullName, passwordHash: 'x' } as any);
@@ -66,6 +67,18 @@ describe('Tasks (real database)', () => {
     expect(a).toMatchObject({ status: TaskStatus.TODO, priority: TaskPriority.NORMAL, recordLabel: 'ORD-00004' });
     await expectError(tasks.create(ada, { title: 'Half a link', recordType: 'order' }), 'TASK_RECORD_INCOMPLETE');
     await expectError(tasks.create(ada, { title: 'For a stranger', assigneeId: kofi.userId }), 'ASSIGNEE_NOT_FOUND');
+  });
+
+  it('tells the person a task is given to, but not somebody who takes one themselves', async () => {
+    tell.mockClear();
+    const first = await tasks.create(ada, { title: 'Call the customer', assigneeId: tunde.userId } as any);
+    expect(tell).toHaveBeenCalledWith(ada.tenantId, [tunde.userId], expect.objectContaining({ title: 'Task for you: Call the customer', href: '/dashboard' }));
+    tell.mockClear();
+    const own = await tasks.create(ada, { title: 'Mine', assigneeId: ada.userId } as any);
+    expect(tell).not.toHaveBeenCalled();
+    await tasks.update(ada, own.id, { assigneeId: tunde.userId } as any);
+    expect(tell).toHaveBeenCalledTimes(1);
+    await db.getRepository(Task).delete([first.id, own.id]);
   });
 
   it('shows each person only what they may see', async () => {
