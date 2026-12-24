@@ -43,6 +43,7 @@ import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
 import { SearchModule } from './modules/search/search.module';
 import { ProcessesModule } from './modules/processes/processes.module';
+import { TemplatesModule } from './modules/templates/templates.module';
 import { NoticesModule } from './modules/notices/notices.module';
 import { MatchingModule } from './modules/matching/matching.module';
 import { CountsModule } from './modules/counts/counts.module';
@@ -119,6 +120,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     SearchModule,
     TasksModule,
     NoticesModule,
+    TemplatesModule,
     StaffModule,
     CountsModule,
     MatchingModule,

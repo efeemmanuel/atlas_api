@@ -22,7 +22,8 @@ import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment } from 
 import { SettingsService } from '../settings/settings.service';
 import { SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, TrackingLink } from './delivery-update.entity';
-import { clock, email, sentence, windowOf } from './wording';
+import { clock, sentence, windowOf } from './wording';
+import { mail } from '../templates/mail';
 
 const MINUTE = 60_000;
 /** Older news than this isn't news: turning the messages on doesn't tell everyone about last week. */
@@ -138,7 +139,7 @@ export class DeliveryUpdatesService {
     const taken = await this.db.createQueryBuilder().insert().into(CustomerMessage).values(row).orIgnore().returning('id').execute();
     const id = taken.raw[0]?.id;
     if (!id) return null;
-    const r = await this.post(x, { channel, to, text });
+    const r = await this.post(x, { channel, to, text, moment });
     // A person is told at once that it didn't go; Atlas itself tries again in a moment.
     if (r.again && !by) {
       await this.jobs.add(RETRY, { id }, { tenantId: x.tenantId, inSeconds: 60 });
@@ -150,15 +151,17 @@ export class DeliveryUpdatesService {
   }
 
   /** One attempt. `again`: the service was only busy or away. */
-  private async post(x: Row, m: { channel: UpdatesBy; to: string | null; text: string }): Promise<{ problem: string | null; again?: boolean }> {
+  private async post(x: Row, m: { channel: UpdatesBy; to: string | null; text: string; moment: UpdateMoment }): Promise<{ problem: string | null; again?: boolean }> {
     const { channel, to, text } = m;
     if (!to) return { problem: channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.' };
     const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
+    const arrives = /between .+? and [^.]+/.exec(text)?.[0];
+    const words = channel === 'whatsapp' ? null : await mail(this.db, x.tenantId, `${channel === 'sms' ? 'sms' : 'update'}.${m.moment}`, { customer: d.name, number: d.number, business: d.business, message: text, arrives, link: d.url });
     const r: SendResult = await (
       channel === 'email'
-        ? this.messaging.email(x.tenantId, to, `Your delivery ${x.number} from ${x.business}`, email(d))
+        ? this.messaging.email(x.tenantId, to, words!.subject, words!.html)
         : channel === 'sms'
-          ? this.messaging.sms(x.tenantId, to, `${x.business}, delivery ${x.number}: ${text} ${d.url}`)
+          ? this.messaging.sms(x.tenantId, to, words!.html)
           : this.messaging.whatsapp(x.tenantId, to, [d.name, d.number, d.business, text, d.url])
     ).catch((e: Error) => ({ sent: false, error: e.message }));
     return r.sent ? { problem: null } : { problem: r.error ?? 'The service refused it.', again: r.again };
@@ -171,7 +174,7 @@ export class DeliveryUpdatesService {
     if (interrupted) return this.notSent(id, 'Atlas stopped while sending it, so it may not have gone.');
     const [x]: Row[] = await this.db.query(`${SELECT} WHERE s.id = $1 AND t.status <> 'suspended'`, [m.shipmentId]);
     if (!x || x.updatesBy === 'none' || !(STILL_TRUE[m.moment as UpdateMoment] ?? []).includes(x.status)) return this.notSent(id, 'The service was away, and the news was old by the time it came back.');
-    const r = await this.post(x, { channel: m.channel, to: m.sentTo, text: m.text });
+    const r = await this.post(x, { channel: m.channel, to: m.sentTo, text: m.text, moment: m.moment as UpdateMoment });
     if (r.again) throw new Error(r.problem!);
     if (r.problem) return this.notSent(id, r.problem);
     await this.db.getRepository(CustomerMessage).update(id, { status: 'sent', problem: null });

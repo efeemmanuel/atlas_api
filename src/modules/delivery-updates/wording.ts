@@ -31,12 +31,3 @@ export function sentence(moment: UpdateMoment, when: string) {
       return "We could not deliver it this time. We'll contact you about what happens next.";
   }
 }
-
-const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-export function email(d: { name: string; number: string; business: string; text: string; url: string }) {
-  return `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#101828;max-width:520px">
-<p>Hello ${html(d.name)},</p><p><strong>Your delivery ${html(d.number)} from ${html(d.business)}</strong><br>${html(d.text)}</p>
-<p><a href="${html(d.url)}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#101828;color:#ffffff;text-decoration:none">Follow your delivery</a></p>
-<p style="color:#667085;font-size:13px">Arrival times change with traffic. The page above always shows the latest.</p></div>`;
-}

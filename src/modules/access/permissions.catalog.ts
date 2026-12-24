@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 15;
+export const PERMISSIONS_VERSION = 16;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -32,6 +32,10 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.lists', area: 'Settings', name: 'Manage reason lists', description: 'Add and edit the reasons people pick from: stock adjustments and vehicle document types.', module: null, from: ['settings.manage'] },
   { key: 'appearance.manage', area: 'Settings', name: 'Change the look of the app', description: 'Pick the theme, brand colour, logo, 3D and animations for everyone in the business.', module: null, from: ['settings.manage'] },
   { key: 'files.upload', area: 'Settings', name: 'Upload files', description: 'Attach photos, receipts and documents.', module: null },
+
+  { key: 'templates.view', area: 'Message templates', name: 'View message templates', description: 'See the words of every email and SMS Atlas sends for the business, and what was sent by hand.', module: null, from: ['settings.manage'], since: 16 },
+  { key: 'templates.manage', area: 'Message templates', name: 'Design message templates', description: 'Write and design emails and SMS, choose which one goes out, and try them. Owners are told when words to customers change.', module: null, from: ['settings.manage'], since: 16, needs: ['templates.view'] },
+  { key: 'templates.send', area: 'Message templates', name: 'Send own messages', description: 'Send a message somebody wrote to customers or colleagues, now or on a chosen day. Each one is recorded.', module: null, from: ['settings.manage'], since: 16, needs: ['templates.view'] },
 
   { key: 'integrations.view', area: 'Integrations', name: 'View integrations', description: 'See which outside services are connected and whether they are working. Keys are never shown.', module: null, from: ['integrations.manage'] },
   { key: 'integrations.manage', area: 'Integrations', name: 'Manage integrations', description: 'Connect, test, switch off and remove email, SMS and file storage services.', module: null },

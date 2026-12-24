@@ -22,7 +22,8 @@ import { BillingAccount, BillingInvoice, BillingPayment, BillingSettings, BillLi
 import { BillingErrors } from './billing.errors';
 import { addDays, minus, plus, todayIn, totals } from './days';
 import { extraName } from '../settings/extras';
-import { invoiceEmail, MailKind } from './invoice-email';
+import { invoiceValues, MailKind } from './invoice-email';
+import { mail } from '../templates/mail';
 
 /** Invoice numbers run across all of Atlas, not per business. */
 const ATLAS = '00000000-0000-0000-0000-000000000000';
@@ -200,7 +201,7 @@ export class BillingService {
     const to = terms.email ?? terms.ownerEmail;
     if (!to) return null;
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/billing/${id}`;
-    const { subject, html } = invoiceEmail(kind, i, await this.settings(), url);
+    const { subject, html } = await mail(this.db, i.tenantId, `atlas.${kind}`, invoiceValues(i, await this.settings(), url));
     const result = await this.messaging.email(i.tenantId, to, subject, html).catch(() => ({ sent: false }));
     if (!result.sent) return false;
     await this.db.manager.update(BillingInvoice, id, { emailedAt: new Date() });

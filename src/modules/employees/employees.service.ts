@@ -39,6 +39,7 @@ import {
 } from './dto/employee.dto';
 import { EmployeeErrors } from './employees.errors';
 import { Invitation, InvitationAccess, InvitationStatus } from './entities/invitation.entity';
+import { mail } from '../templates/mail';
 
 export const INVITE_DAYS = 7;
 const PG_UNIQUE_VIOLATION = '23505';
@@ -326,12 +327,10 @@ export class EmployeesService {
   private async sendInvite(invitation: Invitation, token: string): Promise<{ sent: boolean; url: string }> {
     const tenant = await this.tenants.findOne({ where: { id: invitation.tenantId } });
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/accept-invite?token=${encodeURIComponent(token)}`;
-    const r = await this.messaging.email(
-      invitation.tenantId,
-      invitation.email,
-      `You're invited to join ${tenant?.name ?? 'your team'} on Atlas`,
-      `<p>Hello ${escapeHtml(invitation.fullName)},</p><p>You've been invited to join <b>${escapeHtml(tenant?.name ?? 'your team')}</b> on Atlas.</p><p><a href="${url}">Accept the invitation</a> (the link expires in ${INVITE_DAYS} days).</p>`,
-    );
+    // Somebody from Atlas brings the first people in: that is Atlas's own message.
+    const atlas = (await this.dataSource.query(`SELECT 1 FROM platform_admins WHERE id = $1`, [invitation.invitedBy])).length > 0;
+    const { subject, html } = await mail(this.dataSource, invitation.tenantId, atlas ? 'atlas.invitation' : 'invitation', { name: invitation.fullName, days: INVITE_DAYS, link: url, ...(atlas && { business: tenant?.name }) });
+    const r = await this.messaging.email(invitation.tenantId, invitation.email, subject, html);
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') {
       this.logger.warn(`[DEV ONLY] Invitation token for ${invitation.email}: ${token}`);
     }
@@ -380,9 +379,4 @@ function withEffectiveStatus(invitation: Invitation): Invitation {
     invitation.status = InvitationStatus.EXPIRED;
   }
   return invitation;
-}
-
-/** For names put into email HTML. */
-function escapeHtml(v: string) {
-  return v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
