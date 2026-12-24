@@ -26,6 +26,8 @@ import { SettingsErrors } from './settings.errors';
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 
+const NO_RECORDS = { checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, lossReports: false } as const;
+
 @Injectable()
 export class SettingsService {
   constructor(
@@ -99,7 +101,7 @@ export class SettingsService {
 
   /** Every module with its on/off state, what it needs, and what needs it. */
   async listModules(tenantId: string) {
-    const enabled = await this.enabledKeys(tenantId);
+    const enabled = await this.enabledModules(tenantId);
     return MODULES.map((m) => ({
       key: m.key,
       name: m.name,
@@ -173,7 +175,9 @@ export class SettingsService {
 
   /** The business's yes/no rules, with defaults for keys added after it registered. */
   async getOperational(tenantId: string): Promise<OperationalSettings> {
-    return { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
+    const rules = { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
+    // Handovers and loss reports are separate stock records: without those nothing may wait for one.
+    return (await this.isModuleEnabled(tenantId, 'stock_records')) ? rules : { ...rules, ...NO_RECORDS };
   }
 
   /**
@@ -186,7 +190,7 @@ export class SettingsService {
 
   /** Used by ModuleGuard on routes marked @RequireModule(). */
   async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
-    return (await this.enabledKeys(tenantId)).has(key);
+    return (await this.enabledModules(tenantId)).has(key);
   }
 
   /** Where one person alone may not change stock: counts go through Stock counts (when on), and with loss reports on everything else is reported first. */
@@ -202,7 +206,8 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
-  private enabledKeys(tenantId: string): Promise<Set<string>> {
+  /** The features a business has, by key. */
+  enabledModules(tenantId: string): Promise<Set<string>> {
     return oncePerRequest(`features:${tenantId}`, async () => new Set((await this.tenantModules.find({ where: { tenantId, enabled: true } })).map((r) => r.moduleKey)));
   }
 

@@ -41,6 +41,7 @@ class VehicleDue extends WithDays {
 
 /** Only the parts sent change. */
 export class UpdateAlertRulesDto {
+  @ApiPropertyOptional({ type: Toggle }) @IsOptional() @ValidateNested() @Type(() => Toggle) newSale?: Toggle;
   @ApiPropertyOptional({ type: Toggle }) @IsOptional() @ValidateNested() @Type(() => Toggle) lowStock?: Toggle;
   @ApiPropertyOptional({ type: WithDays }) @IsOptional() @ValidateNested() @Type(() => WithDays) expiryRisk?: WithDays;
   @ApiPropertyOptional({ type: Adjustment }) @IsOptional() @ValidateNested() @Type(() => Adjustment) unusualAdjustment?: Adjustment;

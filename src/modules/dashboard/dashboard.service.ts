@@ -288,12 +288,12 @@ export class DashboardService {
     return { waiting: r.waiting, inRecount: r.recount, confirmedAfterRecount: r.confirmed_after_recount };
   }
 
-  /** Last 20 changes (sign-ins left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
+  /** Last 20 changes (sign-ins and questions to Ask Atlas, which are private, left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
   private async activity(tenantId: string, userId: string, scope: BranchScope) {
     return this.q(
       `SELECT a.created_at AS at, a.action, a.entity_type AS "entityType", a.entity_id AS "entityId", coalesce(u.full_name, 'Platform admin (' || p.full_name || ')') AS actor
          FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN platform_admins p ON p.id = a.actor_user_id
-        WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%'
+        WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%' AND a.action <> 'assistant.asked'
         ORDER BY a.created_at DESC LIMIT 20`,
       [tenantId, scope === 'all', userId],
     );

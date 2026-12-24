@@ -115,7 +115,8 @@ export class ExportsService {
       case 'drivers': return this.drivers.list(t, q, scope, hidden);
       case 'vehicles': return this.vehicles.list(t, q, scope);
       case 'delivery-costs': return all((await this.costs.report(t, q, scope)).data);
-      case 'plans': return this.plans.list(t, q, scope);
+      case 'plans': return this.plans.list(user, q, scope);
+      case 'process-counts': return this.plans.counts(user, q, scope);
       case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view'), costs: false });
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');

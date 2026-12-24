@@ -1,6 +1,7 @@
 /** A sector pack: the features one kind of business needs. The platform admin makes and changes them. */
 import { Column, Entity } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
+import type { PackKey } from '../../settings/catalog';
 
 export enum CatalogStatus {
   ACTIVE = 'active',
@@ -9,6 +10,10 @@ export enum CatalogStatus {
 
 @Entity('sector_packs')
 export class SectorPack extends BaseEntity {
+  /** One of the three packs Atlas is sold as (settings/catalog.ts). Null: one the Atlas team made. */
+  @Column({ type: 'varchar', length: 20, nullable: true, unique: true })
+  key: PackKey | null;
+
   @Column({ length: 80 })
   name: string;
 

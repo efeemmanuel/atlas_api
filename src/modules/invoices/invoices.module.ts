@@ -27,7 +27,7 @@ export class InvoicesModule implements OnModuleInit {
     const [{ n }] = await this.db.query(`SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = 'invoices'`);
     if (n) return;
     await this.db.transaction(async (m) => {
-      await m.query(`UPDATE sector_packs SET features = array_append(features, 'invoices') WHERE 'customers' = ANY(features) AND NOT 'invoices' = ANY(features)`);
+      await m.query(`UPDATE sector_packs SET features = array_append(features, 'invoices') WHERE key IS NULL AND 'customers' = ANY(features) AND NOT 'invoices' = ANY(features)`);
       await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT tenant_id, 'invoices', true FROM tenant_modules WHERE module_key = 'customers' AND enabled ON CONFLICT DO NOTHING`);
     });
   }

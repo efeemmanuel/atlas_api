@@ -420,7 +420,7 @@ export class AlertsService implements EntitySubscriberInterface {
 
   // ================================================================ helpers
 
-  private isOn(tenantId: string) {
+  isOn(tenantId: string) {
     return this.settings.isModuleEnabled(tenantId, 'alerts');
   }
 

@@ -31,6 +31,7 @@ const RECORDS: Record<string, string> = {
   shipments: `SELECT created_at AS at FROM shipments WHERE tenant_id = $1`,
   costs: `SELECT recorded_at AS at FROM delivery_costs WHERE tenant_id = $1`,
   ai_orders: `SELECT created_at AS at FROM order_captures WHERE tenant_id = $1`,
+  assistant: `SELECT created_at AS at FROM assistant_questions WHERE tenant_id = $1`,
   ai_paperwork: `SELECT created_at AS at FROM document_captures WHERE tenant_id = $1`,
 };
 

@@ -118,6 +118,8 @@ export class AlertEvent {
 }
 
 export interface AlertRules {
+  /** Tells people in person (orders/sales-notices.service.ts); it raises no alert to deal with. */
+  newSale: { enabled: boolean };
   lowStock: { enabled: boolean };
   expiryRisk: { enabled: boolean; days: number };
   unusualAdjustment: { enabled: boolean; units: number; percent: number };
@@ -128,6 +130,7 @@ export interface AlertRules {
 }
 
 export const DEFAULT_ALERT_RULES: AlertRules = {
+  newSale: { enabled: true },
   lowStock: { enabled: true },
   expiryRisk: { enabled: true, days: 30 },
   unusualAdjustment: { enabled: true, units: 50, percent: 20 },

@@ -295,7 +295,7 @@ export class HandoversService {
     );
     const rulesOf = new Map<string, OperationalSettings | null>();
     for (const { id, tenantId } of waiting) {
-      if (!rulesOf.has(tenantId)) rulesOf.set(tenantId, (await this.settings.isModuleEnabled(tenantId, 'inventory')) ? await this.settings.getOperational(tenantId) : null);
+      if (!rulesOf.has(tenantId)) rulesOf.set(tenantId, (await this.settings.isModuleEnabled(tenantId, 'stock_records')) ? await this.settings.getOperational(tenantId) : null);
       const rules = rulesOf.get(tenantId);
       if (!rules) continue;
       const done = await this.dataSource.transaction(async (manager) => {

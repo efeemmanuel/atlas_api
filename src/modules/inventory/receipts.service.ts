@@ -68,32 +68,35 @@ export class ReceiptsService {
   // ================================================================= writes
 
   async create(user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all') {
+    const id = await this.dataSource.transaction((manager) => this.createIn(manager, user, dto, scope));
+    const receipt = await this.get(user.tenantId, id);
+    await this.record(user, 'goods_receipt.created', id, { number: receipt.number, lines: receipt.lines.length });
+    return receipt;
+  }
+
+  /** The draft itself, inside the caller's transaction. */
+  async createIn(manager: EntityManager, user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all'): Promise<string> {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     if (dto.supplierPartnerId) await this.partners.assertActiveSupplier(user.tenantId, dto.supplierPartnerId);
     const receivedAt = checkReceivedAt(dto.receivedAt);
     leaveOutCosts(user, dto.lines);
     await this.checkLines(user.tenantId, dto.lines);
 
-    const id = await this.dataSource.transaction(async (manager) => {
-      const receipt = await manager.save(
-        manager.create(GoodsReceipt, {
-          tenantId: user.tenantId,
-          number: await this.sequences.next(user.tenantId, 'GRN', manager),
-          locationId: location.id,
-          branchId: location.branchId,
-          supplierPartnerId: dto.supplierPartnerId ?? null,
-          reference: dto.reference || null,
-          receivedAt,
-          note: dto.note || null,
-          createdBy: user.userId,
-        }),
-      );
-      await this.saveLines(manager, user.tenantId, receipt.id, dto.lines);
-      return receipt.id;
-    });
-    const receipt = await this.get(user.tenantId, id);
-    await this.record(user, 'goods_receipt.created', id, { number: receipt.number, lines: receipt.lines.length });
-    return receipt;
+    const receipt = await manager.save(
+      manager.create(GoodsReceipt, {
+        tenantId: user.tenantId,
+        number: await this.sequences.next(user.tenantId, 'GRN', manager),
+        locationId: location.id,
+        branchId: location.branchId,
+        supplierPartnerId: dto.supplierPartnerId ?? null,
+        reference: dto.reference || null,
+        receivedAt,
+        note: dto.note || null,
+        createdBy: user.userId,
+      }),
+    );
+    await this.saveLines(manager, user.tenantId, receipt.id, dto.lines);
+    return receipt.id;
   }
 
   async update(user: AuthUser, id: string, dto: UpdateReceiptDto, scope: BranchScope = 'all') {
@@ -128,33 +131,37 @@ export class ReceiptsService {
 
   /** Writes the stock. Batches are created (or matched) here. */
   async post(user: AuthUser, id: string, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
-      const receipt = await this.find(manager, user.tenantId, id, scope, true);
-      if (receipt.status !== ReceiptStatus.DRAFT) throw InventoryErrors.receiptNotDraft(receipt.number, receipt.status);
-      await this.locations.assertActiveLocation(user.tenantId, receipt.locationId); // may have been deactivated since
-
-      const lines = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id }, order: { lineNumber: 'ASC' } });
-      for (const line of lines) {
-        const dto = toIncoming(line);
-        const product = await this.stock.checkIncomingLine(user.tenantId, dto); // product may have changed since the draft
-        line.batchId = (await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto))?.id ?? null;
-      }
-      await manager.save(lines);
-
-      // Received today: the actual post time. An earlier date: midday that day (keeps the trace in order).
-      const occurredAt = receipt.receivedAt === today() ? new Date() : new Date(`${receipt.receivedAt}T12:00:00Z`);
-      await this.stock.apply(
-        manager,
-        user,
-        lines.map((l) => ({ productId: l.productId, locationId: receipt.locationId, batchId: l.batchId, quantity: l.quantity, type: MovementType.RECEIPT, sourceType: SOURCE, sourceId: id, occurredAt })),
-      );
-      for (const l of byProduct(lines)) if (l.unitCost !== null) await cameInAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
-      Object.assign(receipt, { status: ReceiptStatus.POSTED, postedBy: user.userId, postedAt: new Date() });
-      await manager.save(receipt);
-    });
+    await this.dataSource.transaction((manager) => this.postIn(manager, user, id, scope));
     const receipt = await this.get(user.tenantId, id);
     await this.record(user, 'goods_receipt.posted', id, { number: receipt.number });
     return receipt;
+  }
+
+  /** The goods go into stock, inside the caller's transaction. Gives the lines with their batches. */
+  async postIn(manager: EntityManager, user: AuthUser, id: string, scope: BranchScope = 'all') {
+    const receipt = await this.find(manager, user.tenantId, id, scope, true);
+    if (receipt.status !== ReceiptStatus.DRAFT) throw InventoryErrors.receiptNotDraft(receipt.number, receipt.status);
+    await this.locations.assertActiveLocation(user.tenantId, receipt.locationId); // may have been deactivated since
+
+    const lines = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id }, order: { lineNumber: 'ASC' } });
+    for (const line of lines) {
+      const dto = toIncoming(line);
+      const product = await this.stock.checkIncomingLine(user.tenantId, dto); // product may have changed since the draft
+      line.batchId = (await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto))?.id ?? null;
+    }
+    await manager.save(lines);
+
+    // Received today: the actual post time. An earlier date: midday that day (keeps the trace in order).
+    const occurredAt = receipt.receivedAt === today() ? new Date() : new Date(`${receipt.receivedAt}T12:00:00Z`);
+    await this.stock.apply(
+      manager,
+      user,
+      lines.map((l) => ({ productId: l.productId, locationId: receipt.locationId, batchId: l.batchId, quantity: l.quantity, type: MovementType.RECEIPT, sourceType: SOURCE, sourceId: id, occurredAt })),
+    );
+    for (const l of byProduct(lines)) if (l.unitCost !== null) await cameInAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
+    Object.assign(receipt, { status: ReceiptStatus.POSTED, postedBy: user.userId, postedAt: new Date() });
+    await manager.save(receipt);
+    return { receipt, lines };
   }
 
   /** A draft is simply cancelled; a posted receipt writes a reversal for each of its movements. */

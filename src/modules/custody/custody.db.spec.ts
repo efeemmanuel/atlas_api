@@ -141,7 +141,7 @@ describe('Chain of custody (real database)', () => {
     expect(seen.lines[0]).not.toHaveProperty('agreed');
     expect(seen.counts[0]).not.toHaveProperty('lines');
     // Nor in what was used to make it.
-    expect(JSON.stringify(seen)).not.toContain('500');
+    expect(JSON.stringify(seen).replace(/[0-9a-f-]{36}/g, '')).not.toContain('500'); // an id may hold any digits
     expect((await handovers.get(ada, h.id)).payload).toHaveProperty('materials');
 
     await expectError(handovers.count(chidi, h.id, main(498), 'checker'), 'COUNTS_DIFFER', "The counts on HND-00001 don't match on line 1. Both of you recount (round 2).");

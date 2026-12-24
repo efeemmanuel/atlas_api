@@ -1,5 +1,5 @@
 /**
- * Processes (under /api/v1). Every business has them, so no module switch.
+ * Processes (under /api/v1). module "plans".
  *   GET    /processes                                 processes.view
  *   GET    /processes/options                         processes.view     ready-made ones, and what can finish a step
  *   GET    /processes/:id                             processes.view     with every version
@@ -24,12 +24,14 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, WaysQuery } from './process.dto';
+import { RequireModule } from '../settings/require-module.decorator';
+import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, PlacesQuery, WaysQuery } from './process.dto';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 
 @ApiTags('Processes')
 @ApiBearerAuth()
+@RequireModule('plans')
 @Controller('processes')
 export class ProcessesController {
   constructor(private readonly processes: ProcessesService) {}
@@ -98,6 +100,7 @@ export class ProcessesController {
 
 @ApiTags('Plans')
 @ApiBearerAuth()
+@RequireModule('plans')
 @Controller('process-runs')
 export class RunsController {
   constructor(
@@ -109,7 +112,7 @@ export class RunsController {
   @Get()
   @RequirePermission('processes.view')
   async list(@CurrentUser() user: AuthUser, @Query() q: ListRunsQuery) {
-    return this.runs.list(user.tenantId, q, await this.access.requireScope(user, 'processes.view'));
+    return this.runs.list(user, q, await this.access.requireScope(user, 'processes.view'));
   }
 
   @Get('summary')
@@ -130,6 +133,13 @@ export class RunsController {
   @ApiOperation({ summary: "How a plan can go: the business's own processes and the ready-made ones" })
   ways(@CurrentUser() user: AuthUser, @Query() q: WaysQuery) {
     return this.processes.ways(user.tenantId, q.q, q.limit);
+  }
+
+  @Get('places')
+  @RequirePermission('processes.view')
+  @ApiOperation({ summary: 'Warehouses goods of a process can come into or go to: names only, also for people who may not open warehouses' })
+  async places(@CurrentUser() user: AuthUser, @Query() q: PlacesQuery) {
+    return this.runs.places(user.tenantId, q, q.mine ? await this.access.requireScope(user, 'processes.start') : 'all');
   }
 
   @Post('estimate')
@@ -155,10 +165,10 @@ export class RunsController {
 
   @Post(':id/begin')
   @HttpCode(HttpStatus.OK)
-  @RequirePermission('processes.start')
-  @ApiOperation({ summary: 'Start a planned one before its day' })
+  @RequirePermission('processes.view')
+  @ApiOperation({ summary: 'Start a planned one before its day, or open a draft with goods (processes.open, by somebody else)' })
   async begin(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.runs.begin(user, id, await this.access.requireScope(user, 'processes.start'));
+    return this.runs.begin(user, id, await this.access.requireScope(user, 'processes.view'));
   }
 
   @Get(':id')

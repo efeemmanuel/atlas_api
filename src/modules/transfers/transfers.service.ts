@@ -84,29 +84,38 @@ export class TransfersService {
   // ================================================================= writes
 
   async create(user: AuthUser, dto: CreateTransferDto, scope: BranchScope = 'all') {
-    const { source, destination } = await this.checkLocations(user.tenantId, dto.sourceLocationId, dto.destinationLocationId, scope);
-    await this.checkLines(user.tenantId, dto.lines);
-
-    const id = await this.dataSource.transaction(async (manager) => {
-      const transfer = await manager.save(
-        manager.create(Transfer, {
-          tenantId: user.tenantId,
-          number: await this.sequences.next(user.tenantId, 'TRF', manager),
-          sourceLocationId: source.id,
-          destinationLocationId: destination.id,
-          sourceBranchId: source.branchId,
-          destinationBranchId: destination.branchId,
-          expectedArrivalAt: dto.expectedArrivalAt ?? null,
-          note: dto.note || null,
-          requestedBy: user.userId,
-        }),
-      );
-      await this.saveLines(manager, user.tenantId, transfer.id, dto.lines);
-      return transfer.id;
-    });
+    const id = await this.dataSource.transaction((manager) => this.createIn(manager, user, dto, scope));
     const result = await this.get(user.tenantId, id);
     await this.record(user, 'transfer.created', id, { number: result.number });
     return result;
+  }
+
+  private async createIn(manager: EntityManager, user: AuthUser, dto: CreateTransferDto, scope: BranchScope) {
+    const { source, destination } = await this.checkLocations(user.tenantId, dto.sourceLocationId, dto.destinationLocationId, scope);
+    await this.checkLines(user.tenantId, dto.lines);
+    const transfer = await manager.save(
+      manager.create(Transfer, {
+        tenantId: user.tenantId,
+        number: await this.sequences.next(user.tenantId, 'TRF', manager),
+        sourceLocationId: source.id,
+        destinationLocationId: destination.id,
+        sourceBranchId: source.branchId,
+        destinationBranchId: destination.branchId,
+        expectedArrivalAt: dto.expectedArrivalAt ?? null,
+        note: dto.note || null,
+        requestedBy: user.userId,
+      }),
+    );
+    await this.saveLines(manager, user.tenantId, transfer.id, dto.lines);
+    return transfer.id;
+  }
+
+  /** Written, confirmed and sent in one go, inside the caller's transaction: a process whose count was just approved. */
+  async sendNow(manager: EntityManager, user: AuthUser, dto: CreateTransferDto): Promise<string> {
+    const id = await this.createIn(manager, user, dto, 'all');
+    await this.confirmIn(manager, user, id, 'all');
+    await this.dispatchIn(manager, user, id, {});
+    return id;
   }
 
   async update(user: AuthUser, id: string, dto: UpdateTransferDto, scope: BranchScope = 'all') {
@@ -132,33 +141,35 @@ export class TransfersService {
 
   /** Reserves the stock at the source. */
   async confirm(user: AuthUser, id: string, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
-      const t = await this.findAtSource(manager, user.tenantId, id, scope);
-      if (t.status !== TransferStatus.DRAFT) throw TransferErrors.invalidStatus(t.number, t.status, 'confirmed');
-      await this.locations.assertActiveLocation(user.tenantId, t.sourceLocationId);
-      await this.locations.assertActiveLocation(user.tenantId, t.destinationLocationId);
-
-      const lines = await this.linesOf(manager, user.tenantId, id);
-      for (const line of lines) {
-        const product = await this.products.assertActiveProduct(user.tenantId, line.productId);
-        if (!product.isBatchTracked) continue;
-        if (!line.batchId) throw InventoryErrors.batchRequired(product.name);
-        const batch = await this.stock.getBatch(manager, user.tenantId, product.id, line.batchId);
-        this.stock.assertBatchUsable(batch);
-        // First expiry first out: a batch that expires later than the first available one needs a reason.
-        const first = (await this.stockQueries.suggestBatch(user.tenantId, { productId: product.id, locationId: t.sourceLocationId, quantity: line.quantityRequested })).suggestions[0];
-        const expiresLater = first && (first.expiresAt ?? '9999-12-31') < (batch.expiresAt ?? '9999-12-31');
-        if (expiresLater && !line.batchOverrideReason) throw TransferErrors.batchOverrideReasonRequired(product.name, first.batchNumber);
-      }
-
-      await this.stock.reserve(manager, user, lines.map((l) => this.reserveItem(t, l, l.quantityRequested)));
-      for (const line of lines) line.quantityReserved = line.quantityRequested;
-      await manager.save(lines);
-      Object.assign(t, { status: TransferStatus.CONFIRMED, confirmedBy: user.userId, confirmedAt: new Date() });
-      await manager.save(t);
-    });
+    await this.dataSource.transaction((manager) => this.confirmIn(manager, user, id, scope));
     await this.record(user, 'transfer.confirmed', id);
     return this.get(user.tenantId, id);
+  }
+
+  private async confirmIn(manager: EntityManager, user: AuthUser, id: string, scope: BranchScope) {
+    const t = await this.findAtSource(manager, user.tenantId, id, scope);
+    if (t.status !== TransferStatus.DRAFT) throw TransferErrors.invalidStatus(t.number, t.status, 'confirmed');
+    await this.locations.assertActiveLocation(user.tenantId, t.sourceLocationId);
+    await this.locations.assertActiveLocation(user.tenantId, t.destinationLocationId);
+
+    const lines = await this.linesOf(manager, user.tenantId, id);
+    for (const line of lines) {
+      const product = await this.products.assertActiveProduct(user.tenantId, line.productId);
+      if (!product.isBatchTracked) continue;
+      if (!line.batchId) throw InventoryErrors.batchRequired(product.name);
+      const batch = await this.stock.getBatch(manager, user.tenantId, product.id, line.batchId);
+      this.stock.assertBatchUsable(batch);
+      // First expiry first out: a batch that expires later than the first available one needs a reason.
+      const first = (await this.stockQueries.suggestBatch(user.tenantId, { productId: product.id, locationId: t.sourceLocationId, quantity: line.quantityRequested })).suggestions[0];
+      const expiresLater = first && (first.expiresAt ?? '9999-12-31') < (batch.expiresAt ?? '9999-12-31');
+      if (expiresLater && !line.batchOverrideReason) throw TransferErrors.batchOverrideReasonRequired(product.name, first.batchNumber);
+    }
+
+    await this.stock.reserve(manager, user, lines.map((l) => this.reserveItem(t, l, l.quantityRequested)));
+    for (const line of lines) line.quantityReserved = line.quantityRequested;
+    await manager.save(lines);
+    Object.assign(t, { status: TransferStatus.CONFIRMED, confirmedBy: user.userId, confirmedAt: new Date() });
+    await manager.save(t);
   }
 
   /** Stock leaves the source. Lines left out of the body go in full. */
