@@ -38,6 +38,9 @@ jest.setTimeout(180_000);
 const T = randomUUID(), OTHER = randomUUID(), LAG = randomUUID(), ABJ = randomUUID();
 const ada = { userId: randomUUID(), tenantId: T, email: 'ada@ezefoods.example.com' };
 
+/** Prices aren't fixed here; protection.db.spec.ts tests that. */
+const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
+
 describe('Goods matching (real database)', () => {
   let db: DataSource, matching: MatchingService, view: ChainViewService;
   let production: ProductionService, receipts: ReceiptsService, adjustments: AdjustmentsService, transfers: TransfersService, orders: OrdersService, shipments: ShipmentsService;
@@ -68,7 +71,7 @@ describe('Goods matching (real database)', () => {
     receipts = new ReceiptsService(db, r(GoodsReceipt), r(GoodsReceiptLine), stock, locations, partners, sequences, audit);
     adjustments = new AdjustmentsService(db, r(StockAdjustment), r(StockAdjustmentLine), r(AdjustmentReason), stock, locations, products, sequences, audit);
     transfers = new TransfersService(db, r(Transfer), r(TransferLine), stock, queries, locations, products, sequences, audit);
-    orders = new OrdersService(db, r(Order), r(OrderLine), r(OrderStatusHistory), r(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, partners, products, locations, settings, sequences, audit);
+    orders = new OrdersService(db, r(Order), r(OrderLine), r(OrderStatusHistory), r(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, partners, products, locations, settings, sequences, audit, noDiscounts);
     shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), orders, transfers, crew, crew, stock, locations, settings, sequences, audit);
     const access = { requireScope: async () => scope, getAccess: async () => new Map([['drivers.view', 'all']]) } as any;
     matching = new MatchingService(db, access, products, settings, audit);

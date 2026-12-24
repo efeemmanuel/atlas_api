@@ -17,5 +17,6 @@ import { CountsService } from './counts.service';
   imports: [TypeOrmModule.forFeature(COUNT_ENTITIES), AccessModule, SettingsModule, SequencesModule, LocationsModule, InventoryModule, StaffModule, NoticesModule],
   controllers: [CountsController],
   providers: [CountsService, CountFilesService],
+  exports: [CountsService], // surprise counts
 })
 export class CountsModule {}

@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 7;
+export const PERMISSIONS_VERSION = 8;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -82,6 +82,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'locations.deactivate', area: 'Warehouses', name: 'Open and close warehouses', description: 'Deactivate a warehouse, or bring it back.', module: 'locations', from: ['locations.manage'] },
   { key: 'locations.export', area: 'Warehouses', name: 'Save warehouses to a file', description: 'Download warehouses as an Excel or CSV file. Each download is recorded.', module: 'locations', since: 3, needs: ['locations.view'] },
 
+  { key: 'products.prices', area: 'Products', name: 'Set prices', description: 'Set what each product sells for. With fixed prices on, selling below it needs approval, and the owners are told about every change.', module: 'products', since: 8, needs: ['products.view', 'private.prices'] },
+
   { key: 'partners.view', area: 'Customers and suppliers', name: 'View customers and suppliers', description: 'See customers, suppliers and their addresses.', module: null },
   { key: 'partners.create', area: 'Customers and suppliers', name: 'Add customers and suppliers', description: 'Create new customers and suppliers.', module: null },
   { key: 'partners.edit', area: 'Customers and suppliers', name: 'Edit customers and suppliers', description: 'Change their details and delivery addresses.', module: null },
@@ -93,6 +95,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'orders.create', area: 'Orders', name: 'Create orders', description: 'Enter new customer orders as drafts.', module: 'orders', needs: ['private.prices'] },
   { key: 'orders.edit', area: 'Orders', name: 'Edit orders', description: 'Change an order before it is confirmed.', module: 'orders', from: ['orders.create'], needs: ['private.prices'] },
   { key: 'orders.confirm', area: 'Orders', name: 'Confirm orders', description: 'Approve a draft order so it can be shipped.', module: 'orders', from: ['orders.create'] },
+  { key: 'orders.discount', area: 'Orders', name: 'Approve discounts', description: 'Decide about orders that sell below the price. Never about an order you priced yourself.', module: 'orders', since: 8, needs: ['orders.view', 'private.prices'] },
   { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
   { key: 'orders.export', area: 'Orders', name: 'Save orders to a file', description: 'Download orders as an Excel or CSV file. Each download is recorded.', module: 'orders', since: 3, needs: ['orders.view'] },
 
@@ -106,6 +109,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'shipments.export', area: 'Shipments', name: 'Save shipments to a file', description: 'Download shipments as an Excel or CSV file. Each download is recorded.', module: 'shipments', since: 3, needs: ['shipments.view'] },
 
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },
+  { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the customer can't give the code. It needs a reason, and the customer and the owners are told.", module: 'shipments', since: 8, needs: ['shipments.view'] },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', module: 'shipments', from: ['pod.record'] },
 
   { key: 'transfers.view', area: 'Transfers', name: 'View transfers', description: 'See stock moving between warehouses.', module: 'transfers' },
@@ -120,6 +124,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
   { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'inventory', from: ['inventory.receive'] },
   { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'inventory' },
+  { key: 'losses.confirm', area: 'Inventory', name: 'Confirm damage and losses', description: 'Look at the goods somebody else reported as damaged, missing or found, and say whether it is true.', module: 'inventory', since: 8, from: ['inventory.adjust'] },
+  { key: 'losses.approve', area: 'Inventory', name: 'Approve damage and losses', description: 'Decide whether reported damage, losses and finds change the stock. Never about your own report. Can be limited to people from outside the branch.', module: 'inventory', since: 8, needs: ['inventory.view'] },
   { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.recall', area: 'Inventory', name: 'Recall batches', description: 'Block a batch and see everywhere it went.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
@@ -200,7 +206,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
 

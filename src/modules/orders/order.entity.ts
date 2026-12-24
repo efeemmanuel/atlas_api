@@ -99,6 +99,23 @@ export class Order extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 1000, nullable: true })
   note: string | null;
 
+  /** Selling below the price, where prices are fixed: waiting for approval, approved or refused. */
+  @Column({ name: 'discount_status', type: 'varchar', length: 10, default: 'none' })
+  discountStatus: 'none' | 'waiting' | 'approved' | 'refused';
+
+  /** Whoever last typed the prices: they never approve their own discount. */
+  @Column({ name: 'priced_by', type: 'uuid', nullable: true })
+  pricedBy: string | null;
+
+  @Column({ name: 'discount_by', type: 'uuid', nullable: true })
+  discountBy: string | null;
+
+  @Column({ name: 'discount_at', type: 'timestamptz', nullable: true })
+  discountAt: Date | null;
+
+  @Column({ name: 'discount_note', type: 'varchar', length: 500, nullable: true })
+  discountNote: string | null;
+
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy: string | null;
 
@@ -136,6 +153,10 @@ export class OrderLine extends TenantBaseEntity {
 
   @Column({ type: 'numeric', precision: 14, scale: 3, transformer: quantity })
   quantity: number;
+
+  /** The product's own price when this was saved. Null: it had none. */
+  @Column({ name: 'list_price', type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
+  listPrice: number | null;
 
   @Column({ name: 'unit_price', type: 'numeric', precision: 14, scale: 2, transformer: quantity })
   unitPrice: number;

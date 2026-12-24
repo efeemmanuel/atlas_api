@@ -8,6 +8,7 @@
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiOperation, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
@@ -29,6 +30,7 @@ export class ProductionController {
     private readonly production: ProductionService,
     private readonly access: AccessService,
     private readonly settings: SettingsService,
+    private readonly jobs: JobsService,
   ) {}
 
   private scope(user: AuthUser, permission: string) {
@@ -64,6 +66,10 @@ export class ProductionController {
   @ApiOperation({ summary: 'Void: writes a reversal (refused if the stock has already left)' })
   @ApiUnprocessableEntityResponse({ description: 'VOID_WOULD_GO_NEGATIVE' })
   async void(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidProductionDto) {
-    return this.production.void(user, id, dto.reason, await this.scope(user, 'production.void'));
+    const scope = await this.scope(user, 'production.void');
+    await this.settings.assertSomebodyElseVoids(user, [(await this.production.get(user.tenantId, id, scope)).createdBy]);
+    const voided = await this.production.void(user, id, dto.reason, scope);
+    await this.jobs.add('protection.voided', { tenantId: user.tenantId, by: user.userId, number: voided.number, reason: dto.reason ?? '', href: `/production/${id}` }, { tenantId: user.tenantId });
+    return voided;
   }
 }

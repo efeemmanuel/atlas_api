@@ -26,6 +26,8 @@ export class StockCount extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 12, default: 'all' }) scope: CountScope;
   /** Whoever counts is not shown what the system says. */
   @Column({ default: true }) blind: boolean;
+  /** Started by Atlas at a moment nobody knew. Only an owner can cancel it. */
+  @Column({ default: false }) surprise: boolean;
   /** Who counts. Empty: anyone here who may count. */
   @Column({ name: 'counter_ids', type: 'uuid', array: true, default: () => "'{}'" }) counterIds: string[];
   @Column({ name: 'due_on', type: 'date', nullable: true }) dueOn: string | null;

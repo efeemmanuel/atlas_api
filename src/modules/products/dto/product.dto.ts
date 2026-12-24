@@ -1,7 +1,7 @@
 /** Request DTOs for products, categories and units. */
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { ProductStatus } from '../entities/product.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -59,12 +59,20 @@ export class CreateProductDto {
 /** Same fields as create, all optional. Send null to clear an optional field. */
 export class UpdateProductDto extends PartialType(CreateProductDto) {}
 
+export class PriceDto {
+  @ApiProperty() @IsUUID() id: string;
+  @ApiProperty({ nullable: true, description: 'null = no price' }) @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter a price, with at most 2 decimals.' }) @Min(0, { message: "A price can't be below zero." }) @Max(99_999_999_999) price: number | null;
+}
+export class SetPricesDto {
+  @ApiProperty({ type: [PriceDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ArrayUnique((x: PriceDto) => x?.id) @ValidateNested({ each: true }) @Type(() => PriceDto) prices: PriceDto[];
+}
+
 export class ListProductsQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20)
   unitCode?: string;
 
-  @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder'], description: 'batch-tracked, has expiry dates, or no reorder level set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder'])
-  trait?: 'batch' | 'expiry' | 'no_reorder';
+  @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder', 'no_price'], description: 'batch-tracked, has expiry dates, no reorder level set, or no price set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder', 'no_price'])
+  trait?: 'batch' | 'expiry' | 'no_reorder' | 'no_price';
 
   @ApiPropertyOptional({ enum: ['name', 'newest', 'sku'] }) @IsOptional() @IsIn(['name', 'newest', 'sku'])
   sort?: 'name' | 'newest' | 'sku';

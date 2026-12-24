@@ -96,7 +96,8 @@ export class AdjustmentsService {
 
   // ================================================================= writes
 
-  async create(user: AuthUser, dto: CreateAdjustmentDto, scope: BranchScope = 'all') {
+  /** The warehouse, the reason and every line are right for this kind of adjustment. */
+  async check(user: AuthUser, dto: CreateAdjustmentDto, scope: BranchScope = 'all') {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     if (!dto.reasonId) throw InventoryErrors.reasonRequired();
     const reason = await this.reasons.findOne({ where: { id: dto.reasonId, tenantId: user.tenantId, isActive: true } });
@@ -120,6 +121,11 @@ export class AdjustmentsService {
       }
     }
 
+    return { location, reason };
+  }
+
+  async create(user: AuthUser, dto: CreateAdjustmentDto, scope: BranchScope = 'all') {
+    const { location, reason } = await this.check(user, dto, scope);
     const sign = dto.type === AdjustmentType.FOUND ? 1 : -1;
     const id = await this.dataSource.transaction(async (manager) => {
       for (const line of dto.lines) if (line.batchId) await this.stock.getBatch(manager, user.tenantId, line.productId, line.batchId);
@@ -176,6 +182,26 @@ export class AdjustmentsService {
     const changes: StockChange[] = count.lines.filter((l) => l.change !== 0).map((l) => ({ productId: l.productId, locationId: count.locationId, batchId: l.batchId, quantity: l.change, type: MovementType.ADJUSTMENT, sourceType: SOURCE, sourceId: adjustment.id, reasonCode: reason?.name ?? DEFAULT_REASONS[0], note }));
     const movements = await this.stock.apply(manager, user, changes, { onShort });
     await this.saveLines(manager, user.tenantId, adjustment.id, count.lines.map((l) => ({ productId: l.productId, batchId: l.batchId, countedQuantity: l.counted })), movements);
+    return adjustment.id;
+  }
+
+  /** What an approved report of damage, loss or goods found puts right. What it takes out was held since it was reported. */
+  async fromReport(
+    manager: EntityManager,
+    reporter: AuthUser,
+    report: { number: string; type: AdjustmentType; reasonId: string; locationId: string; branchId: string; note: string | null; lines: { productId: string; batchId: string | null; counted: number | null; change: number }[] },
+  ): Promise<string> {
+    const reason = await manager.findOneByOrFail(AdjustmentReason, { id: report.reasonId });
+    const note = `Report ${report.number}${report.note ? `: ${report.note}` : ''}`.slice(0, 1000);
+    const adjustment = await manager.save(
+      manager.create(StockAdjustment, { tenantId: reporter.tenantId, number: await this.sequences.next(reporter.tenantId, 'ADJ', manager), locationId: report.locationId, branchId: report.branchId, type: report.type, reasonId: reason.id, note, createdBy: reporter.userId }),
+    );
+    const changes: StockChange[] = report.lines.filter((l) => l.change !== 0).map((l) => ({
+      productId: l.productId, locationId: report.locationId, batchId: l.batchId, quantity: l.change, ...(l.change < 0 && { consumeReserved: -l.change }),
+      type: MovementType.ADJUSTMENT, sourceType: SOURCE, sourceId: adjustment.id, reasonCode: reason.name, note,
+    }));
+    const movements = await this.stock.apply(manager, reporter, changes);
+    await this.saveLines(manager, reporter.tenantId, adjustment.id, report.lines.map((l) => ({ productId: l.productId, batchId: l.batchId, countedQuantity: l.counted })), movements);
     return adjustment.id;
   }
 

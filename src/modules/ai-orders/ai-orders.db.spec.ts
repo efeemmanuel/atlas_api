@@ -28,6 +28,9 @@ async function expectError(p: Promise<unknown>, code: string) {
   expect(err?.getResponse?.()).toMatchObject({ code });
 }
 
+/** Prices aren't fixed here; protection.db.spec.ts tests that. */
+const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
+
 describe('AI order capture (real database, AI faked)', () => {
   let db: DataSource, captures: AiOrdersService, orders: OrdersService;
   const ai = { ask: jest.fn() };
@@ -47,7 +50,7 @@ describe('AI order capture (real database, AI faked)', () => {
     const settings = { isModuleEnabled: async () => false, getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const stock = new StockService(products as any, db.getRepository(Batch), audit);
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), {} as any, products as any);
-    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }), get: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, {} as any, settings as any, new SequencesService(db), audit);
+    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }), get: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, {} as any, settings as any, new SequencesService(db), audit, noDiscounts);
     captures = new AiOrdersService(db, db.getRepository(OrderCapture), ai as any, files as any, orders, audit);
 
     const p = (sku: string, name: string, unitCode = 'CTN') => db.getRepository(Product).save({ tenantId: T, sku, name, unitCode });

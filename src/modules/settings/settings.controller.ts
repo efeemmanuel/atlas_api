@@ -69,6 +69,8 @@ export class SettingsController {
       },
       /** How those counts are done. */
       counting: { apart: !!o.settings.countStagesApart, pick: !!o.settings.pickChecker, supervisor: (o.settings.supervisorAfter ?? 0) > 0 },
+      /** Theft protection, so the app offers a report, a discount request or a code instead of the direct step. */
+      protection: { losses: !!o.settings.lossReports, photo: !!o.settings.lossPhoto, witness: !!o.settings.lossWitness, outside: !!o.settings.lossOutside, prices: !!o.settings.fixedPrices, code: !!o.settings.codeToCustomer },
     };
   }
 
@@ -80,9 +82,9 @@ export class SettingsController {
   async updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
     const before = await this.settings.getOperational(user.tenantId);
     const saved = await this.settings.updateOrganisation(user, dto);
-    // Chain of custody tells the owners when counting is made less strict.
+    // Chain of custody and theft protection tell the owners when a rule is made less strict.
     const rules = changedRules(before, await this.settings.getOperational(user.tenantId));
-    if (Object.keys(rules).length) await this.jobs.add('custody.rules_changed', { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
+    if (Object.keys(rules).length) for (const kind of ['custody.rules_changed', 'protection.rules_changed']) await this.jobs.add(kind, { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
     return saved;
   }
 

@@ -203,6 +203,11 @@ export class DeliverShipmentDto {
   delayNote?: string;
 }
 
+export class DeliverWithoutCodeDto extends DeliverShipmentDto {
+  @ApiProperty({ example: "Their phone is off; the shop's manager received the goods" }) @IsString() @IsNotEmpty({ message: 'Say why there is no code.' }) @MaxLength(300) @Transform(trim)
+  reason: string;
+}
+
 export class FailShipmentDto {
   @ApiPropertyOptional({ description: 'GET /shipment-reasons?kind=failure (required; checked by the service)' }) @IsOptional() @IsUUID()
   reasonId?: string;

@@ -52,7 +52,7 @@ const partner: Pick<ExportKind, 'area' | 'query' | 'names' | 'columns'> = {
 export const KINDS: Record<ExportName, ExportKind> = {
   products: {
     title: 'Products', area: 'products', module: 'products', query: ListProductsQuery, names: { product_categories: ['categoryId'] },
-    columns: [text('SKU', 'sku'), text('Name', 'name'), text('Category', (r, n) => n('product_categories', r.categoryId)), text('Unit', 'unitCode'), text('Barcode', 'barcode'), number('Reorder level', 'reorderLevel'), number('Weight (kg)', 'weightKg'), yes('Batches', 'isBatchTracked'), yes('Expires', 'hasExpiry'), status(), day('Added', 'createdAt')],
+    columns: [text('SKU', 'sku'), text('Name', 'name'), text('Category', (r, n) => n('product_categories', r.categoryId)), text('Unit', 'unitCode'), secret('Price', 'price'), text('Barcode', 'barcode'), number('Reorder level', 'reorderLevel'), number('Weight (kg)', 'weightKg'), yes('Batches', 'isBatchTracked'), yes('Expires', 'hasExpiry'), status(), day('Added', 'createdAt')],
   },
   customers: { ...partner, title: 'Customers', module: 'customers', fixed: { role: 'customer' } },
   suppliers: { ...partner, title: 'Suppliers', module: 'suppliers', fixed: { role: 'supplier' } },

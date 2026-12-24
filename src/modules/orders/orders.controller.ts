@@ -8,6 +8,7 @@
  *   GET  /orders/:id/availability        orders.view   (stock per line before confirming)
  *   PATCH /orders/:id                    orders.create (draft only)
  *   POST /orders/:id/confirm             orders.create (reserves stock)
+ *   POST /orders/:id/discount            orders.discount { approve, note }
  *   POST /orders/:id/cancel              orders.cancel { reason }
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
@@ -16,7 +17,8 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, OrderSummaryQuery, UpdateOrderDto } from './dto/order.dto';
+import { CancelOrderDto, CreateOrderDto, DecideDiscountDto, ListOrdersQuery, OrderSummaryQuery, UpdateOrderDto } from './dto/order.dto';
+import { DiscountsService } from './discounts.service';
 import { OrdersService } from './orders.service';
 
 const VIEW = 'orders.view';
@@ -33,10 +35,16 @@ export class OrdersController {
   constructor(
     private readonly orders: OrdersService,
     private readonly access: AccessService,
+    private readonly discounts: DiscountsService,
   ) {}
 
   private scope(user: AuthUser, permission: string) {
     return this.access.requireScope(user, permission);
+  }
+
+  /** With what is known about a discount, and whether this person may decide about it. */
+  private async seen(user: AuthUser, order: Awaited<ReturnType<OrdersService['get']>>) {
+    return { ...order, discount: await this.discounts.about(user, order) };
   }
 
   @Get()
@@ -62,14 +70,14 @@ export class OrdersController {
   @RequirePermission(CREATE, PRICES)
   @ApiOperation({ summary: "Create a draft order (the customer's delivery address is copied onto it)" })
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
-    return this.orders.create(user, dto, await this.scope(user, CREATE));
+    return this.seen(user, await this.orders.create(user, dto, await this.scope(user, CREATE)));
   }
 
   @Get(':id')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One order with its lines and status history' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.orders.get(user.tenantId, id, await this.scope(user, VIEW));
+    return this.seen(user, await this.orders.get(user.tenantId, id, await this.scope(user, VIEW)));
   }
 
   @Get(':id/availability')
@@ -84,7 +92,7 @@ export class OrdersController {
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   @ApiConflictResponse({ description: 'ORDER_NOT_DRAFT' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrderDto) {
-    return this.orders.update(user, id, dto, await this.scope(user, 'orders.edit'));
+    return this.seen(user, await this.orders.update(user, id, dto, await this.scope(user, 'orders.edit')));
   }
 
   @Post(':id/confirm')
@@ -93,7 +101,18 @@ export class OrdersController {
   @ApiOperation({ summary: 'Confirm: reserves stock per line, batches first expiry first' })
   @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or ORDER_INVALID_STATUS' })
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.orders.confirm(user, id, await this.scope(user, 'orders.confirm'));
+    return this.seen(user, await this.orders.confirm(user, id, await this.scope(user, 'orders.confirm')));
+  }
+
+  @Post(':id/discount')
+  @RequirePermission('orders.discount', PRICES)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve or refuse selling below the price. Never your own order.' })
+  @ApiConflictResponse({ description: 'NO_DISCOUNT_WAITING' })
+  async discount(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecideDiscountDto) {
+    const scope = await this.scope(user, 'orders.discount');
+    await this.discounts.decide(user, id, dto.approve, dto.note || null, scope);
+    return this.seen(user, await this.orders.get(user.tenantId, id, scope));
   }
 
   @Post(':id/cancel')
@@ -102,6 +121,6 @@ export class OrdersController {
   @ApiOperation({ summary: 'Cancel (releases reserved stock; refused once anything was delivered)' })
   @ApiConflictResponse({ description: 'ORDER_HAS_DELIVERIES or ORDER_INVALID_STATUS' })
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelOrderDto) {
-    return this.orders.cancel(user, id, dto.reason, await this.scope(user, 'orders.cancel'));
+    return this.seen(user, await this.orders.cancel(user, id, dto.reason, await this.scope(user, 'orders.cancel')));
   }
 }

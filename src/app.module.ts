@@ -31,6 +31,7 @@ import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
+import { ProtectionModule } from './modules/protection/protection.module';
 import { CustodyModule } from './modules/custody/custody.module';
 import { ExportsModule } from './modules/exports/exports.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -103,6 +104,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     CostsModule,
     AlertsModule,
     CustodyModule,
+    ProtectionModule,
     DashboardModule,
     AiOrdersModule,
     AiPaperworkModule,

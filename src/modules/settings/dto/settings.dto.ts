@@ -36,6 +36,14 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Atlas picks who checks a count, by chance' }) @IsOptional() @IsBoolean() pickChecker?: boolean;
   @ApiPropertyOptional({ example: 30, description: 'Pick somebody else when the first has not counted after this many minutes' }) @IsOptional() @IsInt() @Min(5) @Max(1440) repickMinutes?: number;
   @ApiPropertyOptional({ example: 2, description: 'A supervisor settles it after so many differences; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(2) supervisorAfter?: number;
+  @ApiPropertyOptional({ description: 'Damage, losses and finds are reported and approved by somebody else' }) @IsOptional() @IsBoolean() lossReports?: boolean;
+  @ApiPropertyOptional({ description: 'Reported damage needs a photo' }) @IsOptional() @IsBoolean() lossPhoto?: boolean;
+  @ApiPropertyOptional({ description: 'A second person confirms what is reported' }) @IsOptional() @IsBoolean() lossWitness?: boolean;
+  @ApiPropertyOptional({ description: 'Somebody from outside the branch approves it' }) @IsOptional() @IsBoolean() lossOutside?: boolean;
+  @ApiPropertyOptional({ example: 2, description: 'Surprise counts a month in each warehouse; 0 = none' }) @IsOptional() @IsInt() @Min(0) @Max(8) surpriseCounts?: number;
+  @ApiPropertyOptional({ example: 5, description: 'Products in each surprise count' }) @IsOptional() @IsInt() @Min(1) @Max(30) surpriseProducts?: number;
+  @ApiPropertyOptional({ description: 'Selling below the price needs approval' }) @IsOptional() @IsBoolean() fixedPrices?: boolean;
+  @ApiPropertyOptional({ description: "Deliveries need the code, sent only to the customer's saved number" }) @IsOptional() @IsBoolean() codeToCustomer?: boolean;
   @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
   @ApiPropertyOptional({ enum: ['email', 'sms', 'whatsapp'] }) @IsOptional() @IsIn(['email', 'sms', 'whatsapp']) customerUpdatesBy?: 'email' | 'sms' | 'whatsapp';
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];

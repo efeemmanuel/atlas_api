@@ -17,6 +17,7 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbidden
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { CheckDuplicateDto, CreateAddressDto, CreatePartnerDto, ListPartnersQuery, UpdateAddressDto, UpdatePartnerDto } from './dto/partner.dto';
+import { PhonesService } from './phones.service';
 import { PartnersService } from './partners.service';
 
 
@@ -30,7 +31,10 @@ class RoleSummaryQuery {
 @ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
 @Controller('partners')
 export class PartnersController {
-  constructor(private readonly partners: PartnersService) {}
+  constructor(
+    private readonly partners: PartnersService,
+    private readonly phones: PhonesService,
+  ) {}
 
   @Get('summary')
   @RequirePermission('partners.view')
@@ -77,6 +81,20 @@ export class PartnersController {
   @ApiConflictResponse({ description: 'PARTNER_POSSIBLE_DUPLICATE' })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePartnerDto) {
     return this.partners.update(user, id, dto);
+  }
+
+  @Get(':id/phone-changes')
+  @RequirePermission('partners.view')
+  @ApiOperation({ summary: 'Numbers that replaced others, and which one delivery codes go to' })
+  phoneChanges(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.phones.list(user, id);
+  }
+
+  @Post(':id/phone-changes/:changeId/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'An owner says the new number is right, so codes go there at once' })
+  confirmPhone(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('changeId', ParseUUIDPipe) changeId: string) {
+    return this.phones.confirm(user, id, changeId);
   }
 
   @Post(':id/activate')

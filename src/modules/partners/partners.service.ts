@@ -23,6 +23,7 @@ import { Branch } from '../branches/entities/branch.entity';
 import { SettingsService } from '../settings/settings.service';
 import { CheckDuplicateDto, CreateAddressDto, CreatePartnerDto, ListPartnersQuery, UpdateAddressDto, UpdatePartnerDto } from './dto/partner.dto';
 import { Partner, PartnerAddress, PartnerStatus } from './entities/partner.entity';
+import { PhonesService } from './phones.service';
 import { PartnerErrors } from './partners.errors';
 
 /** Which kinds of partner this business uses right now. */
@@ -38,6 +39,7 @@ export class PartnersService {
     private readonly sequences: SequencesService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly phones: PhonesService,
   ) {}
 
   // ================================================================== reads
@@ -171,6 +173,7 @@ export class PartnersService {
     const newPhone = changes.phone && changes.phone !== partner.phone ? changes.phone : null;
     if (!confirmDuplicate) await this.warnIfDuplicate(user.tenantId, newEmail, newPhone, id);
 
+    if (changes.phone !== undefined) await this.phones.changed(user, id, partner.phone, changes.phone ?? null);
     Object.assign(partner, changes);
     const saved = await this.partners.save(partner);
     await this.record(user, 'partner.updated', id, { fields: Object.keys(changes) });
@@ -194,6 +197,7 @@ export class PartnersService {
   async addAddress(user: AuthUser, partnerId: string, dto: CreateAddressDto): Promise<PartnerAddress> {
     await this.get(user.tenantId, partnerId);
     const country = await this.country(user.tenantId);
+    if (dto.contactPhone) await this.phones.changed(user, partnerId, null, await this.phone(user.tenantId, dto.contactPhone));
     const address = await this.dataSource.transaction((m) => this.saveAddress(m, user.tenantId, partnerId, dto, country));
     await this.record(user, 'partner.address_added', partnerId, { addressId: address.id, type: address.type });
     return address;
@@ -207,6 +211,7 @@ export class PartnersService {
       changes.contactPhone = changes.contactPhone ? ((await this.phone(user.tenantId, changes.contactPhone)) ?? undefined) : (null as any);
     }
 
+    if (changes.contactPhone !== undefined) await this.phones.changed(user, partnerId, address.contactPhone, changes.contactPhone ?? null);
     const saved = await this.dataSource.transaction(async (manager) => {
       // Making this the default clears the old default of the same type.
       if (changes.isDefault) await this.clearDefault(manager, partnerId, address.type);
@@ -222,6 +227,7 @@ export class PartnersService {
   async removeAddress(user: AuthUser, partnerId: string, addressId: string) {
     await this.get(user.tenantId, partnerId);
     const address = await this.findAddress(user.tenantId, partnerId, addressId);
+    if (address.contactPhone) await this.phones.changed(user, partnerId, address.contactPhone, null);
     await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(PartnerAddress);
       await repo.delete({ id: addressId, tenantId: user.tenantId });

@@ -59,6 +59,9 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
   expect(err?.getResponse?.()).toMatchObject({ code, ...(message && { message }) });
 }
 
+/** Prices aren't fixed here; protection.db.spec.ts tests that. */
+const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
+
 describe('Chain of custody (real database)', () => {
   let db: DataSource, stock: StockService, transfers: TransfersService, orders: OrdersService, shipments: ShipmentsService;
   let handovers: HandoversService, chain: ChainService, view: ChainViewService;
@@ -93,7 +96,7 @@ describe('Chain of custody (real database)', () => {
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), locations as any, products as any);
     const production = new ProductionService(db, db.getRepository(ProductionReceipt), stock, locations as any, sequences, audit);
     transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
-    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, locations as any, settings as any, sequences, audit);
+    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, locations as any, settings as any, sequences, audit, noDiscounts);
     shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), orders, transfers, crew as any, crew as any, stock, locations as any, settings as any, sequences, audit);
     chain = new ChainService(db.getRepository(ChainLink));
     handovers = new HandoversService(db, db.getRepository(Handover), db.getRepository(HandoverCount), production, transfers, shipments, stock, locations as any, chain, sequences, audit, new CountersService(db, settings as any), settings as any, { getAccess: async (_t: string, id: string) => rights.get(id) ?? new Map(), requireScope: async () => 'all' } as any, { tell: async (_t: string, to: string[], what: any) => void told.push({ to: to.filter(Boolean), ...what }) } as any);

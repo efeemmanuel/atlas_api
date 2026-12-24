@@ -33,6 +33,19 @@ export interface OperationalSettings {
   repickMinutes: number;
   /** A supervisor settles it after so many differences between the two counts. 0 = they recount until they agree. */
   supervisorAfter: number;
+  /** Theft protection. Damage, losses and finds are reported and approved by somebody else, instead of changing stock at once. */
+  lossReports: boolean;
+  /** ... damage needs a photo, a second person who saw it, and an approver from outside the branch. */
+  lossPhoto: boolean;
+  lossWitness: boolean;
+  lossOutside: boolean;
+  /** Counts nobody is told about beforehand: how many a month in each warehouse (0 = none), and how many products each. */
+  surpriseCounts: number;
+  surpriseProducts: number;
+  /** Selling below a product's price needs approval. */
+  fixedPrices: boolean;
+  /** Every delivery needs the code, which goes only to the number saved for the customer. */
+  codeToCustomer: boolean;
   /** Messages to customers about their deliveries: on or off, the usual way, and when. */
   customerUpdates: boolean;
   customerUpdatesBy: 'email' | 'sms' | 'whatsapp';
@@ -56,6 +69,14 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   pickChecker: false,
   repickMinutes: 30,
   supervisorAfter: 0,
+  lossReports: false,
+  lossPhoto: false,
+  lossWitness: false,
+  lossOutside: false,
+  surpriseCounts: 0,
+  surpriseProducts: 5,
+  fixedPrices: false,
+  codeToCustomer: false,
   customerUpdates: false,
   customerUpdatesBy: 'email',
   customerUpdatesWhen: [...UPDATE_MOMENTS],

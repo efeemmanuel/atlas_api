@@ -376,14 +376,17 @@ export class ShipmentsService {
   }
 
   /** Delivered: quantities per line (default: all loaded); late deliveries need a delay reason. */
-  async deliver(user: AuthUser, id: string, dto: DeliverShipmentDto, scope: BranchScope = 'all') {
-    if ((await this.settings.getOperational(user.tenantId)).proofOfDeliveryRequired) throw ShipmentErrors.proofRequired();
+  async deliver(user: AuthUser, id: string, dto: DeliverShipmentDto, scope: BranchScope = 'all', withoutCode?: string) {
+    const ops = await this.settings.getOperational(user.tenantId);
+    if (!withoutCode && ops.proofOfDeliveryRequired) throw ShipmentErrors.proofRequired();
     const delay = dto.delayReasonId ? await this.reasonOf(user.tenantId, dto.delayReasonId, ReasonKind.DELAY) : null;
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
-      await this.deliverIn(manager, user, s, dto.lines, { delay, delayNote: dto.delayNote, requireDelayReason: true });
+      // Between a business's own warehouses there is no customer to give a code.
+      if (!withoutCode && ops.codeToCustomer && s.sourceType !== ShipmentSource.TRANSFER) throw ShipmentErrors.proofRequired();
+      await this.deliverIn(manager, user, s, dto.lines, { delay, delayNote: dto.delayNote, requireDelayReason: true, note: withoutCode && `Without the code: ${withoutCode}` });
     });
-    await this.record(user, 'shipment.delivered', id);
+    await this.record(user, withoutCode ? 'shipment.delivered_without_code' : 'shipment.delivered', id, withoutCode ? { reason: withoutCode } : undefined);
     return this.get(user.tenantId, id);
   }
 
@@ -397,7 +400,7 @@ export class ShipmentsService {
     user: AuthUser,
     s: Shipment,
     given: { lineId: string; quantity: number }[] | undefined,
-    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string },
+    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string; note?: string },
   ) {
     const delay = opts.delay ?? null;
     {
@@ -419,7 +422,7 @@ export class ShipmentsService {
       Object.assign(s, { status: S.DELIVERED, deliveredAt: new Date(), onTime, ...(delay && { delayReasonId: delay.id, delayNote: opts.delayNote ?? null }) });
       await manager.save(s);
       const lateNote = onTime === false ? `Late: ${delay?.name ?? (s.delayReasonId ? 'reason recorded earlier' : 'reason still needed')}` : undefined;
-      await this.addEvent(manager, user, s.id, from, S.DELIVERED, lateNote, opts.via);
+      await this.addEvent(manager, user, s.id, from, S.DELIVERED, [opts.note, lateNote].filter(Boolean).join('. ') || undefined, opts.via);
     }
   }
 
@@ -433,6 +436,8 @@ export class ShipmentsService {
       if (s.sourceType === ShipmentSource.TRANSFER) {
         throw ShipmentErrors.invalidStatus(s.number, 'a transfer shipment', 'returned here. Receive it on the transfer, with the shortfall reason');
       }
+      // One person can't write goods off alone: they go back to a warehouse, and are reported there.
+      if (writeOff && !direct && (await this.settings.getOperational(user.tenantId)).lossReports) throw ShipmentErrors.writeOffReported();
       const lines = await this.linesOf(manager, user.tenantId, id);
       if (!writeOff && !direct) {
         const location = await this.locations.assertActiveLocation(user.tenantId, locationId!, scope);

@@ -10,6 +10,7 @@ export const PodErrors = {
   receiverLinkOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the driver confirms loading.' }),
   driverOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the driver shares a position.' }),
   noReceiverPhone: () => new UnprocessableEntityException({ code: 'RECEIVER_PHONE_MISSING', message: "This shipment has no receiver phone number to send the code to." }),
+  noCustomerPhone: () => new UnprocessableEntityException({ code: 'CUSTOMER_PHONE_MISSING', message: "The code goes only to a number saved for the customer, and this customer has none. Ask the office to add it." }),
   codeRequired: () => new BadRequestException({ code: 'CODE_REQUIRED', message: 'Enter the code sent to the receiver.' }),
   codeInvalid: (left: number) => new BadRequestException({ code: 'CODE_INVALID', message: `That code is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left.` }),
   codeExpired: () => new BadRequestException({ code: 'CODE_EXPIRED', message: 'That code has expired. Send a new one.' }),
