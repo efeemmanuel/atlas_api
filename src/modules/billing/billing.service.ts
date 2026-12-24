@@ -271,8 +271,12 @@ export class BillingService {
   async account(tenantId: string) {
     const [t, s] = [await this.terms(tenantId), await this.settings()];
     const today = todayIn(s.timezone);
+    const received: { currency: string; amount: number; last: string }[] = await this.db.query(
+      `SELECT i.currency, sum(y.amount)::float AS amount, max(y.paid_on)::text AS last FROM billing_payments y JOIN billing_invoices i ON i.id = y.invoice_id WHERE y.tenant_id = $1 AND y.reversed_at IS NULL GROUP BY 1 ORDER BY 2 DESC`,
+      [tenantId],
+    );
     const afterTrial = addDays(todayIn(s.timezone, new Date(t.joined)), s.trialDays);
-    return { ...t, next: nextLines(t, s), suggestedOn: afterTrial > today ? afterTrial : today, daysToPay: s.daysToPay };
+    return { ...t, received, next: nextLines(t, s), suggestedOn: afterTrial > today ? afterTrial : today, daysToPay: s.daysToPay };
   }
 
   async saveAccount(user: AuthUser, tenantId: string, dto: AccountDto) {

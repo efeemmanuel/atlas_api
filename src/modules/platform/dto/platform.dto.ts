@@ -2,7 +2,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
@@ -258,6 +258,14 @@ export class ListTenantsQuery extends PageDto {
 export class PeopleQuery extends PageDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;
+}
+
+export class InsightsQuery {
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'Default: 29 days before "to"' }) @IsOptional() @IsDateString() @Length(10, 10, { message: 'from must be a date, like 2026-12-01.' })
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Default: today' }) @IsOptional() @IsDateString() @Length(10, 10, { message: 'to must be a date, like 2026-12-31.' })
+  to?: string;
 }
 
 export class ActivityQuery extends PageDto {

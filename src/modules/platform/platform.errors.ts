@@ -26,6 +26,8 @@ export const PlatformErrors = {
   tenantNotFound: () => new NotFoundException({ code: 'TENANT_NOT_FOUND', message: 'Business not found.' }),
   alreadySuspended: (name: string) => new ConflictException({ code: 'ALREADY_SUSPENDED', message: `${name} is already suspended.` }),
   notSuspended: (name: string) => new ConflictException({ code: 'NOT_SUSPENDED', message: `${name} isn't suspended.` }),
+  periodBackwards: () => new BadRequestException({ code: 'PERIOD_BACKWARDS', message: 'The first day must come before the last.' }),
+  periodTooLong: () => new BadRequestException({ code: 'PERIOD_TOO_LONG', message: 'Choose two years or less.' }),
   personNotFound: () => new NotFoundException({ code: 'PERSON_NOT_FOUND', message: 'Person not found in this business.' }),
   personNotActive: (name: string) => new ConflictException({ code: 'PERSON_NOT_ACTIVE', message: `${name}'s account is deactivated.` }),
 
