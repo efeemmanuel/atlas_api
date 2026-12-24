@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { SequencesModule } from '../../common/sequences/sequences.module';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessModule } from '../access/access.module';
+import { AnalyticsModule } from '../analytics/analytics.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { NoticesModule } from '../notices/notices.module';
 import { ProductionModule } from '../production/production.module';
@@ -18,12 +19,14 @@ import { FollowController, ProcessesController, RunsController } from './process
 import { PlansService } from './plans.service';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
+import { ProcessFiguresController, WatchController } from './watch.controller';
+import { WatchService } from './watch.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent, ProcessCount, ProcessGoods]), AccessModule, InventoryModule, NoticesModule, ProductionModule, ShipmentsModule, TransfersModule, SettingsModule, SequencesModule],
-  controllers: [ProcessesController, RunsController, GoodsController, FollowController],
-  providers: [PlansService, ProcessesService, RunsService, GoodsService],
-  exports: [ProcessesService, RunsService],
+  imports: [TypeOrmModule.forFeature([Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent, ProcessCount, ProcessGoods]), AccessModule, AnalyticsModule, InventoryModule, NoticesModule, ProductionModule, ShipmentsModule, TransfersModule, SettingsModule, SequencesModule],
+  controllers: [ProcessesController, RunsController, GoodsController, WatchController, ProcessFiguresController, FollowController],
+  providers: [PlansService, ProcessesService, RunsService, GoodsService, WatchService],
+  exports: [ProcessesService, RunsService, WatchService],
 })
 export class ProcessesModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly runs: RunsService) {}

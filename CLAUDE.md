@@ -41,6 +41,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - A process without goods to count (a process run in code) is a target, a start day, a finish day and the steps of a process. `plans.service.ts` works out days, stock, materials, loads and money from recipes, stock, `day_totals` and vehicles;
   each figure says where it comes from, null means not known or not for this person, and "not enough data yet" is said, never guessed. A planned run starts by itself on its day (`syncAll`). Ready-made processes need no approval, a change to one does.
   "Goods made" and "goods received" finish a step only when every planned product is there in full.
+- `processes/watch.service.ts` says what the past of a process says about this one (finish, slow steps, unusual loss, next batch) and adds closed ones up for Analytics. Fixed sums, no AI; at least three earlier ones or it says there is too little.
+  Amounts come only when `counting.flow` is visible to the person, and Analytics counts closed processes only, so nobody who still counts blind learns a number.
 - `modules/notices` tells one person something, in the app and (if asked) by email: `NoticesService.tell(tenantId, userIds, {...})`. The Atlas team is the "tenant" `ATLAS`.
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never

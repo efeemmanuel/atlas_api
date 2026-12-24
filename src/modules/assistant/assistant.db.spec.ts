@@ -27,6 +27,7 @@ const ALL = ['analytics.view', 'analytics.sales', 'analytics.deliveries', 'analy
 
 describe('Ask Atlas (real database)', () => {
   let db: DataSource, s: AssistantService, lookups: LookupsService, T: string, rice: string, today: string, rights: Map<string, any>, modules: Set<string>;
+  let seen: any;
   let connected = true, replies: unknown[] = [], asked: { prompt: string; system: string }[] = [];
   const repo = (e: any) => db.getRepository<any>(e);
   const user = (userId = AMAKA) => ({ userId, tenantId: T, email: 'a@b.ng' }) as any;
@@ -42,7 +43,7 @@ describe('Ask Atlas (real database)', () => {
     [rice] = (await repo(Product).save([{ tenantId: T, sku: 'RICE50', name: 'Rice 50 kg', unitCode: 'bag', createdBy: AMAKA }, { tenantId: T, sku: 'RICE25', name: 'Rice 25 kg', unitCode: 'bag', createdBy: AMAKA }])).map((p: any) => p.id);
     const analytics = new AnalyticsService(db);
     today = (await analytics.context(T, 'all', {})).today;
-    lookups = new LookupsService(db, { getAccess: async () => rights } as any, { enabledModules: async () => modules } as any, analytics, new InsightsService(analytics), {} as any, {} as any);
+    lookups = new LookupsService(db, { getAccess: async () => rights } as any, { enabledModules: async () => modules } as any, analytics, new InsightsService(analytics), {} as any, {} as any, { summary: async (c: any, amounts: boolean) => { seen = { branches: c.branches, amounts }; return { amounts, now: { closed: 4, days: 6 }, templates: [{ name: 'Rice', closed: 4, days: 6.04, came: 400, missing: 5, share: 0.0125 }], steps: [], places: null }; } } as any);
     const ai = { ask: async (_t: string, prompt: string, o: any) => { asked.push({ prompt, system: o.system }); if (!connected) throw new Error('NOT_CONNECTED'); const r = replies.shift(); if (r instanceof Error) throw r; return { text: typeof r === 'string' ? r : JSON.stringify(r) }; } };
     s = new AssistantService(repo(AssistantQuestion), lookups, ai as any, { resolve: async () => (connected ? { provider: 'anthropic' } : null) } as any, { record: jest.fn() } as any);
   });
@@ -53,6 +54,19 @@ describe('Ask Atlas (real database)', () => {
     modules = new Set(['reports', 'analytics', 'warnings', 'assistant', 'products', 'customers', 'orders', 'inventory', 'invoices', 'shipments', 'fleet', 'costs', 'locations']);
     connected = true; replies = []; asked = [];
     await sold(1, 1_250_000); await sold(400, 1);
+  });
+
+  it('looks up processes, only with the module, the right and the branches for it', async () => {
+    expect(lookups.names(await lookups.asker(user()))).not.toContain('processes');
+    modules.add('plans');
+    rights.set('processes.view', [KANO]);
+    const r = await run('processes');
+    expect(seen).toEqual({ branches: [KANO], amounts: true });
+    expect(r.rows).toEqual([['Rice', '4', '6 days', '400', '5', '1.3%']]);
+    rights.delete('analytics.stock');
+    expect((await run('processes')).headers).toEqual(['Template', 'Closed', 'Usually takes']);
+    rights.delete('processes.view');
+    expect(lookups.names(await lookups.asker(user()))).not.toContain('processes');
   });
 
   it('chooses, looks up, and puts into words; the AI never sees a figure before it chose', async () => {

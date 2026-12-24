@@ -53,7 +53,7 @@ export class RunsService {
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
-    private readonly plans: PlansService,
+    readonly plans: PlansService,
     private readonly processes: ProcessesService,
   ) {}
 

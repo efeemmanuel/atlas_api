@@ -19,6 +19,7 @@ import { EmployeesService } from '../employees/employees.service';
 import { ReceiptsService } from '../inventory/receipts.service';
 import { StockQueriesService } from '../inventory/stock-queries.service';
 import { RunsService } from '../processes/runs.service';
+import { WatchService } from '../processes/watch.service';
 import { RoutesService } from '../routes/routes.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { LocationsService } from '../locations/locations.service';
@@ -67,6 +68,7 @@ export class ExportsService {
     private readonly employees: EmployeesService,
     private readonly costs: CostsService,
     private readonly analytics: AnalyticsService,
+    private readonly watch: WatchService,
     private readonly invoices: InvoicesService,
     private readonly routes: RoutesService,
     private readonly plans: RunsService,
@@ -123,6 +125,7 @@ export class ExportsService {
         return this.invoices.list(t, q, scope);
       case 'analytics': return all((await this.analytics.figures(access, await this.analytics.context(t, scope, q))).rows);
       case 'analytics-list': return this.analytics.rank(access, await this.analytics.context(t, scope, q), q);
+      case 'analytics-processes': return all((await this.watch.figures(user, q, scope)).templates);
       case 'analytics-trips': return all(await this.analytics.trips(access, await this.analytics.context(t, scope, q), q.of));
     }
   }

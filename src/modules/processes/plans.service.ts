@@ -107,7 +107,7 @@ export class PlansService {
   }
 
   /** What may be used now: in the branch's warehouses, not set aside, not expired or recalled. */
-  private async free(tenantId: string, branchId: string, ids: string[]) {
+  async free(tenantId: string, branchId: string, ids: string[]) {
     const rows: { id: string; free: number }[] = ids.length ? await this.db.query(
       `SELECT s.product_id AS id, sum(greatest(s.on_hand - s.reserved, 0))::float8 AS free FROM stock_balances s JOIN locations l ON l.id = s.location_id AND l.tenant_id = s.tenant_id LEFT JOIN batches b ON b.id = s.batch_id
         WHERE s.tenant_id = $1 AND l.branch_id = $2 AND s.product_id = ANY($3::uuid[]) AND (b.id IS NULL OR (b.status::text = 'active' AND (b.expires_at IS NULL OR b.expires_at >= current_date))) GROUP BY 1`,

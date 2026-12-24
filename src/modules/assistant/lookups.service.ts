@@ -16,6 +16,7 @@ import { AccessMap } from '../analytics/rights';
 import { daysBetween } from '../billing/days';
 import { InvoicesService } from '../invoices/invoices.service';
 import { MatchingService } from '../matching/matching.service';
+import { WatchService } from '../processes/watch.service';
 import { SettingsService } from '../settings/settings.service';
 
 export interface Found { name: string; title: string; period?: string; headers: string[]; rows: string[][]; note?: string; href?: string }
@@ -46,6 +47,7 @@ export class LookupsService {
     private readonly insights: InsightsService,
     private readonly invoices: InvoicesService,
     private readonly matching: MatchingService,
+    private readonly watch: WatchService,
   ) {}
 
   async asker(user: AuthUser, branchId?: string): Promise<Asker> {
@@ -104,6 +106,22 @@ export class LookupsService {
           name: 'rank', title: `${RANKS[of]}${r.by ? ` by ${SAY[r.by].toLowerCase()}` : ''}`, period: this.span(c), href: '/analytics?tab=sales',
           headers: ['Name', ...(r.by ? [SAY[r.by], ...(c.comparable ? ['Before'] : [])] : []), ...also.map((k) => SAY[k])],
           rows: r.by ? r.data.filter((x) => x[r.by!]).map((x) => [x.name, this.say(a, r.by!, x[r.by!] as number), ...(c.comparable ? [this.say(a, r.by!, x.before ?? 0)] : []), ...also.map((k) => this.say(a, k, x[k] as number))]) : [],
+        };
+      },
+    },
+    processes: {
+      needs: (a) => a.held.has('analytics.view') && a.held.has('processes.view') && a.modules.has('plans'),
+      help: () => `Closed processes (goods in, counted, moved, sent out): how many, how many days they take, what went missing, per template and for the slowest steps. ${PERIOD}. "of": "templates"|"steps"|"warehouses".`,
+      run: async (a, args) => {
+        const c = await this.period(a, args), p = a.access.get('processes.view') ?? [], branches = p === 'all' ? c.branches : c.branches ? c.branches.filter((b) => p.includes(b)) : p;
+        const f = await this.watch.summary({ ...c, branches }, a.held.has('analytics.stock'));
+        const days = (n: number | null) => (n === null ? '' : `${this.num(Math.round(n * 10) / 10)} days`), share = (n?: number | null) => (n == null ? '' : `${Math.round(n * 1000) / 10}%`);
+        const base = { name: 'processes', period: this.span(c), href: '/analytics?tab=processes' };
+        if (args.of === 'steps') return { ...base, title: 'The slowest steps of processes', headers: ['Process', 'Step', 'Usually takes', 'Times'], rows: f.steps.map((s) => [s.process, s.step, `${this.num(Math.round(s.minutes / 6) / 10)} hours`, this.num(s.times)]) };
+        if (args.of === 'warehouses' && f.places) return { ...base, title: 'Counts of processes by warehouse', headers: ['Warehouse', 'Counts', 'Came up short', 'Units missing'], rows: f.places.map((x) => [x.name, this.num(x.counts), this.num(x.short), this.num(x.missing)]) };
+        return {
+          ...base, title: 'Closed processes', headers: ['Template', 'Closed', 'Usually takes', ...(f.amounts ? ['Units in', 'Units missing', 'Share missing'] : [])],
+          rows: [...f.templates.map((t) => [t.name, this.num(t.closed), days(t.days), ...(f.amounts ? [this.num(t.came!), this.num(t.missing!), share(t.share)] : [])]), ...(f.templates.length > 1 ? [['All together', this.num(f.now.closed), days(f.now.days), ...(f.amounts ? [this.num(f.now.came!), this.num(f.now.missing!), share(f.now.share)] : [])]] : [])].slice(0, 40),
         };
       },
     },

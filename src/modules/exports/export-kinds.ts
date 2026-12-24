@@ -16,7 +16,7 @@ import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { MeasureKey } from '../analytics/measures';
 import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -132,6 +132,10 @@ export const KINDS: Record<ExportName, ExportKind> = {
   'analytics-list': {
     title: 'Analytics side by side', area: 'analytics', module: 'analytics', query: RankQuery,
     columns: [text('Name', 'name'), ...FIGURES],
+  },
+  'analytics-processes': {
+    title: 'Analytics of processes', area: 'analytics', module: 'analytics', query: AnalyticsQuery,
+    columns: [text('Template', 'name'), number('Closed', 'closed'), number('Usual days', 'days'), number('Units in', 'came'), number('Units missing', 'missing'), number('Short when they came in', 'short'), number('Share missing', 'share')],
   },
   'analytics-trips': {
     title: 'Analytics of trips', area: 'analytics', module: 'analytics', query: TripsQuery,
