@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 14;
+export const PERMISSIONS_VERSION = 15;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -209,6 +209,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'processes.approve', area: 'Plans and processes', name: 'Approve processes and check steps', description: "Say yes or no to other people's changes, check finished steps, and switch a process on or off.", module: 'plans' },
   { key: 'processes.start', area: 'Plans and processes', name: 'Make and share plans', description: 'Plan work with a target and a day, change it, share its progress with the customer, or cancel it.', module: 'plans' },
   { key: 'processes.update', area: 'Plans and processes', name: 'Move plans along', description: 'Mark steps done or skipped, add notes, report problems and link records.', module: 'plans' },
+  { key: 'processes.open', area: 'Plans and processes', name: 'Open processes', description: 'Look at a draft somebody else wrote and open it, so its goods can come in.', module: 'plans', since: 15, from: ['processes.start'], needs: ['processes.view'] },
+  { key: 'processes.count', area: 'Plans and processes', name: 'Count the goods of a process', description: 'Write down how many there are. They are not told how many there should be.', module: 'plans', since: 15, from: ['processes.update'], needs: ['processes.view'] },
+  { key: 'processes.close', area: 'Plans and processes', name: 'Close processes', description: 'End a process when everything was counted, hear about missing goods, and note when they were paid for.', module: 'plans', since: 15, from: ['processes.approve'], needs: ['processes.view'] },
   { key: 'processes.export', area: 'Plans and processes', name: 'Save plans to a file', description: 'Download plans as an Excel or CSV file. Each download is recorded.', module: 'plans', since: 11, needs: ['processes.view'] },
 
   { key: 'billing.view', area: 'Atlas bills', name: 'View Atlas bills', description: 'See what this business pays for Atlas, its invoices, and get told when one is due.', module: null, from: ['settings.manage'], since: 2 },

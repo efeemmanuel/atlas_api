@@ -4,8 +4,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { SequencesModule } from '../../common/sequences/sequences.module';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessModule } from '../access/access.module';
+import { InventoryModule } from '../inventory/inventory.module';
+import { NoticesModule } from '../notices/notices.module';
 import { ProductionModule } from '../production/production.module';
 import { SettingsModule } from '../settings/settings.module';
+import { ShipmentsModule } from '../shipments/shipments.module';
+import { TransfersModule } from '../transfers/transfers.module';
+import { GoodsController } from './goods.controller';
+import { ProcessCount, ProcessGoods } from './goods.entity';
+import { GoodsService } from './goods.service';
 import { Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion } from './process.entity';
 import { FollowController, ProcessesController, RunsController } from './processes.controller';
 import { PlansService } from './plans.service';
@@ -13,9 +20,9 @@ import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]), AccessModule, ProductionModule, SettingsModule, SequencesModule],
-  controllers: [ProcessesController, RunsController, FollowController],
-  providers: [PlansService, ProcessesService, RunsService],
+  imports: [TypeOrmModule.forFeature([Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent, ProcessCount, ProcessGoods]), AccessModule, InventoryModule, NoticesModule, ProductionModule, ShipmentsModule, TransfersModule, SettingsModule, SequencesModule],
+  controllers: [ProcessesController, RunsController, GoodsController, FollowController],
+  providers: [PlansService, ProcessesService, RunsService, GoodsService],
   exports: [ProcessesService, RunsService],
 })
 export class ProcessesModule implements OnModuleInit {

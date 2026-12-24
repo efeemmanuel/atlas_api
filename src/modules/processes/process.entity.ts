@@ -9,6 +9,7 @@
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
+import type { GoodsKind } from './goods.entity';
 
 /** What can finish a step by itself, and the module it needs. */
 export const MOMENTS = [
@@ -39,10 +40,12 @@ export interface StepDef {
   needsCheck: boolean;
   /** The customer sees it on the shared page. */
   shared: boolean;
+  /** Goods are counted here by one person and approved by another. Left out: nothing is counted. */
+  goods?: GoodsKind | null;
 }
 
 export type VersionStatus = 'waiting' | 'approved' | 'refused' | 'withdrawn' | 'replaced';
-/** Planned: it starts by itself on its day. */
+/** On screen: draft, open, closed. Planned: it starts by itself on its day; one with goods waits until somebody else opens it, and stays open until it is closed. */
 export type RunStatus = 'planned' | 'running' | 'done' | 'cancelled';
 export type StepStatus = 'waiting' | 'active' | 'checking' | 'done' | 'skipped';
 
@@ -163,6 +166,21 @@ export class ProcessRun extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 1000, nullable: true })
   note: string | null;
 
+  /** Its goods are counted from step to step (goods.entity.ts). */
+  @Column({ name: 'has_goods', default: false })
+  hasGoods: boolean;
+
+  /** Bought from a supplier, made by the business itself, or already in the warehouse. */
+  @Column({ name: 'comes_from', type: 'varchar', length: 10, default: 'bought' })
+  comesFrom: 'bought' | 'made' | 'stock';
+
+  @Column({ name: 'supplier_partner_id', type: 'uuid', nullable: true })
+  supplierPartnerId: string | null;
+
+  @Column({ name: 'closed_by', type: 'uuid', nullable: true })
+  closedBy: string | null;
+
+  /** Who made it; for a draft with goods, whoever wrote down the numbers last. */
   @Column({ name: 'started_by', type: 'uuid', nullable: true })
   startedBy: string | null;
 
@@ -198,6 +216,9 @@ export class ProcessRunStep extends TenantBaseEntity {
 
   @Column({ name: 'needs_check', default: false })
   needsCheck: boolean;
+
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  goods: GoodsKind | null;
 
   @Column({ default: false })
   shared: boolean;
@@ -247,7 +268,7 @@ export class ProcessRunLink extends TenantBaseEntity {
   label: string;
 }
 
-export type RunEventKind = 'planned' | 'changed' | 'started' | 'done' | 'checked' | 'sent_back' | 'skipped' | 'reopened' | 'note' | 'problem' | 'solved' | 'linked' | 'unlinked' | 'finished' | 'cancelled' | 'shared' | 'unshared';
+export type RunEventKind = 'planned' | 'changed' | 'started' | 'done' | 'checked' | 'sent_back' | 'skipped' | 'reopened' | 'note' | 'problem' | 'solved' | 'linked' | 'unlinked' | 'finished' | 'closed' | 'counted' | 'recount' | 'approved' | 'asked' | 'dropped' | 'joined' | 'paid' | 'unpaid' | 'cancelled' | 'shared' | 'unshared';
 
 @Entity('process_run_events')
 @Index(['runId', 'at'])

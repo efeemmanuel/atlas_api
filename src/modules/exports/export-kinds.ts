@@ -16,7 +16,7 @@ import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { MeasureKey } from '../analytics/measures';
 import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'analytics', 'analytics-list', 'analytics-trips'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -89,7 +89,13 @@ export const KINDS: Record<ExportName, ExportKind> = {
   },
   plans: {
     title: 'Plans', area: 'processes', module: 'plans', query: ListRunsQuery, names: { branches: ['branchId'] },
-    columns: [text('Number', 'number'), text('Name', 'title'), text('Process', 'process'), text('Branch', (r, n) => n('branches', r.branchId)), text('Goods', (r) => r.goods.map((g: Row) => `${g.planned} ${g.unit} ${g.name}`.replace(/\s+/g, ' ').trim()).join(', ')), status(), day('Starts', 'startsOn'), day('Expected end', 'endsOn'), day('Finish by', 'dueOn'), day('Finished', 'finishedAt'), number('Steps', 'steps'), number('Steps finished', 'finished'), text('Now', 'step'), yes('Late', 'late'), yes('Problem', 'problem')],
+    columns: [text('Number', 'number'), text('Name', 'title'), text('Process', 'process'), text('Branch', (r, n) => n('branches', r.branchId)), text('Goods', (r) => r.goods.map((g: Row) => `${g.planned ?? ''} ${g.unit} ${g.name}`.replace(/\s+/g, ' ').trim()).join(', ')), text('Status', (r) => ({ planned: 'Draft', running: 'Open', done: 'Closed' })[r.status as string] ?? words(r.status)), day('Starts', 'startsOn'), day('Expected end', 'endsOn'), day('Finish by', 'dueOn'), day('Finished', 'finishedAt'), number('Steps', 'steps'), number('Steps finished', 'finished'), text('Now', 'step'), yes('Late', 'late'), yes('Problem', 'problem')],
+  },
+  'process-counts': {
+    title: 'Counts and gaps', area: 'processes', module: 'plans', query: ListRunsQuery, names: { branches: ['branchId'], locations: ['locationId'] },
+    columns: [text('Process', 'number'), text('Name', 'title'), text('Step', 'step'), text('Branch', (r, n) => n('branches', r.branchId)), text('Warehouse', (r, n) => n('locations', r.locationId)), text('Order', 'order'), text('Product', 'product'), text('Unit', 'unit'),
+      number('Expected', 'expected'), number('Counted', 'counted'), number('Difference', 'gap'), text('Counted by', 'countedBy'), day('Counted on', 'countedAt'), text('Approved by', 'approvedBy'), day('Approved on', 'approvedAt'), number('Times counted', 'times'),
+      text('Reason', 'reason'), text('Who pays', (r) => (r.payer === 'business' ? 'The business' : words(r.payer))), text('Name of who pays', 'payerName'), number('Amount to pay', 'payAmount'), day('Paid on', 'paidAt')],
   },
   transfers: {
     title: 'Transfers', area: 'transfers', module: 'transfers', query: ListTransfersQuery, names: { locations: ['sourceLocationId', 'destinationLocationId'] },

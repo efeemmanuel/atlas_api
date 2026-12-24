@@ -8,7 +8,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -18,9 +18,12 @@ import { SettingsService } from '../settings/settings.service';
 import { actualsOf, Facts, factsOf, shipmentsOf } from './facts';
 import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
 import { LinkType, PlannedGoods, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion, RunEventKind, StepDef } from './process.entity';
+import { openCounts } from './goods.book';
+import { ProcessCount, ProcessGoods } from './goods.entity';
+import { goodsView } from './goods.view';
 import { ProcessErrors } from './processes.errors';
 import { PlansService, TimedStep } from './plans.service';
-import { namesOf, othersCanApprove, ProcessesService } from './processes.service';
+import { namesOf, othersCan, othersCanApprove, ProcessesService } from './processes.service';
 
 const MINUTE = 60_000;
 /** Where each kind of record lives, who may see it, and the lines to plan the goods from. */
@@ -38,7 +41,8 @@ const open = (s: ProcessRunStep) => s.status !== 'done' && s.status !== 'skipped
 const LATE = `(r.status = 'running' AND (r.due_on < (now() AT TIME ZONE os.timezone)::date OR EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.status IN ('active','checking') AND x.planned_at < now())))`;
 const PROBLEM = `(r.status = 'running' AND EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.problem IS NOT NULL))`;
 const CHECKING = `(r.status = 'running' AND EXISTS (SELECT 1 FROM process_run_steps x WHERE x.run_id = r.id AND x.status = 'checking'))`;
-const SHOW: Record<string, string> = { open: ACTIVE, planned: `r.status = 'planned'`, running: `r.status = 'running'`, late: LATE, problem: PROBLEM, checking: CHECKING, done: `r.status = 'done'`, cancelled: `r.status = 'cancelled'` };
+const COUNTS = (status: string) => `(r.status = 'running' AND EXISTS (SELECT 1 FROM process_counts c WHERE c.run_id = r.id AND c.status = '${status}'))`;
+const SHOW: Record<string, string> = { open: ACTIVE, to_count: COUNTS('open'), to_approve: COUNTS('counted'), planned: `r.status = 'planned'`, running: `r.status = 'running'`, late: LATE, problem: PROBLEM, checking: CHECKING, done: `r.status = 'done'`, cancelled: `r.status = 'cancelled'` };
 
 @Injectable()
 export class RunsService {
@@ -59,12 +63,14 @@ export class RunsService {
     const params: unknown[] = [tenantId];
     const where = ['r.tenant_id = $1'];
     const add = (sql: (n: string) => string, value: unknown) => where.push(sql(`$${params.push(value)}`));
-    if (scope !== 'all') add((n) => `r.branch_id = ANY(${n})`, scope);
-    if (branchId) add((n) => `r.branch_id = ${n}`, branchId);
+    // Goods on their way to a branch are its business too.
+    if (scope !== 'all') add((n) => `(r.branch_id = ANY(${n}) OR EXISTS (SELECT 1 FROM process_counts c WHERE c.run_id = r.id AND c.branch_id = ANY(${n})))`, scope);
+    if (branchId) add((n) => `(r.branch_id = ${n} OR EXISTS (SELECT 1 FROM process_counts c WHERE c.run_id = r.id AND c.branch_id = ${n}))`, branchId);
     return { params, where, add };
   }
 
-  async list(tenantId: string, q: ListRunsQuery, scope: BranchScope) {
+  async list(user: AuthUser, q: ListRunsQuery, scope: BranchScope) {
+    const tenantId = user.tenantId;
     const { params, where, add } = this.filter(tenantId, scope, q.branchId);
     if (q.q) add((n) => `(r.title ILIKE ${n} OR r.number ILIKE ${n} OR p.name ILIKE ${n} OR EXISTS (SELECT 1 FROM process_run_links k WHERE k.run_id = r.id AND k.label ILIKE ${n}))`, `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     if (q.processId) add((n) => `r.process_id = ${n}`, q.processId);
@@ -77,7 +83,8 @@ export class RunsService {
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
     const data = await this.db.query(
       `SELECT r.id, r.number, r.title, r.status, r.branch_id AS "branchId", coalesce(r.starts_on, (r.created_at AT TIME ZONE os.timezone)::date)::text AS "startsOn", r.due_on::text AS "dueOn",
-              (SELECT (max(x.planned_at) AT TIME ZONE os.timezone)::date::text FROM process_run_steps x WHERE x.run_id = r.id) AS "endsOn", coalesce(r.begun_at, r.created_at) AS "startedAt", r.finished_at AS "finishedAt", p.name AS process, r.goods,
+              (SELECT (max(x.planned_at) AT TIME ZONE os.timezone)::date::text FROM process_run_steps x WHERE x.run_id = r.id) AS "endsOn", coalesce(r.begun_at, r.created_at) AS "startedAt", r.finished_at AS "finishedAt", p.name AS process, r.has_goods AS "hasGoods", r.started_by AS "startedBy", EXISTS (SELECT 1 FROM process_counts c WHERE c.run_id = r.id AND c.kind = 'in' AND c.status = 'open') AS "comingIn", r.goods,
+              ${COUNTS('open')} AS "toCount", ${COUNTS('counted')} AS "toApprove",
               ${LATE} AS late, ${PROBLEM} AS problem, ${CHECKING} AS checking,
               (SELECT count(*)::int FROM process_run_steps x WHERE x.run_id = r.id) AS steps,
               (SELECT count(*)::int FROM process_run_steps x WHERE x.run_id = r.id AND x.status IN ('done','skipped')) AS finished,
@@ -85,6 +92,25 @@ export class RunsService {
          ${from} ORDER BY ${ACTIVE} DESC, CASE WHEN ${ACTIVE} THEN r.due_on END, r.created_at DESC, r.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
       params,
     );
+    // How many should come isn't told to whoever may still count them.
+    const counts = (await this.access.getAccess(tenantId, user.userId)).has('processes.count');
+    const rows = data.map(({ comingIn, startedBy, ...r }: any) => ({ ...r, goods: comingIn && counts && startedBy !== user.userId ? r.goods.map((g: PlannedGoods) => ({ ...g, planned: null })) : r.goods }));
+    return { data: rows, total, page: q.page, limit: q.limit };
+  }
+
+  /** Every approved count, line by line: what should have been there, what was, who counted and who agreed. For the file. */
+  async counts(user: AuthUser, q: ListRunsQuery, scope: BranchScope) {
+    const { params, where, add } = this.filter(user.tenantId, scope, q.branchId);
+    if (q.q) add((n) => `(r.title ILIKE ${n} OR r.number ILIKE ${n})`, `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    if (q.processId) add((n) => `r.process_id = ${n}`, q.processId);
+    if (q.show) where.push(SHOW[q.show]);
+    const from = `FROM process_counts c JOIN process_runs r ON r.id = c.run_id JOIN process_run_steps s ON s.id = c.step_id JOIN organisation_settings os ON os.tenant_id = r.tenant_id CROSS JOIN LATERAL jsonb_array_elements(c.lines) l WHERE c.status = 'approved' AND ${where.join(' AND ')}`;
+    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
+    const data = await this.db.query(
+      `SELECT r.number, r.title, s.name AS step, c.branch_id AS "branchId", c.location_id AS "locationId", (SELECT number FROM orders WHERE id = c.order_id AND tenant_id = c.tenant_id) AS "order", l->>'name' AS product, l->>'unit' AS unit, (l->>'expected')::float8 AS expected, (l->>'counted')::float8 AS counted,
+              round((l->>'counted')::numeric - (l->>'expected')::numeric, 3)::float8 AS gap, (SELECT full_name FROM users WHERE id = c.counted_by) AS "countedBy", c.counted_at AS "countedAt", (SELECT full_name FROM users WHERE id = c.approved_by) AS "approvedBy", c.approved_at AS "approvedAt",
+              jsonb_array_length(c.rounds) + 1 AS times, c.gap_reason AS reason, c.payer, c.payer_name AS "payerName", c.pay_amount::float8 AS "payAmount", c.paid_at AS "paidAt"
+         ${from} ORDER BY c.approved_at DESC, c.id, l->>'name' LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
     return { data, total, page: q.page, limit: q.limit };
   }
 
@@ -113,9 +139,9 @@ export class RunsService {
 
   async get(user: AuthUser, id: string, scope: BranchScope) {
     const m = this.db.manager;
-    await this.find(m, user.tenantId, id, scope);
+    await this.look(m, user.tenantId, id, scope);
     await this.syncOne(id);
-    const run = await this.find(m, user.tenantId, id, scope);
+    const run = await this.look(m, user.tenantId, id, scope);
     const held = await this.access.getAccess(user.tenantId, user.userId);
     const [steps, links, events, version, process, actual, lone, shipments] = await Promise.all([
       m.find(ProcessRunStep, { where: { runId: id }, order: { position: 'ASC' } }),
@@ -128,15 +154,18 @@ export class RunsService {
       held.has('shipments.view') ? shipmentsOf(m, id) : [],
     ]);
     const name = await namesOf(m, user.tenantId, [run.startedBy, ...steps.map((s) => s.doneBy), ...events.map((e) => e.actorId)]);
+    const goods = await goodsView(m, user, run, held, steps);
+    const hides = !!goods?.hidesPlanned;
     const place = run.locationId ? await m.query(`SELECT name FROM locations WHERE id = $1 AND tenant_id = $2`, [run.locationId, user.tenantId]) : [];
     return {
       id, number: run.number, title: run.title, status: run.status, branchId: run.branchId, startsOn: run.startsOn, dueOn: run.dueOn, note: run.note, startedAt: run.begunAt ?? run.createdAt, startedBy: name(run.startedBy), finishedAt: run.finishedAt,
       process: { id: process.id, name: version.name, version: version.version },
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
-      goods: run.goods.map((g) => ({ ...g, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), productId: g.productId, name: g.name })),
+      hasGoods: run.hasGoods, counting: goods,
+      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), productId: g.productId, name: g.name })),
       steps: steps.map((s) => ({
-        id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
+        id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, goods: s.goods, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
         doneBy: name(s.doneBy), automatic: s.automatic, problem: s.problem, problemAt: s.problemAt,
         late: !!s.plannedAt && s.status !== 'skipped' && (s.doneAt ?? (run.status === 'running' ? new Date() : s.plannedAt)) > s.plannedAt,
         /** Checking your own step is only possible when nobody else can. */
@@ -145,7 +174,7 @@ export class RunsService {
       /** What drives for it: linked, or of a linked order or transfer. */
       shipments,
       links: links.map((l) => ({ id: l.id, recordType: l.recordType, recordId: l.recordId, label: l.label })),
-      history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: e.note, by: name(e.actorId), at: e.at })),
+      history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: hides && e.kind === 'changed' ? null : e.note, by: name(e.actorId), at: e.at })),
       shareUrl: run.shareToken && this.shareUrl(run.shareToken),
     };
   }
@@ -186,16 +215,22 @@ export class RunsService {
     const v = await this.version(this.db.manager, p);
     const plan = await this.plans.estimate(user, { branchId: dto.branchId, goods, steps: v.steps, versionId: v.id, startsOn: dto.startsOn ?? null, dueOn: dto.dueOn ?? null });
 
+    const counted = v.steps.some((s) => s.goods);
+    if (counted && !dto.locationId) throw ProcessErrors.placeNeeded();
+    if (dto.supplierPartnerId && !(await this.db.query(`SELECT 1 FROM partners WHERE id = $1 AND tenant_id = $2 AND is_supplier`, [dto.supplierPartnerId, user.tenantId])).length) throw ProcessErrors.recordNotFound();
+    // With goods it is a draft first: somebody else opens it.
+    const waits = later || counted;
+
     const id = await this.db.transaction(async (m) => {
       const run = await m.save(ProcessRun, m.create(ProcessRun, {
         tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'RUN', m), processId: p.id, versionId: v.id, branchId: dto.branchId, title: dto.title,
-        status: later ? 'planned' : 'running', startsOn: dto.startsOn ?? today, begunAt: later ? null : new Date(), dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null, startedBy: user.userId,
+        status: waits ? 'planned' : 'running', startsOn: dto.startsOn ?? today, begunAt: waits ? null : new Date(), hasGoods: counted, comesFrom: dto.comesFrom ?? 'bought', supplierPartnerId: dto.supplierPartnerId ?? null, dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null, startedBy: user.userId,
       }));
       await m.save(ProcessRunStep, plan.steps.map(({ from: _, ...s }, position) => m.create(ProcessRunStep, { tenantId: user.tenantId, runId: run.id, position, ...s })));
       if (links.length) await m.save(ProcessRunLink, links.map((l) => m.create(ProcessRunLink, { tenantId: user.tenantId, runId: run.id, recordType: l.recordType, recordId: l.recordId, label: l.label })));
-      await this.note(m, run, later ? 'planned' : 'started', null, null, user.userId);
-      await this.log(m, user, later ? 'process_run.planned' : 'process_run.started', run, { process: p.number, version: v.version });
-      if (!later) await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
+      await this.note(m, run, waits ? 'planned' : 'started', null, null, user.userId);
+      await this.log(m, user, waits ? 'process_run.planned' : 'process_run.started', run, { process: p.number, version: v.version });
+      if (!waits) await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
       return run.id;
     });
     return this.get(user, id, 'all');
@@ -219,7 +254,8 @@ export class RunsService {
   async needs(user: AuthUser, id: string, scope: BranchScope) {
     const m = this.db.manager;
     const run = await this.find(m, user.tenantId, id, scope);
-    if (run.status !== 'planned' && run.status !== 'running') return null;
+    // One with goods has its own figures (goods.view.ts), and what is still to come may be hidden.
+    if ((run.status !== 'planned' && run.status !== 'running') || run.hasGoods) return null;
     const [steps, actual] = await Promise.all([m.find(ProcessRunStep, { where: { runId: id }, order: { position: 'ASC' } }), actualsOf(m, id)]);
     // Only what is still ahead: goods that were made need no materials, goods that left need no vehicle.
     const ahead = steps.filter(open);
@@ -246,11 +282,15 @@ export class RunsService {
     }
     await this.db.transaction(async (m) => {
       const run = await this.going(m, user, runId, scope);
+      const same = (a: PlannedGoods[], b: PlannedGoods[]) => a.length === b.length && a.every((g) => b.some((x) => x.productId === g.productId && x.planned === g.planned));
+      if (run.hasGoods && !dto.locationId) throw ProcessErrors.placeNeeded();
+      if (run.hasGoods && run.status === 'running' && (!same(run.goods, goods) || run.locationId !== dto.locationId)) throw ProcessErrors.goodsFixed();
       // The day it started is history.
       const startsOn = run.status === 'planned' ? (dto.startsOn ?? today) : run.startsOn;
       if (startsOn && dto.dueOn && dto.dueOn < startsOn) throw ProcessErrors.endsBeforeStart();
       const before = { title: run.title, startsOn: run.startsOn, dueOn: run.dueOn, goods: run.goods.map((g) => `${g.planned} ${g.unit} ${g.name}`.trim()) };
       Object.assign(run, { title: dto.title, startsOn, dueOn: dto.dueOn ?? null, goods, locationId: dto.locationId ?? null, plannedVehicles: dto.plannedVehicles ?? null, note: dto.note ?? null });
+      if (run.hasGoods && run.status === 'planned') Object.assign(run, { comesFrom: dto.comesFrom ?? run.comesFrom, supplierPartnerId: dto.supplierPartnerId ?? null, startedBy: user.userId });
       await m.save(ProcessRun, run);
       if (run.status === 'planned') for (const [position, s] of steps.entries()) await m.update(ProcessRunStep, { runId, position }, { minutes: s.minutes, plannedAt: s.plannedAt });
       const after = { title: run.title, startsOn, dueOn: run.dueOn, goods: goods.map((g) => `${g.planned} ${g.unit} ${g.name}`.trim()) };
@@ -262,7 +302,7 @@ export class RunsService {
       ].filter(Boolean).join('. ');
       await this.note(m, run, 'changed', null, said.slice(0, 500) || null, user.userId);
       await this.log(m, user, 'process_run.changed', run, { before, after });
-      if (run.status === 'planned' && startsOn && startsOn <= today) await this.beginIn(m, run, user);
+      if (run.status === 'planned' && !run.hasGoods && startsOn && startsOn <= today) await this.beginIn(m, run, user);
       else if (run.status === 'running') await this.moveOn(m, run, (await factsOf(m, [runId])).get(runId));
     });
     return this.get(user, runId, scope);
@@ -273,12 +313,23 @@ export class RunsService {
     await this.db.transaction(async (m) => {
       const run = await this.find(m, user.tenantId, runId, scope, true);
       if (run.status !== 'planned') throw ProcessErrors.begun();
+      if (run.hasGoods) await this.mayOpen(m, user, run);
+      else { const may = await this.access.requireScope(user, 'processes.start'); if (may !== 'all' && !may.includes(run.branchId)) throw ProcessErrors.branch(); }
       await this.beginIn(m, run, user);
     });
     return this.get(user, runId, scope);
   }
 
   /** It starts now, so its times count from now. `user` null: its day came. */
+  /** Opening a process with goods is agreeing with what somebody else wrote down. */
+  private async mayOpen(m: EntityManager, user: AuthUser, run: ProcessRun) {
+    const scope = await this.access.requireScope(user, 'processes.open');
+    if (scope !== 'all' && !scope.includes(run.branchId)) throw ProcessErrors.branch();
+    if (run.startedBy === user.userId && (await othersCan(m, user.tenantId, user.userId, 'processes.open', run.branchId))) throw ProcessErrors.ownDraft();
+    if (!run.locationId) throw ProcessErrors.placeNeeded();
+    if (!run.goods.length && !(await m.exists(ProcessGoods, { where: { runId: run.id } }))) throw ProcessErrors.goodsNeeded();
+  }
+
   private async beginIn(m: EntityManager, run: ProcessRun, user: AuthUser | null) {
     Object.assign(run, { status: 'running', begunAt: new Date(), startsOn: await this.plans.today(run.tenantId, m) });
     await m.save(ProcessRun, run);
@@ -294,7 +345,7 @@ export class RunsService {
     if (!p.currentVersionId) throw ProcessErrors.notApproved();
     return m.findOneByOrFail(ProcessVersion, { id: p.currentVersionId });
   }
-  private async assertPlace(tenantId: string, id: string) {
+  async assertPlace(tenantId: string, id: string) {
     if (!(await this.db.query(`SELECT 1 FROM locations WHERE id = $1 AND tenant_id = $2`, [id, tenantId])).length) throw ProcessErrors.locationNotFound();
   }
   private async about(user: AuthUser, dto: EstimateDto) {
@@ -363,8 +414,13 @@ export class RunsService {
       const need = (ok: boolean) => { if (!ok) throw ProcessErrors.notNow(); };
       if (['send_back', 'skip', 'reopen', 'problem', 'note'].includes(action) && !note) throw ProcessErrors.noteNeeded();
 
+      const counts = s.goods ? (await m.findBy(ProcessCount, { runId, stepId })).filter((c) => c.status !== 'cancelled') : [];
+      const waiting = counts.some((c) => c.status !== 'approved');
+
       if (action === 'done') {
         need(s.status === 'active');
+        if (s.goods === 'in' || s.goods === 'count' || (s.goods && !counts.length)) throw ProcessErrors.byCounting();
+        if (waiting) throw ProcessErrors.countOpen();
         if (s.doneWhen && !note) throw ProcessErrors.noteNeeded(); // moved ahead of the real record: say why
         await m.update(ProcessRunStep, s.id, { status: s.needsCheck ? 'checking' : 'done', doneAt: now, doneBy: user.userId, automatic: false });
         await say('done');
@@ -375,6 +431,10 @@ export class RunsService {
         await say(action === 'check' ? 'checked' : 'sent_back');
       } else if (action === 'skip') {
         need(open(s) && s.status !== 'checking');
+        // Goods on the road, or counted already, can't be passed by.
+        if (counts.some((c) => c.status === 'counted' || (c.status === 'open' && (c.kind === 'arrive' || c.rounds.length)))) throw ProcessErrors.countOpen();
+        if (s.goods === 'in' && !counts.some((c) => c.status === 'approved') && !(await m.exists(ProcessGoods, { where: { runId } }))) throw ProcessErrors.goodsNeeded();
+        if (waiting) await m.update(ProcessCount, { runId, stepId, status: 'open' }, { status: 'cancelled' });
         await m.update(ProcessRunStep, s.id, { status: 'skipped', doneAt: now, doneBy: user.userId, problem: null, problemAt: null });
         await say('skipped');
       } else if (action === 'reopen') {
@@ -382,6 +442,7 @@ export class RunsService {
         if (s.automatic) throw ProcessErrors.followsRecord();
         await m.update(ProcessRunStep, s.id, { status: 'waiting', startedAt: null, doneAt: null, doneBy: null });
         // Whatever was current behind it waits its turn again.
+        if (run.hasGoods && (await m.exists(ProcessCount, { where: [{ runId, status: 'open' }, { runId, status: 'counted' }] }))) throw ProcessErrors.countOpen();
         for (const later of steps.filter((x) => x.position > s.position && x.status === 'active')) await m.update(ProcessRunStep, later.id, { status: 'waiting', startedAt: null });
         await say('reopened');
       } else if (action === 'problem') {
@@ -400,7 +461,7 @@ export class RunsService {
   }
 
   /** Finishes steps whose real event happened, then makes the first open step the current one, or ends the job. */
-  private async moveOn(m: EntityManager, run: ProcessRun, facts: Facts = {}) {
+  async moveOn(m: EntityManager, run: ProcessRun, facts: Facts = {}) {
     const steps = await m.find(ProcessRunStep, { where: { runId: run.id }, order: { position: 'ASC' } });
     let changed = false;
     for (const s of steps) {
@@ -414,10 +475,13 @@ export class RunsService {
     }
     const next = steps.find(open);
     if (next?.status === 'waiting') {
-      await m.update(ProcessRunStep, next.id, { status: 'active', startedAt: new Date() });
+      next.startedAt = new Date();
+      await m.update(ProcessRunStep, next.id, { status: 'active', startedAt: next.startedAt });
       changed = true;
     }
-    if (!next) {
+    if (next?.goods && (await openCounts(m, run, next)).length) changed = true;
+    // One with goods stays open until somebody closes it.
+    if (!next && !run.hasGoods) {
       await m.update(ProcessRun, run.id, { status: 'done', finishedAt: new Date() });
       await this.note(m, run, 'finished', null, null, null);
       changed = true;
@@ -439,7 +503,7 @@ export class RunsService {
 
   /** Every minute: plans whose day came, and those whose real records moved. */
   async syncAll() {
-    const due: { id: string }[] = await this.db.query(`SELECT r.id FROM process_runs r JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE r.status = 'planned' AND r.starts_on <= (now() AT TIME ZONE os.timezone)::date`);
+    const due: { id: string }[] = await this.db.query(`SELECT r.id FROM process_runs r JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE r.status = 'planned' AND NOT r.has_goods AND r.starts_on <= (now() AT TIME ZONE os.timezone)::date`);
     for (const d of due) await this.db.transaction(async (m) => {
       const run = await m.findOne(ProcessRun, { where: { id: d.id, status: 'planned' }, lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' } });
       if (run) await this.beginIn(m, run, null);
@@ -495,6 +559,8 @@ export class RunsService {
   async cancel(user: AuthUser, runId: string, reason: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
       const run = await this.going(m, user, runId, scope);
+      if (run.hasGoods && (await m.exists(ProcessGoods, { where: { runId } }))) throw ProcessErrors.goodsMoved();
+      await m.update(ProcessCount, { runId }, { status: 'cancelled' });
       await m.update(ProcessRun, runId, { status: 'cancelled', finishedAt: new Date() });
       await this.note(m, run, 'cancelled', null, reason, user.userId);
       await this.log(m, user, 'process_run.cancelled', run, { reason });
@@ -504,7 +570,13 @@ export class RunsService {
 
   // ==================================================================== helpers
 
-  private async find(m: EntityManager, tenantId: string, id: string, scope: BranchScope, lock = false) {
+  /** For looking only: also for whoever has to count goods of it in their own branch. */
+  private async look(m: EntityManager, tenantId: string, id: string, scope: BranchScope) {
+    const run = await this.find(m, tenantId, id, 'all');
+    if (scope !== 'all' && !scope.includes(run.branchId) && !(await m.exists(ProcessCount, { where: { runId: id, branchId: In(scope) } }))) throw ProcessErrors.runNotFound();
+    return run;
+  }
+  async find(m: EntityManager, tenantId: string, id: string, scope: BranchScope, lock = false) {
     const run = await m.findOne(ProcessRun, { where: { id, tenantId }, ...(lock && { lock: { mode: 'pessimistic_write' as const } }) });
     if (!run || (scope !== 'all' && !scope.includes(run.branchId))) throw ProcessErrors.runNotFound();
     return run;
@@ -516,10 +588,10 @@ export class RunsService {
     return run;
   }
   /** clock_timestamp keeps the order of things that happen in one go. */
-  private note(m: EntityManager, run: ProcessRun, kind: RunEventKind, about: string | null, note: string | null, actorId: string | null) {
+  note(m: EntityManager, run: ProcessRun, kind: RunEventKind, about: string | null, note: string | null, actorId: string | null) {
     return m.query(`INSERT INTO process_run_events (tenant_id, run_id, kind, about, note, actor_id, at) VALUES ($1,$2,$3,$4,$5,$6,clock_timestamp())`, [run.tenantId, run.id, kind, about, note, actorId]);
   }
-  private log(m: EntityManager, user: AuthUser, action: string, run: ProcessRun, details: Record<string, unknown> = {}) {
+  log(m: EntityManager, user: AuthUser, action: string, run: ProcessRun, details: Record<string, unknown> = {}) {
     return this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action, entityType: 'process_run', entityId: run.id, details: { number: run.number, ...details } }, m);
   }
 }

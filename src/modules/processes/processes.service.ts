@@ -13,6 +13,7 @@ import { SequencesService } from '../../common/sequences/sequences';
 import { SettingsService } from '../settings/settings.service';
 import { ListProcessesQuery, SaveProcessDto } from './process.dto';
 import { MOMENTS, Process, ProcessVersion, StepDef, VersionStatus } from './process.entity';
+import { GOODS_KINDS } from './goods.entity';
 import { ProcessErrors } from './processes.errors';
 import { Template, TEMPLATES } from './templates';
 
@@ -27,15 +28,16 @@ export async function namesOf(db: DataSource | EntityManager, tenantId: string, 
 }
 
 /** Is there an active person, other than this one, who may approve (for this branch)? */
-export async function othersCanApprove(db: DataSource | EntityManager, tenantId: string, userId: string, branchId: string | null = null): Promise<boolean> {
+export async function othersCan(db: DataSource | EntityManager, tenantId: string, userId: string, permission: string, branchId: string | null = null): Promise<boolean> {
   const rows = await db.query(
     `SELECT 1 FROM users u JOIN role_assignments a ON a.user_id = u.id AND a.tenant_id = u.tenant_id JOIN roles r ON r.id = a.role_id
-      WHERE u.tenant_id = $1 AND u.id <> $2 AND u.status = 'active' AND (r.is_system OR r.permissions @> '["processes.approve"]'::jsonb)
+      WHERE u.tenant_id = $1 AND u.id <> $2 AND u.status = 'active' AND (r.is_system OR r.permissions ? $4)
         AND ($3::uuid IS NULL OR a.scope_type = 'tenant' OR $3::uuid = ANY(a.branch_ids)) LIMIT 1`,
-    [tenantId, userId, branchId],
+    [tenantId, userId, branchId, permission],
   );
   return rows.length > 0;
 }
+export const othersCanApprove = (db: DataSource | EntityManager, tenantId: string, userId: string, branchId: string | null = null) => othersCan(db, tenantId, userId, 'processes.approve', branchId);
 
 @Injectable()
 export class ProcessesService {
@@ -50,7 +52,8 @@ export class ProcessesService {
   async options(tenantId: string) {
     const has = await this.modules(tenantId);
     const moments = MOMENTS.filter((m) => has.has(m.module)).map(({ key, name }) => ({ key, name }));
-    return { moments, templates: TEMPLATES.filter((t) => t.needs.every((k) => has.has(k))) };
+    const goods = GOODS_KINDS.filter((g) => has.has(g.module) && has.has('inventory')).map(({ key, name }) => ({ key, name }));
+    return { moments, goods, templates: TEMPLATES.filter((t) => t.needs.every((k) => has.has(k))) };
   }
   /** A ready-made process this business can use. */
   async template(tenantId: string, key: string | undefined): Promise<Template> {
@@ -149,7 +152,13 @@ export class ProcessesService {
 
   private async steps(tenantId: string, dto: SaveProcessDto): Promise<StepDef[]> {
     const has = await this.modules(tenantId);
+    const first = dto.steps.find((s) => s.goods);
+    if (first && first.goods !== 'in') throw ProcessErrors.goodsFirst();
     return dto.steps.map((s) => {
+      const kind = GOODS_KINDS.find((g) => g.key === s.goods);
+      if (kind && !(has.has(kind.module) && has.has('inventory'))) throw ProcessErrors.momentOff(kind.name);
+      // Counting and approving is how such a step ends.
+      if (kind) return { name: s.name, help: s.help ?? null, minutes: s.minutes ?? null, doneWhen: null, needsCheck: false, shared: !!s.shared, goods: kind.key };
       const moment = MOMENTS.find((m) => m.key === s.doneWhen);
       if (moment && !has.has(moment.module)) throw ProcessErrors.momentOff(moment.name);
       return { name: s.name, help: s.help ?? null, minutes: s.minutes ?? null, doneWhen: s.doneWhen ?? null, needsCheck: !!s.needsCheck, shared: !!s.shared };

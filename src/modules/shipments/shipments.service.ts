@@ -153,44 +153,55 @@ export class ShipmentsService {
   // ================================================================= writes
 
   async create(user: AuthUser, dto: CreateShipmentDto, scope: BranchScope = 'all') {
-    if (!!dto.orderId === !!dto.transferId) throw ShipmentErrors.sourceRequired();
-    const country = (await this.settings.getOrganisation(user.tenantId)).country;
-
-    const id = await this.dataSource.transaction(async (manager) => {
-      const plan = dto.orderId
-        ? await this.planFromOrder(manager, user.tenantId, dto.orderId, dto.lines, null)
-        : await this.planFromTransfer(manager, user.tenantId, dto.transferId!, dto.lines);
-      if (scope !== 'all' && !scope.includes(plan.branchId)) throw ShipmentErrors.notFound();
-
-      const shipment = await manager.save(
-        manager.create(Shipment, {
-          tenantId: user.tenantId,
-          number: await this.sequences.next(user.tenantId, 'SHP', manager),
-          branchId: plan.branchId,
-          sourceType: dto.orderId ? ShipmentSource.ORDER : ShipmentSource.TRANSFER,
-          orderId: dto.orderId ?? null,
-          transferId: dto.transferId ?? null,
-          originLocationId: plan.originLocationId,
-          destinationAddress: plan.destinationAddress,
-          destinationLocationId: plan.destinationLocationId,
-          receiverName: dto.receiverName || plan.receiverName,
-          receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : plan.receiverPhone,
-          receiverEmail: dto.receiverEmail?.toLowerCase() ?? null,
-          plannedDispatchAt: dto.plannedDispatchAt ? new Date(dto.plannedDispatchAt) : null,
-          expectedDeliveryFrom: dto.expectedDeliveryFrom ?? plan.expectedDeliveryFrom,
-          expectedDeliveryTo: dto.expectedDeliveryTo ?? plan.expectedDeliveryTo,
-          note: dto.note || null,
-          createdBy: user.userId,
-        }),
-      );
-      await this.saveLines(manager, shipment, plan.lines);
-      if (shipment.transferId) await this.transfers.setShipment(manager, user.tenantId, shipment.transferId, shipment.id);
-      await this.addEvent(manager, user, shipment.id, null, S.DRAFT);
-      return shipment.id;
-    });
+    const { id } = await this.dataSource.transaction((manager) => this.createIn(manager, user, dto, scope));
     const result = await this.get(user.tenantId, id);
     await this.record(user, 'shipment.created', id, { number: result.number, orderId: result.orderId, transferId: result.transferId });
     return result;
+  }
+
+  private async createIn(manager: EntityManager, user: AuthUser, dto: CreateShipmentDto, scope: BranchScope) {
+    if (!!dto.orderId === !!dto.transferId) throw ShipmentErrors.sourceRequired();
+    const country = (await this.settings.getOrganisation(user.tenantId)).country;
+    const plan = dto.orderId
+      ? await this.planFromOrder(manager, user.tenantId, dto.orderId, dto.lines, null)
+      : await this.planFromTransfer(manager, user.tenantId, dto.transferId!, dto.lines);
+    if (scope !== 'all' && !scope.includes(plan.branchId)) throw ShipmentErrors.notFound();
+
+    const shipment = await manager.save(
+      manager.create(Shipment, {
+        tenantId: user.tenantId,
+        number: await this.sequences.next(user.tenantId, 'SHP', manager),
+        branchId: plan.branchId,
+        sourceType: dto.orderId ? ShipmentSource.ORDER : ShipmentSource.TRANSFER,
+        orderId: dto.orderId ?? null,
+        transferId: dto.transferId ?? null,
+        originLocationId: plan.originLocationId,
+        destinationAddress: plan.destinationAddress,
+        destinationLocationId: plan.destinationLocationId,
+        receiverName: dto.receiverName || plan.receiverName,
+        receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : plan.receiverPhone,
+        receiverEmail: dto.receiverEmail?.toLowerCase() ?? null,
+        plannedDispatchAt: dto.plannedDispatchAt ? new Date(dto.plannedDispatchAt) : null,
+        expectedDeliveryFrom: dto.expectedDeliveryFrom ?? plan.expectedDeliveryFrom,
+        expectedDeliveryTo: dto.expectedDeliveryTo ?? plan.expectedDeliveryTo,
+        note: dto.note || null,
+        createdBy: user.userId,
+      }),
+    );
+    await this.saveLines(manager, shipment, plan.lines);
+    if (shipment.transferId) await this.transfers.setShipment(manager, user.tenantId, shipment.transferId, shipment.id);
+    await this.addEvent(manager, user, shipment.id, null, S.DRAFT);
+    return shipment;
+  }
+
+  /** For a business without Logistics: goods of an order are handed over at the gate, and that is where Atlas stops. Inside the caller's transaction. */
+  async handOver(manager: EntityManager, user: AuthUser, orderId: string, lines: ShipmentLineDto[], carrier: string): Promise<Shipment> {
+    const s = await this.createIn(manager, user, { orderId, lines }, 'all');
+    await this.assignIn(manager, user, s, { provision: Provision.EXTERNAL, providerName: carrier });
+    await this.dispatchIn(manager, user, s.id, undefined);
+    const left = await this.find(manager, user.tenantId, s.id, 'all', true);
+    await this.deliverIn(manager, user, left, undefined, { requireDelayReason: false });
+    return left;
   }
 
   /** A delivery on its own: no order, no stock. With a driver and vehicle it is given to them at once; all or nothing. */

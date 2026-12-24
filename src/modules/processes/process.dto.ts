@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { IsDay } from '../billing/days';
 import { LINK_TYPES, LinkType, Moment, MOMENT_KEYS } from './process.entity';
+import { GOODS_KEYS, GoodsKind } from './goods.entity';
 import { TEMPLATES } from './templates';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -28,6 +29,9 @@ export class StepDto {
 
   @ApiPropertyOptional() @IsOptional() @IsBoolean()
   shared?: boolean;
+
+  @ApiPropertyOptional({ enum: GOODS_KEYS, description: 'Goods are counted at this step, and somebody else approves the count' }) @IsOptional() @ValidateIf(given) @IsIn(GOODS_KEYS)
+  goods?: GoodsKind | null;
 }
 
 export class SaveProcessDto {
@@ -127,6 +131,12 @@ export class StartRunDto extends EstimateDto {
   @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsUUID()
   locationId?: string | null;
 
+  @ApiPropertyOptional({ enum: ['bought', 'made', 'stock'], description: 'Where the goods of a process come from' }) @IsOptional() @IsIn(['bought', 'made', 'stock'])
+  comesFrom?: 'bought' | 'made' | 'stock';
+
+  @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsUUID()
+  supplierPartnerId?: string | null;
+
   @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsInt() @Min(1) @Max(1000)
   plannedVehicles?: number | null;
 
@@ -157,7 +167,7 @@ export class CancelRunDto {
   reason: string;
 }
 
-export const RUN_VIEWS = ['open', 'planned', 'running', 'late', 'problem', 'checking', 'done', 'cancelled'] as const;
+export const RUN_VIEWS = ['open', 'to_count', 'to_approve', 'planned', 'running', 'late', 'problem', 'checking', 'done', 'cancelled'] as const;
 export class ListRunsQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;

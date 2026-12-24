@@ -112,7 +112,7 @@ export class RunsController {
   @Get()
   @RequirePermission('processes.view')
   async list(@CurrentUser() user: AuthUser, @Query() q: ListRunsQuery) {
-    return this.runs.list(user.tenantId, q, await this.access.requireScope(user, 'processes.view'));
+    return this.runs.list(user, q, await this.access.requireScope(user, 'processes.view'));
   }
 
   @Get('summary')
@@ -158,10 +158,10 @@ export class RunsController {
 
   @Post(':id/begin')
   @HttpCode(HttpStatus.OK)
-  @RequirePermission('processes.start')
-  @ApiOperation({ summary: 'Start a planned one before its day' })
+  @RequirePermission('processes.view')
+  @ApiOperation({ summary: 'Start a planned one before its day, or open a draft with goods (processes.open, by somebody else)' })
   async begin(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.runs.begin(user, id, await this.access.requireScope(user, 'processes.start'));
+    return this.runs.begin(user, id, await this.access.requireScope(user, 'processes.view'));
   }
 
   @Get(':id')
