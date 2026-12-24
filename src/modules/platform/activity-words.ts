@@ -48,6 +48,27 @@ const DID: Record<string, string> = {
   'billing.payment_reversed': 'reversed a payment on {it} from {biz}',
   'billing.payment_told': 'said {it} was paid for {biz}',
   'billing.payment_not_found': 'marked a payment on {it} from {biz} as not found',
+  'invitation.accepted': 'joined {biz}',
+  'tenant.registered': 'started {biz} on Atlas',
+  'role.assigned': 'gave somebody a role',
+  'employee.created': 'added an employee',
+  'stock.opening_balances': 'put in the opening stock {it}',
+  'process_run.started': 'opened {it}',
+  'process_run.step_done': 'finished a step of {it}',
+  'process_run.step_skip': 'skipped a step of {it}',
+  'process_run.step_check': 'agreed with a finished step of {it}',
+  'process_run.step_send_back': 'sent back a step of {it}',
+  'process_run.step_problem': 'reported a problem on {it}',
+  'shipment.ready': 'marked the shipment {it} as ready',
+  'shipment.delivered_with_proof': 'closed the shipment {it}: the receiver confirmed it',
+  'custody.loading_confirmed': 'noted that the driver confirmed the load',
+  'partner.address_added': 'added an address for a customer or supplier',
+  'partner.address_updated': 'changed an address of a customer or supplier',
+  'partner.address_removed': 'removed an address of a customer or supplier',
+  'role.scope_changed': 'changed the branches somebody works in',
+  'settings.module_enabled': 'switched on a feature',
+  'settings.module_disabled': 'switched off a feature',
+  'shipment.in_transit': 'marked the shipment {it} as on the road',
   'invitation.sent': 'invited {it} to {biz}',
   'invitation.resent': 'sent {it} the invitation to {biz} again',
   'invitation.revoked': 'cancelled the invitation of {it} to {biz}',
@@ -139,6 +160,13 @@ export function sentence(action: string) {
   return /^[a-z]+ed$/.test(verb) ? `${verb} the ${noun} {it}` : `did this to the ${noun} {it}: ${verb.replaceAll('_', ' ')}`;
 }
 
+
+/** For the business itself, after the person's name: 'created the order ORD-00012'. Never an email: that can be private. */
+export function didWhat(action: string, details: Record<string, unknown> | null, person: string | null, tenant: string) {
+  const subject = ['name', 'number', 'code'].map((k) => details?.[k]).find((v) => typeof v === 'string' && v) as string | undefined;
+  const it = subject ?? person ?? (action.startsWith('invitation.') ? 'somebody' : null);
+  return sentence(action).replace(it ? '{it}' : ' {it}', it ?? '').replace('{biz}', tenant);
+}
 
 /** 'Ada Okafor suspended Chi Foods Ltd' */
 export function inWords(action: string, admin: string, subject: string | null, tenant: string | null) {

@@ -10,6 +10,7 @@ import { openTestDb } from '../../common/testing/test-db';
 import { AccessService } from '../access/access.service';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';
+import { Unit } from '../products/entities/product.entity';
 import { AuthService } from '../auth/auth.service';
 import { PasswordResetToken } from '../auth/entities/password-reset-token.entity';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
@@ -59,7 +60,7 @@ describe('Platform admin', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Unit, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
@@ -93,6 +94,15 @@ describe('Platform admin', () => {
   };
   const tokenIn = (html: string) => decodeURIComponent(/token=([^"]+)"/.exec(html)![1]);
   const join = (email: string) => employees.acceptInvitation({ token: tokenIn(emails.filter((e) => e.to === email).at(-1)!.html), password: 'Lagos2026secure' });
+
+  it('starts a business with roles that fit its packs, and the usual units', async () => {
+    const names = async (id: string) => (await db.getRepository(Role).find({ where: { tenantId: id }, order: { name: 'ASC' } })).map((x) => x.name);
+    const both = await bringIn({ setup: { packIds: [(await pack('Supply chain')).id, (await pack('Logistics')).id] } } as any);
+    expect(await names(both.id)).toEqual(['Administrator', 'Dispatcher', 'Internal control', 'Office', 'Storekeeper', 'Supervisor']);
+    const logistics = await bringIn({ setup: { packIds: [(await pack('Logistics')).id] } } as any);
+    expect(await names(logistics.id)).toEqual(['Administrator', 'Dispatcher', 'Internal control']);
+    expect(await db.getRepository(Unit).countBy({ tenantId: both.id })).toBe(5);
+  });
 
   describe('sign-in', () => {
     const email = 'ngozi@atlas.example.com';

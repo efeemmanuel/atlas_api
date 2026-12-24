@@ -223,7 +223,8 @@ export class SettingsService {
       language: 'en',
       address: {},
       sectorPreset: SectorPreset.CUSTOM,
-      settings: { ...DEFAULT_OPERATIONAL_SETTINGS },
+      // A signature works from the first day; a code needs an SMS service, which a new business hasn't connected yet.
+      settings: { ...DEFAULT_OPERATIONAL_SETTINGS, proofMethod: 'signature' },
     };
   }
 

@@ -1,0 +1,39 @@
+/**
+ * Roles a new business starts with, so its owner can add people at once instead of ticking 150 boxes. They are ordinary roles: the business changes or deletes them.
+ * `module`: only where that is on. Whoever counts gets nothing that shows an amount (no stock, orders or notifications), or blind counting would mean nothing.
+ */
+import { levelOf, PERMISSIONS } from './permissions.catalog';
+
+const NOT_FOR_CONTROL = ['private.costs', 'support.all', 'billing.view', 'integrations.view', 'leave.view'];
+
+export const STARTER_ROLES: { name: string; description: string; module: string | null; permissions: string[] }[] = [
+  {
+    name: 'Storekeeper', module: 'plans', description: 'Counts goods that come in, move and go out. Is not told how many there should be.',
+    permissions: ['products.view', 'locations.view', 'processes.view', 'processes.count', 'files.upload', 'support.use'],
+  },
+  {
+    name: 'Supervisor', module: 'plans', description: 'Opens processes, approves what others counted, and closes them.',
+    permissions: [
+      'dashboard.view', 'reports.view', 'products.view', 'locations.view', 'inventory.view', 'chain.view', 'partners.view', 'orders.view', 'shipments.view', 'processes.view', 'processes.update', 'processes.approve', 'processes.open',
+      'processes.close', 'warnings.view', 'warnings.manage', 'alerts.view', 'alerts.acknowledge', 'tasks.view', 'tasks.manage', 'private.staff', 'files.upload', 'support.use',
+    ],
+  },
+  {
+    name: 'Office', module: 'plans', description: 'Writes processes and orders, and looks after customers and suppliers. Somebody else opens and approves.',
+    permissions: [
+      'dashboard.view', 'reports.view', 'products.view', 'locations.view', 'inventory.view', 'partners.view', 'partners.create', 'partners.edit', 'orders.view', 'orders.create', 'orders.edit', 'orders.confirm', 'invoices.view', 'shipments.view',
+      'processes.view', 'processes.start', 'processes.update', 'alerts.view', 'private.customers', 'private.numbers', 'private.prices', 'files.upload', 'support.use',
+    ],
+  },
+  {
+    name: 'Dispatcher', module: 'shipments', description: 'Plans deliveries and routes, gives them to drivers and follows them.',
+    permissions: [
+      'dashboard.view', 'reports.view', 'partners.view', 'partners.create', 'orders.view', 'locations.view', 'shipments.view', 'shipments.manage', 'shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'pod.record',
+      'drivers.view', 'drivers.manage', 'vehicles.view', 'costs.view', 'costs.record', 'alerts.view', 'alerts.acknowledge', 'warnings.view', 'private.customers', 'private.staff', 'files.upload', 'support.use',
+    ],
+  },
+  {
+    name: 'Internal control', module: null, description: 'Sees everything that happens, in every branch, and changes nothing. Cost prices are left out.',
+    permissions: [...PERMISSIONS.filter((p) => levelOf(p.key) === 'see' && !NOT_FOR_CONTROL.includes(p.key)).map((p) => p.key), 'support.use'],
+  },
+];

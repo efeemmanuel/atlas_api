@@ -7,7 +7,10 @@ import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { DataSource } from 'typeorm';
 import { parseXlsx } from '../../common/bulk/spreadsheet';
+import { EntitySchema } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { Invitation } from '../employees/entities/invitation.entity';
 import { AuditLog } from '../../common/audit/audit-log.entity';
 import { Alert } from '../alerts/alert.entity';
 import { User } from '../auth/entities/user.entity';
@@ -29,12 +32,15 @@ const NGOZI = '00000000-0000-4000-8000-000000000102';
 const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
+/** Tables of which only the business matters here. */
+const stub = (name: string) => new EntitySchema<any>({ name, tableName: name, columns: { id: { type: 'uuid', primary: true, generated: 'uuid' }, tenant_id: { type: 'uuid' } } });
+
 describe('Dashboard and reports (real database)', () => {
   let db: DataSource, dashboard: DashboardService, reports: ReportsService;
   let musa: Driver;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_dashboard', [TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, User, PlatformAdmin, PlatformRole]);
+    db = await openTestDb('atlas_test_dashboard', [TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, Tenant, User, Invitation, stub('locations'), stub('products'), stub('process_runs'), PlatformAdmin, PlatformRole]);
     dashboard = new DashboardService(db);
     reports = new ReportsService(db, dashboard);
 
@@ -88,6 +94,8 @@ describe('Dashboard and reports (real database)', () => {
     expect(d.handovers).toBeNull();
     expect(d.alerts).toMatchObject({ open: 2 });
     expect(d.activity).toHaveLength(2);
+    expect(d.activity.map((a: any) => `${a.actor} ${a.did}`).sort()).toEqual(['Ada Okafor confirmed the order', 'Ngozi Eze dispatched the shipment']);
+    expect(JSON.stringify(d.activity)).not.toContain('details');
     expect(d.shipments.link).toBe('/shipments?');
   });
 
@@ -99,6 +107,20 @@ describe('Dashboard and reports (real database)', () => {
     expect(d.activity.map((a: any) => a.action)).toEqual(['shipment.dispatched']); // only their own actions
     // Asking for a branch outside their scope gives zeros, not Abuja's figures.
     expect((await dashboard.get(T, NGOZI, [LAG], { branchId: ABJ }) as any).orders.total).toBe(0);
+  });
+
+  it('tells a new business what to do first, and stays quiet once it is going', async () => {
+    const start = async (t: string, ...may: string[]) => (await dashboard.get(t, ADA, 'all', {}, {}, (k) => may.includes(k)) as any).start;
+    const N = '00000000-0000-4000-8000-0000000000a9', all = ['locations.manage', 'products.create', 'employees.invite', 'processes.start', 'shipments.manage'];
+    for (const key of ['reports', 'plans', 'shipments']) await db.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) VALUES ($1, $2, true)`, [N, key]);
+    await db.query(`INSERT INTO locations (tenant_id) VALUES ($1)`, [N]);
+    expect(await start(N, ...all)).toEqual([{ key: 'warehouse', done: true }, ...['product', 'people', 'process', 'delivery'].map((key) => ({ key, done: false }))]);
+    expect((await start(N, 'processes.start')).map((x: any) => x.key)).toEqual(['process']); // only what they may do
+    expect(await start(N, 'employees.invite')).toBeNull();
+    expect(await start(T, ...all)).toBeNull(); // has deliveries, and no processes
+    await db.query(`INSERT INTO process_runs (tenant_id) VALUES ($1)`, [N]);
+    expect(await start(N, 'processes.start', 'products.create')).toBeNull();
+    expect(await start(N, ...all)).toContainEqual({ key: 'delivery', done: false });
   });
 
   it('on-time rate, cost per delivery, and the fleet card', async () => {
