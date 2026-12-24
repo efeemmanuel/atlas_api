@@ -20,7 +20,8 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { Shipment, ShipmentStatus } from '../shipments/shipment.entity';
-import { VehiclePosition, VehicleTrail } from './position.entity';
+import { ShipmentArrival, VehiclePosition, VehicleTrail } from './position.entity';
+import { snapToRoad } from './snap';
 
 export const SILENT_MINUTES = 15;
 export const STOPPED_MINUTES = 30;
@@ -52,12 +53,15 @@ export class TrackingService {
   async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver') {
     const now = new Date();
     const { tenantId, id: shipmentId, vehicleId } = shipment;
-    const { latitude, longitude } = at;
+    // Close to the planned road: shown on it. The phone's own reading is kept beside it.
+    const road = (await manager.findOne(ShipmentArrival, { where: { shipmentId }, select: { shipmentId: true, route: true } }))?.route;
+    const snap = snapToRoad(road, [at.latitude, at.longitude], at.accuracy);
+    const [latitude, longitude] = snap.point;
     const before = await manager.findOneBy(VehiclePosition, { shipmentId });
     const resting = before?.restSince && kmBetween(before.restLatitude!, before.restLongitude!, latitude, longitude) * 1000 < REST_METRES;
     const moved = before ? kmBetween(before.latitude, before.longitude, latitude, longitude) * 1000 : 0;
     // The phone knows its direction only while it moves; else work it out from the last two places.
-    const heading = at.heading ?? (moved >= TURN_METRES ? bearing(before!.latitude, before!.longitude, latitude, longitude) : (before?.heading ?? null));
+    const heading = at.heading ?? (snap.snapped && moved >= TURN_METRES ? snap.bearing : null) ?? (moved >= TURN_METRES ? bearing(before!.latitude, before!.longitude, latitude, longitude) : (before?.heading ?? null));
     await manager.upsert(
       VehiclePosition,
       {
@@ -73,6 +77,9 @@ export class TrackingService {
         restLatitude: resting ? before.restLatitude : latitude,
         restLongitude: resting ? before.restLongitude : longitude,
         restSince: resting ? before.restSince : now,
+        rawLatitude: at.latitude,
+        rawLongitude: at.longitude,
+        snapped: snap.snapped,
       },
       ['shipmentId'],
     );
@@ -106,6 +113,9 @@ export class TrackingService {
   async trip(tenantId: string, scope: BranchScope, shipmentId: string) {
     const [row] = await this.dataSource.query(
       `SELECT a.route, a.traffic_minutes AS "trafficMinutes", a.checked_at AS "checkedAt",
+              -- The road already driven on this delivery, from the trail (on the road, once snapped).
+              (SELECT json_agg(json_build_array(t.latitude::float, t.longitude::float) ORDER BY t.seen_at)
+                 FROM vehicle_trail t WHERE t.tenant_id = $1 AND t.shipment_id = s.id AND t.seen_at >= coalesce(s.dispatched_at, s.created_at)) AS driven,
               coalesce((SELECT json_agg(json_build_object('name', coalesce(p.name, l.description), 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float, 'unit', p.unit_code) ORDER BY l.line_number)
                           FROM shipment_lines l LEFT JOIN products p ON p.id = l.product_id AND p.tenant_id = $1 WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
          FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
