@@ -60,7 +60,7 @@ export const FACT_SOURCES: FactSource[] = [
   {
     // How often two people counted differently, and where.
     key: 'handovers',
-    rows: `SELECT h.tenant_id, ${DAY('h.confirmed_at')} AS day, CASE WHEN h.round > 1 THEN 'handover.recounted' ELSE 'handover' END AS kind, h.updated_at AS changed_at,
+    rows: `SELECT h.tenant_id, ${DAY('h.confirmed_at')} AS day, CASE WHEN h.supervisor_id IS NOT NULL THEN 'handover.settled' WHEN h.round > 1 THEN 'handover.recounted' ELSE 'handover' END AS kind, h.updated_at AS changed_at,
                   h.branch_id, h.location_id, h.stage::text AS reason, 1 AS count, 0 AS quantity, 0 AS amount
              FROM handovers h ${ZONE('h')} WHERE h.status = 'confirmed'`,
   },

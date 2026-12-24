@@ -1,7 +1,7 @@
 /** Request DTOs for handovers. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { CreateProductionDto } from '../../production/dto/production.dto';
 import { HandoverStage, HandoverStatus } from '../handover.entity';
 
@@ -43,6 +43,16 @@ export class CountDto {
   @ApiProperty({ type: [CountLineDto] })
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => CountLineDto)
   lines: CountLineDto[];
+}
+
+export class SettleDto extends CountDto {
+  @ApiProperty({ example: 'Counted with both of them there; one carton was under the pallet' }) @IsString() @MinLength(3, { message: 'Say what you found.' }) @MaxLength(500) @Transform(trim)
+  note: string;
+}
+
+export class SwapDto {
+  @ApiProperty({ example: 'I am unloading another truck' }) @IsString() @MinLength(3, { message: 'Say why, in a few words.' }) @MaxLength(300) @Transform(trim)
+  reason: string;
 }
 
 export class CancelHandoverDto {

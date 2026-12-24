@@ -40,6 +40,8 @@ export const fingerprintOf = {
     lines: h.lines.map((l) => ({ key: l.key, productId: l.productId, agreed: l.agreed ?? null })),
     makerId: h.makerId,
     checkerId: h.checkerId,
+    // Only where there is one, so older fingerprints stay as they are.
+    ...(h.supervisorId && { supervisorId: h.supervisorId, supervisorNote: h.supervisorNote }),
     confirmedAt: h.confirmedAt,
   }),
   custody_record: (c: CustodyRecord) => ({

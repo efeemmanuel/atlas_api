@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 6;
+export const PERMISSIONS_VERSION = 7;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -133,6 +133,7 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
   { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
+  { key: 'handovers.decide', area: 'Chain of custody', name: 'Settle counts that differ', description: 'Count the goods yourself when two people keep getting different figures. Your count decides, and the owners are told. Also have somebody else picked to check, or cancel such a handover.', module: 'inventory', since: 7 },
   { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See where all goods are and what is missing (Goods matching), who held them at each step, and check that no record was changed.', module: 'inventory' },
   { key: 'chain.export', area: 'Chain of custody', name: 'Save goods matching to a file', description: 'Download where all goods are, and what is missing, as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 6, from: ['inventory.export'], needs: ['chain.view'] },
 
@@ -199,7 +200,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
 

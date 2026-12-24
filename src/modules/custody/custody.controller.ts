@@ -6,19 +6,23 @@
  *   GET  /handovers/:id                          (figures hidden until confirmed)
  *   POST /handovers/:id/check                    handovers.check  blind count by a different person
  *   POST /handovers/:id/recount                  handovers.make   the maker's recount (round 2+)
- *   POST /handovers/:id/cancel                   handovers.make   { reason }
+ *   POST /handovers/:id/settle                   handovers.decide the supervisor's count, after the others stayed different
+ *   POST /handovers/:id/swap                     the person picked, or handovers.decide   { reason }
+ *   POST /handovers/:id/cancel                   handovers.make, or handovers.decide once the counts differed   { reason }
+ *   GET  /handovers/readiness                    settings.manage  are there enough people in each branch
  *   GET  /chain/batch/:id | /chain/order/:id     chain.view
  *   GET  /chain/verify                           chain.view       tamper check
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
-import { AccessService } from '../access/access.service';
+import { AccessService, BranchScope } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { ChainViewService } from './chain-view.service';
+import { CountersService } from './counters.service';
 import { ChainService } from './chain.service';
-import { CancelHandoverDto, CountDto, ListHandoversQuery, StartHandoverDto } from './dto/handover.dto';
+import { CancelHandoverDto, CountDto, ListHandoversQuery, SettleDto, StartHandoverDto, SwapDto } from './dto/handover.dto';
 import { HandoversService } from './handovers.service';
 
 @ApiTags('Chain of custody')
@@ -32,11 +36,15 @@ export class CustodyController {
     private readonly chainView: ChainViewService,
     private readonly chain: ChainService,
     private readonly access: AccessService,
+    private readonly counters: CountersService,
   ) {}
 
   /** Makers and checkers both see the list; scope from whichever they hold. */
-  private async anyScope(user: AuthUser) {
-    return this.access.requireScope(user, 'handovers.make').catch(() => this.access.requireScope(user, 'handovers.check'));
+  private async anyScope(user: AuthUser): Promise<BranchScope> {
+    const may = await this.access.getAccess(user.tenantId, user.userId);
+    const scopes = ['handovers.make', 'handovers.check', 'handovers.decide'].map((k) => may.get(k)).filter((x) => !!x);
+    if (!scopes.length) return this.access.requireScope(user, 'handovers.make');
+    return scopes.includes('all') ? 'all' : [...new Set(scopes.flat() as string[])];
   }
 
   @Get('handovers')
@@ -50,6 +58,13 @@ export class CustodyController {
   @ApiOperation({ summary: "Start a handover with the maker's count (no stock moves yet)" })
   async start(@CurrentUser() user: AuthUser, @Body() dto: StartHandoverDto) {
     return this.handovers.start(user, dto, await this.access.requireScope(user, 'handovers.make'));
+  }
+
+  @Get('handovers/readiness')
+  @RequirePermission('settings.manage')
+  @ApiOperation({ summary: 'Are there enough people to count in each branch, under the rules as they are set' })
+  readiness(@CurrentUser() user: AuthUser) {
+    return this.counters.readiness(user.tenantId);
   }
 
   @Get('handovers/:id')
@@ -75,11 +90,25 @@ export class CustodyController {
     return this.handovers.count(user, id, dto.lines, 'maker', await this.access.requireScope(user, 'handovers.make'));
   }
 
+  @Post('handovers/:id/settle')
+  @RequirePermission('handovers.decide')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'A supervisor counts too, blind; that count decides and the owners are told' })
+  async settle(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SettleDto) {
+    return this.handovers.settle(user, id, dto.lines, dto.note, await this.access.requireScope(user, 'handovers.decide'));
+  }
+
+  @Post('handovers/:id/swap')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Have somebody else picked to check' })
+  async swap(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SwapDto) {
+    return this.handovers.swap(user, id, dto.reason, await this.anyScope(user));
+  }
+
   @Post('handovers/:id/cancel')
-  @RequirePermission('handovers.make')
   @HttpCode(HttpStatus.OK)
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelHandoverDto) {
-    return this.handovers.cancel(user, id, dto.reason, await this.access.requireScope(user, 'handovers.make'));
+    return this.handovers.cancel(user, id, dto.reason, await this.anyScope(user));
   }
 
   @Get('chain/verify')

@@ -30,6 +30,7 @@ import { LocationsService } from '../locations/locations.service';
 import { AddressCopy, OrderLine, OrderStatus } from '../orders/order.entity';
 import { OrdersService } from '../orders/orders.service';
 import { Product } from '../products/entities/product.entity';
+import { SettingsErrors } from '../settings/settings.errors';
 import { SettingsService } from '../settings/settings.service';
 import { TransferStatus } from '../transfers/transfer.entity';
 import { TransfersService } from '../transfers/transfers.service';
@@ -319,6 +320,8 @@ export class ShipmentsService {
 
   /** Goods leave: stock out (orders) or transfer dispatched, driver and vehicle on trip. */
   async dispatch(user: AuthUser, id: string, loadedGiven: { lineId: string; quantity: number }[] | undefined, scope: BranchScope = 'all') {
+    // A transfer on a truck leaves with it: the two counts for transfers can't be passed by here.
+    if ((await this.get(user.tenantId, id, scope)).transferId && (await this.settings.getOperational(user.tenantId)).checkTransferDispatch) throw SettingsErrors.checkRequired();
     await this.dataSource.transaction((manager) => this.dispatchIn(manager, user, id, loadedGiven, scope));
     await this.record(user, 'shipment.dispatched', id);
     return this.get(user.tenantId, id);
