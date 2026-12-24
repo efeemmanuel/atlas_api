@@ -20,6 +20,7 @@ import { PartnersService } from '../partners/partners.service';
 import { CreateReceiptDto, IncomingLineDto, ListReceiptsQuery, UpdateReceiptDto } from './dto/inventory.dto';
 import { GoodsReceipt, GoodsReceiptLine, ReceiptStatus } from './entities/documents.entity';
 import { MovementType, StockMovement } from './entities/stock.entity';
+import { byProduct, cameInAt, leaveOutCosts, tookBackAt } from './cost-prices';
 import { InventoryErrors } from './inventory.errors';
 import { StockService, today } from './stock.service';
 
@@ -70,6 +71,7 @@ export class ReceiptsService {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     if (dto.supplierPartnerId) await this.partners.assertActiveSupplier(user.tenantId, dto.supplierPartnerId);
     const receivedAt = checkReceivedAt(dto.receivedAt);
+    leaveOutCosts(user, dto.lines);
     await this.checkLines(user.tenantId, dto.lines);
 
     const id = await this.dataSource.transaction(async (manager) => {
@@ -111,7 +113,11 @@ export class ReceiptsService {
       await manager.save(receipt);
 
       if (dto.lines) {
-        await this.checkLines(user.tenantId, dto.lines);
+        leaveOutCosts(user, dto.lines);
+    await this.checkLines(user.tenantId, dto.lines);
+        // Whoever may not see costs doesn't send them: they stay.
+        const had = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id } });
+        for (const l of dto.lines) if (l.unitCost === undefined) l.unitCost = had.find((h) => h.productId === l.productId && h.unitCost !== null)?.unitCost ?? undefined;
         await manager.delete(GoodsReceiptLine, { tenantId: user.tenantId, receiptId: id });
         await this.saveLines(manager, user.tenantId, id, dto.lines);
       }
@@ -142,6 +148,7 @@ export class ReceiptsService {
         user,
         lines.map((l) => ({ productId: l.productId, locationId: receipt.locationId, batchId: l.batchId, quantity: l.quantity, type: MovementType.RECEIPT, sourceType: SOURCE, sourceId: id, occurredAt })),
       );
+      for (const l of byProduct(lines)) if (l.unitCost !== null) await cameInAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
       Object.assign(receipt, { status: ReceiptStatus.POSTED, postedBy: user.userId, postedAt: new Date() });
       await manager.save(receipt);
     });
@@ -176,6 +183,8 @@ export class ReceiptsService {
           })),
           { onShort: ({ needed, available }) => InventoryErrors.voidWouldGoNegative(receipt.number, needed - available) },
         );
+        const lines = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id } });
+        for (const l of byProduct(lines)) if (l.unitCost !== null) await tookBackAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
       }
       Object.assign(receipt, { status: ReceiptStatus.VOIDED, voidedBy: user.userId, voidedAt: new Date(), voidReason: reason ?? null });
       await manager.save(receipt);
@@ -207,6 +216,7 @@ export class ReceiptsService {
           lineNumber: i + 1,
           productId: l.productId,
           quantity: l.quantity,
+          unitCost: l.unitCost ?? null,
           batchNumber: l.batchNumber ?? null,
           manufacturedAt: l.manufacturedAt ?? null,
           expiresAt: l.expiresAt ?? null,

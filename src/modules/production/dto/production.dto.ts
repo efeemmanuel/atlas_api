@@ -1,5 +1,5 @@
 /** Request DTOs for production receipts. */
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IncomingLineDto } from '../../inventory/dto/inventory.dto';
@@ -15,7 +15,7 @@ export class UsedMaterialDto {
 }
 
 /** Product, quantity and batch details are the same as a goods receipt line. */
-export class CreateProductionDto extends IncomingLineDto {
+export class CreateProductionDto extends OmitType(IncomingLineDto, ['unitCost'] as const) {
   @ApiProperty({ description: 'Where the goods go, e.g. a factory floor' }) @IsUUID()
   locationId: string;
 

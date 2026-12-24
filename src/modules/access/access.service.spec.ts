@@ -185,7 +185,7 @@ describe('AccessService', () => {
     const r = await service.createRole(ada, { name: 'Desk', permissions: ['drivers.view', 'private.staff'] });
     await service.assign(ada, 'u-tunde', { roleId: r.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
     expect([...(await service.sees(tunde))]).toEqual([['staff', ['b-lag']]]);
-    expect((await service.sees(ada)).size).toBe(5);
+    expect((await service.sees(ada)).size).toBe(6);
   });
 });
 

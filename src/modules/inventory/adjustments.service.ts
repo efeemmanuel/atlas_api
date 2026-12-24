@@ -24,6 +24,7 @@ import { ProductsService } from '../products/products.service';
 import { CreateAdjustmentDto, CreateReasonDto, ListAdjustmentsQuery, OpeningBalancesDto, UpdateReasonDto } from './dto/inventory.dto';
 import { AdjustmentReason, AdjustmentType, StockAdjustment, StockAdjustmentLine } from './entities/documents.entity';
 import { MovementType, StockMovement } from './entities/stock.entity';
+import { byProduct, cameInAt, leaveOutCosts } from './cost-prices';
 import { InventoryErrors } from './inventory.errors';
 import { ApplyOptions, StockChange, StockService } from './stock.service';
 
@@ -215,6 +216,7 @@ export class AdjustmentsService {
 
   /** First stock at a location. Allowed once per location. */
   async opening(user: AuthUser, dto: OpeningBalancesDto, scope: BranchScope = 'all') {
+    leaveOutCosts(user, dto.lines);
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     const products: Product[] = [];
     for (const line of dto.lines) products.push(await this.stock.checkIncomingLine(user.tenantId, line));
@@ -245,6 +247,7 @@ export class AdjustmentsService {
         user,
         dto.lines.map((l, i) => ({ productId: l.productId, locationId: location.id, batchId: batchIds[i], quantity: l.quantity, type: MovementType.OPENING, sourceType: SOURCE, sourceId: adjustment.id })),
       );
+      for (const l of byProduct(dto.lines)) if (l.unitCost !== null) await cameInAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
       await this.saveLines(manager, user.tenantId, adjustment.id, dto.lines.map((l, i) => ({ productId: l.productId, batchId: batchIds[i], countedQuantity: null })), movements);
       return adjustment.id;
     });

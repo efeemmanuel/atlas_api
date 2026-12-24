@@ -28,6 +28,10 @@ export class IncomingLineDto {
   @ApiProperty({ example: 100 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' })
   quantity: number;
 
+  @ApiPropertyOptional({ example: 850, description: 'What one unit cost. Left out when changing a draft: stays as it was' })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0, { message: "A cost can't be below zero." })
+  unitCost?: number;
+
   @ApiPropertyOptional({ example: 'B2311', description: 'Required for batch-tracked products' })
   @IsOptional() @IsString() @Transform(upper)
   @Matches(/^[A-Z0-9/._-]{1,50}$/, { message: 'Batch number must be 1 to 50 letters, numbers, / . _ or -.' })

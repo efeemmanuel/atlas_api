@@ -76,6 +76,10 @@ export class ProductionReceipt extends TenantBaseEntity {
   @Column({ type: 'jsonb', default: [] })
   materials: UsedMaterial[];
 
+  /** What one unit cost to make, from its materials. Null: no recipe, or a material's cost isn't known. */
+  @Column({ name: 'unit_cost', type: 'numeric', precision: 16, scale: 4, nullable: true, transformer: quantity })
+  unitCost: number | null;
+
   @Column({ name: 'materials_location_id', type: 'uuid', nullable: true })
   materialsLocationId: string | null;
 

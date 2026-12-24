@@ -87,6 +87,21 @@ export const FACT_SOURCES: FactSource[] = [
             WHERE k.kind = 'material.used' OR k.quantity <> 0`,
   },
   {
+    // What was charged, by product; a line without a product is a service. 'invoiced.cost' is what those goods had cost, where that is known, and 'invoiced.known' what the same goods were charged at: profit is the difference.
+    key: 'invoices',
+    rows: `SELECT i.tenant_id, i.issued_on AS day, CASE WHEN i.status <> 'void' THEN k.kind END AS kind, i.updated_at AS changed_at,
+                  i.branch_id, l.product_id, i.customer_partner_id AS partner_id, 1 AS count, l.quantity, k.amount
+             FROM sales_invoices i JOIN sales_invoice_lines l ON l.invoice_id = i.id
+             CROSS JOIN LATERAL (VALUES ('invoiced', l.amount), ('invoiced.known', CASE WHEN l.unit_cost IS NOT NULL THEN l.amount END), ('invoiced.cost', round(l.unit_cost * l.quantity, 2))) k(kind, amount)
+            WHERE k.amount IS NOT NULL`,
+  },
+  {
+    key: 'payments',
+    rows: `SELECT p.tenant_id, p.paid_on AS day, CASE WHEN p.reversed_at IS NULL THEN 'paid' END AS kind, p.updated_at AS changed_at,
+                  p.branch_id, p.customer_partner_id AS partner_id, p.method AS reason, 1 AS count, 0 AS quantity, p.amount
+             FROM sales_payments p`,
+  },
+  {
     // Finished trips; the details of each are in trip_facts.
     key: 'trips',
     rows: `SELECT t.tenant_id, t.day, CASE WHEN t.outcome = 'failed' THEN 'trips.failed' WHEN t.on_time = false THEN 'trips.late' ELSE 'trips' END AS kind, t.worked_out_at AS changed_at,

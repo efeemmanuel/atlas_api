@@ -5,6 +5,7 @@ import { ListEmployeesQuery } from '../employees/dto/employee.dto';
 import { ListReceiptsQuery, StockQuery } from '../inventory/dto/inventory.dto';
 import { ListLocationsQuery } from '../locations/dto/location.dto';
 import { ListOrdersQuery } from '../orders/dto/order.dto';
+import { ListInvoicesQuery } from '../invoices/invoices.dto';
 import { ListPartnersQuery } from '../partners/dto/partner.dto';
 import { ListProductsQuery } from '../products/dto/product.dto';
 import { ListShipmentsQuery } from '../shipments/dto/shipment.dto';
@@ -12,7 +13,7 @@ import { ListTransfersQuery } from '../transfers/dto/transfer.dto';
 import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { TrendsQueryDto } from '../dashboard/dashboard.controller';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'analytics'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'analytics'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -63,6 +64,10 @@ export const KINDS: Record<ExportName, ExportKind> = {
   orders: {
     title: 'Orders', area: 'orders', module: 'orders', query: ListOrdersQuery, names: { partners: ['customerPartnerId'], branches: ['branchId'] },
     columns: [text('Number', 'number'), day('Ordered', 'orderDate'), text('Customer', (r, n) => n('partners', r.customerPartnerId)), text('Their reference', 'customerReference'), text('Branch', (r, n) => n('branches', r.branchId)), status(), secret('Total', 'total'), text('Currency', 'currency'), text('Deliver to', (r) => place(r.deliveryAddress)), text('Contact', 'deliveryContactName'), text('Contact phone', 'deliveryContactPhone'), day('Deliver from', 'expectedDeliveryFrom'), day('Deliver by', 'expectedDeliveryTo'), text('Note', 'note')],
+  },
+  invoices: {
+    title: 'Invoices', area: 'invoices', module: 'invoices', query: ListInvoicesQuery, names: { branches: ['branchId'] },
+    columns: [text('Number', 'number'), day('Date', 'issuedOn'), day('Pay by', 'dueOn'), text('Customer', 'customer'), text('Order', 'order'), text('Branch', (r, n) => n('branches', r.branchId)), text('Status', (r) => (r.overdue ? 'Overdue' : words(r.status))), secret('Total', 'total'), number('Paid', 'paid'), number('Left', 'left'), text('Currency', 'currency')],
   },
   shipments: {
     title: 'Shipments', area: 'shipments', module: 'shipments', query: ListShipmentsQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'], orders: ['orderId'] },

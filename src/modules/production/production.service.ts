@@ -20,6 +20,7 @@ import { StockService, today } from '../inventory/stock.service';
 import { LocationsService } from '../locations/locations.service';
 import { CreateProductionDto, ListProductionQuery } from './dto/production.dto';
 import { ProductionReceipt, ProductionStatus, UsedMaterial } from './production-receipt.entity';
+import { cameInAt, costOfMaking, tookBackAt } from '../inventory/cost-prices';
 import { ProductionErrors } from './production.errors';
 import { Recipe } from './recipe.entity';
 import { MaterialPlan, RecipesService } from './recipes.service';
@@ -125,6 +126,7 @@ export class ProductionService {
         recipeId: used?.recipe.id ?? null,
         materials,
         materialsLocationId: used ? from.id : null,
+        unitCost: await costOfMaking(manager, user.tenantId, materials, dto.quantity),
         createdBy: user.userId,
       }),
     );
@@ -135,6 +137,7 @@ export class ProductionService {
       ...materials.flatMap((x) => x.batches.map((b) => ({ productId: x.productId, locationId: from.id, batchId: b.batchId, quantity: -b.quantity, consumeReserved: b.quantity, type: MovementType.CONSUMPTION, ...source }))),
       { productId: product.id, locationId: location.id, batchId: saved.batchId, quantity: dto.quantity, type: MovementType.PRODUCTION, ...source },
     ]);
+    if (saved.unitCost !== null) await cameInAt(manager, user.tenantId, product.id, dto.quantity, saved.unitCost);
     await this.recipes.noteDifference(manager, saved);
     return saved;
   }
@@ -163,6 +166,7 @@ export class ProductionService {
         movements.map((m) => ({ productId: m.productId, locationId: m.locationId, batchId: m.batchId, quantity: -m.quantity, type: MovementType.REVERSAL, sourceType: SOURCE, sourceId: id, reversesMovementId: m.id, note: reason })),
         { onShort: ({ needed, available, location }) => ProductionErrors.voidWouldGoNegative(r.number, needed - available, location.name) },
       );
+      if (r.unitCost !== null) await tookBackAt(manager, user.tenantId, r.productId, r.quantity, r.unitCost);
       Object.assign(r, { status: ProductionStatus.VOIDED, voidedBy: user.userId, voidedAt: new Date(), voidReason: reason });
       return manager.save(r);
     });

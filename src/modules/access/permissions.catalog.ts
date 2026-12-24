@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 9;
+export const PERMISSIONS_VERSION = 10;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -66,7 +66,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'private.customers', area: 'Private details', name: "See customers' and suppliers' phones and emails", description: 'Without this they show as dots on every screen and in every file, also on orders and deliveries.', module: null, since: 3, fromAny: ['partners.view', 'orders.view', 'shipments.view', 'chain.view'] },
   { key: 'private.staff', area: 'Private details', name: "See staff and drivers' phones and emails", description: 'Without this they show as dots, emergency contacts too. People always see their own.', module: null, since: 3, fromAny: ['employees.view', 'drivers.view', 'shipments.view', 'locations.view', 'tasks.manage'] },
   { key: 'private.numbers', area: 'Private details', name: 'See licence, tax and document numbers', description: "Driver's licences, tax numbers of customers and suppliers, and vehicle papers. Expiry dates always show.", module: null, since: 3, fromAny: ['partners.view', 'drivers.view', 'vehicles.view'] },
-  { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'Prices on orders, their totals, and order value on the dashboard and in analytics. Needed for writing orders.', module: 'orders', since: 3, fromAny: ['orders.view', 'orders.create', 'orders.edit', 'dashboard.view', 'analytics.view', 'ai.orders'] },
+  { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'Prices on orders, their totals, and order value on the dashboard and in analytics. Needed for writing orders.', module: null, since: 3, fromAny: ['orders.view', 'orders.create', 'orders.edit', 'dashboard.view', 'analytics.view', 'ai.orders'] },
+  { key: 'private.costs', area: 'Private details', name: 'See what goods cost the business', description: 'Cost prices of products, and so the profit on each sale. Nobody gets this by themselves.', module: null, since: 10 },
   { key: 'private.servicing', area: 'Private details', name: 'See what servicing cost', description: 'The cost of each service and repair on a vehicle.', module: 'fleet', since: 3, fromAny: ['vehicles.view', 'vehicles.maintenance'] },
 
   { key: 'products.view', area: 'Products', name: 'View products', description: 'See products, categories and units.', module: 'products' },
@@ -98,6 +99,13 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'orders.discount', area: 'Orders', name: 'Approve discounts', description: 'Decide about orders that sell below the price. Never about an order you priced yourself.', module: 'orders', since: 8, needs: ['orders.view', 'private.prices'] },
   { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
   { key: 'orders.export', area: 'Orders', name: 'Save orders to a file', description: 'Download orders as an Excel or CSV file. Each download is recorded.', module: 'orders', since: 3, needs: ['orders.view'] },
+
+  { key: 'invoices.view', area: 'Invoices and payments', name: 'View invoices and payments', description: 'See what customers owe, what they paid, and deliveries nobody invoiced yet.', module: 'invoices', since: 10, needs: ['private.prices'] },
+  { key: 'invoices.manage', area: 'Invoices and payments', name: 'Make and send invoices', description: 'Make an invoice for an order or a service and email it to the customer.', module: 'invoices', since: 10, needs: ['invoices.view', 'private.prices'] },
+  { key: 'invoices.void', area: 'Invoices and payments', name: 'Cancel invoices', description: 'Cancel an invoice nothing was paid on, with a reason.', module: 'invoices', since: 10, needs: ['invoices.view', 'private.prices'] },
+  { key: 'payments.record', area: 'Invoices and payments', name: 'Record payments', description: 'Write down money that customers paid.', module: 'invoices', since: 10, needs: ['invoices.view', 'private.prices'] },
+  { key: 'payments.reverse', area: 'Invoices and payments', name: 'Reverse payments', description: 'Take back a payment recorded by mistake. The owners are told each time.', module: 'invoices', since: 10, needs: ['invoices.view', 'private.prices'] },
+  { key: 'invoices.export', area: 'Invoices and payments', name: 'Save invoices to a file', description: 'Download invoices as an Excel or CSV file. Each download is recorded.', module: 'invoices', since: 10, needs: ['invoices.view'] },
 
   { key: 'shipments.view', area: 'Shipments', name: 'View shipments', description: 'See shipments, their progress and proof of delivery.', module: 'shipments' },
   { key: 'shipments.manage', area: 'Shipments', name: 'Create and edit shipments', description: 'Plan shipments from orders and change their details.', module: 'shipments' },

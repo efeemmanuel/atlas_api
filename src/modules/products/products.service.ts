@@ -49,7 +49,8 @@ export class ProductsService {
               COUNT(*) FILTER (WHERE is_batch_tracked AND status = 'active') AS batch,
               COUNT(*) FILTER (WHERE has_expiry AND status = 'active') AS expiry,
               COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder,
-              COUNT(*) FILTER (WHERE price IS NULL AND status = 'active' AND kind = 'goods') AS no_price
+              COUNT(*) FILTER (WHERE price IS NULL AND status = 'active' AND kind = 'goods') AS no_price,
+              COUNT(*) FILTER (WHERE cost_price IS NULL AND status = 'active') AS no_cost
        FROM products WHERE tenant_id = $1`,
       [tenantId],
     );
@@ -61,7 +62,7 @@ export class ProductsService {
       tenantId,
       ...(query.status && { status: query.status }),
       ...(query.unitCode && { unitCode: query.unitCode }),
-      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : query.trait === 'no_price' ? { price: IsNull(), status: ProductStatus.ACTIVE, kind: 'goods' as const } : {}),
+      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : query.trait === 'no_price' ? { price: IsNull(), status: ProductStatus.ACTIVE, kind: 'goods' as const } : query.trait === 'no_cost' ? { costPrice: IsNull(), status: ProductStatus.ACTIVE } : {}),
       ...(query.kind && { kind: query.kind }),
       ...(query.categoryId && { categoryId: In(await this.withSubCategories(tenantId, query.categoryId)) }),
     };
@@ -150,6 +151,18 @@ export class ProductsService {
     });
     for (const c of changed) await this.record(user, 'product.price_changed', 'product', c.id, { name: c.name, from: c.from, to: c.to });
     return changed;
+  }
+
+  /** What a unit cost, typed in: for stock from before Atlas. Goods received at a known cost change it by themselves afterwards. */
+  async setCosts(user: AuthUser, given: { id: string; cost: number | null }[]) {
+    const rows = await this.products.find({ where: { tenantId: user.tenantId, id: In(given.map((g) => g.id)) } });
+    if (rows.length !== given.length) throw ProductErrors.productNotFound();
+    const changed = given.map((g) => ({ p: rows.find((r) => r.id === g.id)!, to: g.cost })).filter((x) => x.p.costPrice !== x.to);
+    await this.products.manager.transaction(async (m) => {
+      for (const c of changed) await m.update(Product, { id: c.p.id, tenantId: user.tenantId }, { costPrice: c.to });
+    });
+    for (const c of changed) await this.record(user, 'product.cost_changed', 'product', c.p.id, { name: c.p.name, from: c.p.costPrice, to: c.to });
+    return { changed: changed.length };
   }
 
   async activate(user: AuthUser, id: string): Promise<Product> {

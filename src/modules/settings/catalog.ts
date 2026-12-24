@@ -21,6 +21,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
   { key: 'orders', name: 'Orders', requires: ['customers', 'products'] },
+  { key: 'invoices', name: 'Invoices and payments', requires: ['customers'] },
   { key: 'suppliers', name: 'Suppliers', requires: [] },
   { key: 'purchasing', name: 'Purchasing', requires: ['suppliers', 'products'] },
   { key: 'production', name: 'Production', requires: ['inventory'] },
@@ -51,10 +52,10 @@ export enum SectorPreset {
 
 /** Every preset's list must satisfy the "requires" rules above (a test checks this). */
 export const PRESETS: Record<Exclude<SectorPreset, SectorPreset.CUSTOM>, string[]> = {
-  distributor: ['products', 'locations', 'inventory', 'transfers', 'customers', 'orders', 'fleet', 'shipments', 'costs', 'reports', 'alerts'],
-  transport: ['customers', 'fleet', 'shipments', 'costs', 'reports', 'alerts'],
-  manufacturer: ['products', 'locations', 'inventory', 'transfers', 'suppliers', 'purchasing', 'production', 'customers', 'orders', 'reports', 'alerts'],
-  retailer: ['products', 'locations', 'inventory', 'customers', 'orders', 'suppliers', 'purchasing', 'reports', 'alerts'],
+  distributor: ['products', 'locations', 'inventory', 'transfers', 'customers', 'orders', 'invoices', 'fleet', 'shipments', 'costs', 'reports', 'alerts'],
+  transport: ['customers', 'invoices', 'fleet', 'shipments', 'costs', 'reports', 'alerts'],
+  manufacturer: ['products', 'locations', 'inventory', 'transfers', 'suppliers', 'purchasing', 'production', 'customers', 'orders', 'invoices', 'reports', 'alerts'],
+  retailer: ['products', 'locations', 'inventory', 'customers', 'orders', 'invoices', 'suppliers', 'purchasing', 'reports', 'alerts'],
 };
 
 export interface CountryDef {

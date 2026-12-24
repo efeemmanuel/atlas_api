@@ -86,6 +86,10 @@ export class GoodsReceiptLine extends TenantBaseEntity {
   @Column({ type: 'numeric', precision: 14, scale: 3, transformer: quantity })
   quantity: number;
 
+  /** What one unit cost. Null: not known. */
+  @Column({ name: 'unit_cost', type: 'numeric', precision: 16, scale: 4, nullable: true, transformer: quantity })
+  unitCost: number | null;
+
   @Column({ name: 'batch_number', type: 'varchar', length: 50, nullable: true })
   batchNumber: string | null;
 
