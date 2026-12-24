@@ -72,6 +72,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Calls to other services go through `integrations/provider-call.ts`: tried again only when the service surely did nothing (`ProviderBusy`), never after a timeout, so nobody gets a message twice.
 - `modules/facts` is the permanent store behind analytics, forecasts and plans: `day_totals` (a new feature adds its source in `facts.sources.ts`, its past comes along), `trip_facts`, and `road_speeds`
   (speed per square km, month, weekday, hour). Only real records are the truth; the store is worked out from them every ten minutes. Never mix businesses in it.
+- `modules/analytics` reads only the facts store. Every figure is named once in `measures.ts`, with what somebody must be allowed to see for it: screens, files, forecasts and the assistant ask by that name, and a figure
+  somebody may not see is never worked out for them. `forecast.ts` tries simple ways on past weeks, uses the closest and says how far off it was; with too little past it says so. `insights.service.ts` holds fixed rules
+  (no AI): each sentence has its reason, stays silent on too little, and never blames a person.
 - Caching: rights, settings and features are asked once per GET request (`oncePerRequest`), never kept longer, so a change counts on the next click. Don't change what it returns.
 - Security: `common/environment.ts` refuses to start live with weak secrets; browsers may call only from `WEB_APP_URL`; request limits count per person (`FairThrottlerGuard`). Mask addresses and phones in logs.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.

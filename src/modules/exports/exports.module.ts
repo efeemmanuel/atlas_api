@@ -5,7 +5,7 @@ import { download, FileFormatParam } from '../../common/bulk/bulk-routes';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessModule } from '../access/access.module';
 import { CostsModule } from '../costs/costs.module';
-import { DashboardModule } from '../dashboard/dashboard.module';
+import { AnalyticsModule } from '../analytics/analytics.module';
 import { DriversModule } from '../drivers/drivers.module';
 import { EmployeesModule } from '../employees/employees.module';
 import { InventoryModule } from '../inventory/inventory.module';
@@ -42,7 +42,7 @@ export class ExportsController {
 }
 
 @Module({
-  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, DashboardModule, InvoicesModule, ProcessesModule, RoutesModule],
+  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, InvoicesModule, ProcessesModule, RoutesModule],
   controllers: [ExportsController],
   providers: [ExportsService],
 })

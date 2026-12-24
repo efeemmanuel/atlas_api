@@ -34,6 +34,21 @@ export const FACT_SOURCES: FactSource[] = [
              FROM stock_movements m ${ZONE('m')}`,
   },
   {
+    // What came in and what was lost inside the business, sorted the way goods matching does it (matching.sql.ts). A voided record takes its goods off again.
+    key: 'flow',
+    rows: `SELECT m.tenant_id, ${DAY('m.occurred_at')} AS day, 'flow.' || k.kind AS kind, m.created_at AS changed_at,
+                  m.branch_id, m.location_id, m.product_id, CASE WHEN m.type::text = 'transit_loss' THEN 'Lost on a transfer' WHEN m.type::text = 'adjustment' THEN coalesce(m.reason_code, 'No reason written') END AS reason, 1 AS count,
+                  CASE WHEN k.kind IN ('missing', 'damaged') THEN -m.quantity ELSE m.quantity END AS quantity, 0 AS amount
+             FROM stock_movements m ${ZONE('m')} LEFT JOIN stock_adjustments a ON a.id = m.source_id AND m.type::text = 'adjustment'
+             CROSS JOIN LATERAL (SELECT CASE
+               WHEN m.type::text = 'production' OR (m.type::text = 'reversal' AND m.source_type = 'production_receipt' AND m.quantity < 0) THEN 'made'
+               WHEN m.type::text = 'receipt' OR (m.type::text = 'reversal' AND m.source_type = 'goods_receipt') THEN 'bought'
+               WHEN m.type::text = 'transit_loss' THEN 'missing'
+               WHEN m.type::text = 'adjustment' AND m.quantity > 0 THEN 'found'
+               WHEN m.type::text = 'adjustment' AND (m.reason_code IN ('Damaged', 'Expired') OR (a.type::text = 'damage' AND m.reason_code IS DISTINCT FROM 'Theft or loss')) THEN 'damaged'
+               WHEN m.type::text = 'adjustment' THEN 'missing' END AS kind) k`,
+  },
+  {
     // What reached the customer, what was short at the door, and what was written off after a failed delivery.
     key: 'goods',
     rows: `SELECT s.tenant_id, ${DAY("coalesce(s.delivered_at, (SELECT min(e.occurred_at) FROM shipment_events e WHERE e.tenant_id = s.tenant_id AND e.shipment_id = s.id AND e.to_status = 'returned'), s.updated_at)")} AS day, k.kind, s.updated_at AS changed_at,

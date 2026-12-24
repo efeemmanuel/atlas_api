@@ -8,6 +8,7 @@ import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { CostType, DeliveryCost } from '../costs/cost.entity';
 import { Handover } from '../custody/handover.entity';
+import { AdjustmentType, StockAdjustment } from '../inventory/entities/documents.entity';
 import { StockMovement } from '../inventory/entities/stock.entity';
 import { Location } from '../locations/entities/location.entity';
 import { Order, OrderLine } from '../orders/order.entity';
@@ -42,7 +43,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress]);
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
@@ -189,6 +190,22 @@ describe('Permanent figures (real database)', () => {
     expect(await totals('goods.delivered')).toMatchObject([{ day: '2026-11-03', productId: P1, partnerId: CUSTOMER, driverId: DRIVER, count: 2, quantity: 18 }]);
     expect(await totals('goods.short')).toMatchObject([{ day: '2026-11-03', count: 1, quantity: 2 }]);
     expect(await totals('goods.written_off')).toMatchObject([{ day: '2026-11-05', count: 1, quantity: 10 }]);
+  });
+
+  it('what came in and what was lost, sorted as goods matching does it; a voided record takes its goods off again', async () => {
+    const damage = await repo(StockAdjustment).save({ tenantId: T, number: 'ADJ-1', locationId: BRANCH, branchId: BRANCH, type: AdjustmentType.DAMAGE });
+    const move = (type: string, quantity: number, reasonCode: string | null = null, sourceType = 'test', sourceId = USER) => repo(StockMovement).insert({ tenantId: T, productId: P1, locationId: BRANCH, branchId: BRANCH, type, quantity, reasonCode, sourceType, sourceId, occurredAt: new Date('2026-11-02T10:00:00Z'), createdBy: USER });
+    await move('production', 100, null, 'production_receipt'); await move('reversal', -40, null, 'production_receipt'); await move('reversal', 7, null, 'production_receipt'); // the 7 are materials coming back
+    await move('receipt', 50, null, 'goods_receipt'); await move('reversal', -50, null, 'goods_receipt');
+    await move('adjustment', -4, 'Fell off the truck', 'stock_adjustment', damage.id); await move('adjustment', -3, 'Theft or loss', 'stock_adjustment', damage.id);
+    await move('adjustment', -2, 'Expired'); await move('adjustment', 5, 'Found'); await move('transit_loss', -6, null, 'transfer');
+    await facts.refresh();
+    const sum = async (kind: string) => (await totals(kind)).reduce((t: any, r: any) => ({ ...t, [r.reason ?? '-']: r.quantity }), {});
+    expect(await sum('flow.made')).toEqual({ '-': 60 });
+    expect(await sum('flow.bought')).toEqual({ '-': 0 });
+    expect(await sum('flow.damaged')).toEqual({ 'Fell off the truck': 4, Expired: 2 });
+    expect(await sum('flow.missing')).toEqual({ 'Theft or loss': 3, 'Lost on a transfer': 6 });
+    expect(await sum('flow.found')).toEqual({ Found: 5 });
   });
 
   it('one part that fails leaves the others right', async () => {
