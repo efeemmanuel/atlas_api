@@ -93,6 +93,10 @@ export class Product extends TenantBaseEntity {
   @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: numeric })
   price: number | null;
 
+  /** 'material': bought or made to go into something else (flour, cartons, labels). */
+  @Column({ type: 'varchar', length: 10, default: 'goods' })
+  kind: 'goods' | 'material';
+
   @Column({ type: 'enum', enum: ProductStatus, default: ProductStatus.ACTIVE })
   status: ProductStatus;
 

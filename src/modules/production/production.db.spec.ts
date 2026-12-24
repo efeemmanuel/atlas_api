@@ -45,7 +45,7 @@ describe('Production (real database)', () => {
       },
     };
     stock = new StockService(products as any, db.getRepository(Batch), audit);
-    production = new ProductionService(db, db.getRepository(ProductionReceipt), stock, locations as any, new SequencesService(db), audit);
+    production = new ProductionService(db, db.getRepository(ProductionReceipt), stock, locations as any, new SequencesService(db), audit, { plan: async () => null, noteDifference: async () => undefined } as any);
 
     juice = await db.getRepository(Product).save({ tenantId: T, sku: 'JUICE-1L', name: 'Orange Juice 1L', unitCode: 'CTN', isBatchTracked: true, hasExpiry: true });
     factory = await db.getRepository(Location).save({ tenantId: T, branchId: IKEJA, code: 'IKJ-FAC', name: 'Ikeja Factory', type: 'factory_floor' as any, status: LocationStatus.ACTIVE });

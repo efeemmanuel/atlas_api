@@ -49,7 +49,7 @@ export class ProductsService {
               COUNT(*) FILTER (WHERE is_batch_tracked AND status = 'active') AS batch,
               COUNT(*) FILTER (WHERE has_expiry AND status = 'active') AS expiry,
               COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder,
-              COUNT(*) FILTER (WHERE price IS NULL AND status = 'active') AS no_price
+              COUNT(*) FILTER (WHERE price IS NULL AND status = 'active' AND kind = 'goods') AS no_price
        FROM products WHERE tenant_id = $1`,
       [tenantId],
     );
@@ -61,7 +61,8 @@ export class ProductsService {
       tenantId,
       ...(query.status && { status: query.status }),
       ...(query.unitCode && { unitCode: query.unitCode }),
-      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : query.trait === 'no_price' ? { price: IsNull(), status: ProductStatus.ACTIVE } : {}),
+      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : query.trait === 'no_price' ? { price: IsNull(), status: ProductStatus.ACTIVE, kind: 'goods' as const } : {}),
+      ...(query.kind && { kind: query.kind }),
       ...(query.categoryId && { categoryId: In(await this.withSubCategories(tenantId, query.categoryId)) }),
     };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
@@ -103,6 +104,7 @@ export class ProductsService {
         sku: dto.sku,
         name: dto.name,
         description: dto.description || null,
+        kind: dto.kind ?? 'goods',
         categoryId: dto.categoryId ?? null,
         unitCode: dto.unitCode,
         barcode: dto.barcode || null,

@@ -2,7 +2,7 @@
  * Where every unit is, worked out from the records themselves:
  *
  *   at the start + opening + made + bought + found + from other branches
- *     = in warehouses + on the road + delivered + damaged + missing + sent to other branches
+ *     = in warehouses + on the road + delivered + used in production + damaged + missing + sent to other branches
  *
  * Warehouses come from the stock balances, the road and deliveries from shipments and transfers, the rest from the stock ledger. They are kept apart by
  * different parts of Atlas, so when the two sides differ (`unexplained`) a record was changed outside Atlas. That sum always covers everything since the start.
@@ -15,6 +15,9 @@ const PRODUCT = (t: string) => `${t}.tenant_id = $1 AND ($3::uuid IS NULL OR ${t
 const OURS = (column: string) => `($2::uuid[] IS NULL OR ${column} = ANY($2::uuid[]))`;
 const NOT_OURS = (column: string) => `($2::uuid[] IS NOT NULL AND NOT ${column} = ANY($2::uuid[]))`;
 const BATCH = (column: string) => `($4::uuid IS NULL OR ${column} = $4::uuid)`;
+
+/** Materials going into something else, or coming back when that record is voided (what was made only ever goes out again then). */
+const MATERIAL = `(m.type::text = 'consumption' OR (m.type::text = 'reversal' AND m.source_type = 'production_receipt' AND m.quantity > 0))`;
 
 /** The stages where goods go missing or get damaged, and where they come from. */
 export const STAGES = ['opening', 'made', 'bought', 'count', 'recorded', 'correction', 'transfer', 'delivery', 'written_off'] as const;
@@ -49,7 +52,10 @@ export const FLOW = `
   ), events AS (
     SELECT m.product_id, m.batch_id, m.location_id, 'in' AS kind, CASE WHEN m.type::text = 'opening' THEN 'opening' WHEN m.source_type = 'production_receipt' THEN 'made' ELSE 'bought' END AS stage,
            m.quantity, m.occurred_at AS at, m.note AS reason, m.source_type AS doc_type, m.source_id AS doc_id, m.created_by AS by_id, NULL::uuid AS driver_id
-      FROM ledger m WHERE m.type::text IN ('opening', 'production', 'receipt', 'reversal')
+      FROM ledger m WHERE m.type::text IN ('opening', 'production', 'receipt', 'reversal') AND NOT ${MATERIAL}
+    UNION ALL
+    SELECT m.product_id, m.batch_id, m.location_id, 'used', 'made', -m.quantity, m.occurred_at, m.note, m.source_type, m.source_id, m.created_by, NULL
+      FROM ledger m WHERE ${MATERIAL}
     UNION ALL
     SELECT m.product_id, m.batch_id, m.location_id, k.kind,
            CASE WHEN a.type::text = 'count' OR m.reason_code = 'Stock count' THEN 'count' WHEN m.reason_code = 'Data entry correction' THEN 'correction' ELSE 'recorded' END,
@@ -110,11 +116,11 @@ export const sums = (key: 'product_id' | 'batch_id') => `
     UNION ALL SELECT product_id, batch_id, 'unexplained', -quantity FROM balance
     UNION ALL SELECT product_id, batch_id, 'unexplained', -quantity FROM road WHERE ended_at IS NULL
   ), sums AS (
-    SELECT ${key} AS key, ${['start', 'opening', 'made', 'bought', 'found', 'arrived', 'warehouses', 'road', 'delivered', 'damaged', 'missing', 'sent', 'unexplained'].map((b) => `coalesce(sum(quantity) FILTER (WHERE bucket = '${b}'), 0) AS ${b}`).join(', ')}
+    SELECT ${key} AS key, ${['start', 'opening', 'made', 'bought', 'found', 'arrived', 'warehouses', 'road', 'delivered', 'used', 'damaged', 'missing', 'sent', 'unexplained'].map((b) => `coalesce(sum(quantity) FILTER (WHERE bucket = '${b}'), 0) AS ${b}`).join(', ')}
       FROM parts WHERE ${key} IS NOT NULL GROUP BY 1
   ), rows AS (
     SELECT *, start + opening + made + bought + found + arrived AS total FROM sums
-     WHERE start <> 0 OR opening <> 0 OR made <> 0 OR bought <> 0 OR found <> 0 OR arrived <> 0 OR warehouses <> 0 OR road <> 0 OR delivered <> 0 OR damaged <> 0 OR missing <> 0 OR sent <> 0 OR unexplained <> 0
+     WHERE start <> 0 OR opening <> 0 OR made <> 0 OR bought <> 0 OR found <> 0 OR arrived <> 0 OR warehouses <> 0 OR road <> 0 OR delivered <> 0 OR used <> 0 OR damaged <> 0 OR missing <> 0 OR sent <> 0 OR unexplained <> 0
   )`;
 
 export const HAPPENED = `${FLOW}, happened AS (SELECT * FROM events WHERE ${DURING})`;

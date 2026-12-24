@@ -2,6 +2,7 @@
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { LossReport, LossReportLine } from '../protection/protection.entity';
+import { ProductionReceipt } from '../production/production-receipt.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { CostType, DeliveryCost } from '../costs/cost.entity';
@@ -40,7 +41,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, DayTotal, TripFact, RoadSpeed, FactProgress]);
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, DayTotal, TripFact, RoadSpeed, FactProgress]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
@@ -71,6 +72,9 @@ describe('Permanent figures (real database)', () => {
     expect(await totals('orders')).toMatchObject([{ count: 1, amount: 500 }]);
     expect(await totals('sales')).toMatchObject([{ quantity: 5, amount: 500 }]);
     expect(await totals('orders.cancelled')).toMatchObject([{ count: 1, amount: 1000 }]);
+    await repo(Order).update({ tenantId: T, status: 'confirmed' as any }, { status: 'cancelled' });
+    await facts.refresh();
+    expect(await totals('sales')).toEqual([]); // the last one of its day, too
   });
 
   it('at night, a record that moved to another day leaves the old one', async () => {
@@ -96,6 +100,17 @@ describe('Permanent figures (real database)', () => {
     expect(await totals('stock.adjustment')).toMatchObject([{ day: '2026-11-03', reason: 'Damaged', count: 2, quantity: -3 }]);
     expect(await totals('stock.production')).toMatchObject([{ quantity: 100 }]);
     expect(await totals('cost')).toMatchObject([{ reason: 'Fuel', driverId: DRIVER, count: 1, amount: 9000 }]);
+  });
+
+  it('what production used, and how far that was from the recipe', async () => {
+    const r = await repo(ProductionReceipt).save({ tenantId: T, branchId: BRANCH, locationId: BRANCH, productId: P1, number: 'PRD-1', quantity: 100, producedAt: '2026-11-03', status: 'posted', createdBy: USER, recipeId: USER,
+      materials: [{ productId: USER, expected: 50, used: 53.5, off: true, reason: 'Wet flour', batches: [] }, { productId: BRANCH, expected: 100, used: 100, off: false, reason: null, batches: [] }] } as any);
+    await facts.refresh();
+    expect((await totals('material.used')).map((x: any) => x.quantity).sort()).toEqual([100, 53.5]);
+    expect(await totals('material.difference')).toMatchObject([{ day: '2026-11-03', productId: USER, quantity: 3.5 }]);
+    await repo(ProductionReceipt).update(r.id, { status: 'voided' as any });
+    await facts.refresh();
+    expect((await totals('material.used')).filter((x: any) => x.quantity)).toEqual([]);
   });
 
   it('keeps each trip for good: distance, standing still, traffic, weight, and when it left', async () => {

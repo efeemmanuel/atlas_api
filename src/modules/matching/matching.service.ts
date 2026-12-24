@@ -16,7 +16,7 @@ import { ListMatchingQuery, MatchingRecordsQuery, MatchingScope } from './matchi
 import { FLOW, HAPPENED, RECORDS, Stage, sums } from './matching.sql';
 
 const MAX_ROWS = 50_000;
-const PARTS = ['start', 'opening', 'made', 'bought', 'found', 'arrived', 'total', 'warehouses', 'road', 'delivered', 'damaged', 'missing', 'sent', 'unexplained'] as const;
+const PARTS = ['start', 'opening', 'made', 'bought', 'found', 'arrived', 'total', 'warehouses', 'road', 'delivered', 'used', 'damaged', 'missing', 'sent', 'unexplained'] as const;
 export type Sum = Record<(typeof PARTS)[number], number>;
 const FIELDS = PARTS.map((p) => `r.${p}::float8 AS ${p}`).join(', ');
 const NOTHING = Object.fromEntries(PARTS.map((p) => [p, 0])) as Sum;
@@ -121,7 +121,7 @@ export class MatchingService {
     if (total > MAX_ROWS) throw new BadRequestException({ code: 'EXPORT_TOO_BIG', message: 'That is too much for one file. Use the filters to take fewer.' });
     const numbers: [string, keyof Sum][] = [
       ['At the start', 'start'], ['First stock', 'opening'], ['Made', 'made'], ['Bought', 'bought'], ['Found', 'found'], ['From other warehouses', 'arrived'], ['Total to account for', 'total'],
-      ['In warehouses', 'warehouses'], ['On the road', 'road'], ['Delivered', 'delivered'], ['Damaged or written off', 'damaged'], ['Missing', 'missing'], ['To other warehouses', 'sent'], ['Not explained', 'unexplained'],
+      ['In warehouses', 'warehouses'], ['On the road', 'road'], ['Delivered', 'delivered'], ['Used in production', 'used'], ['Damaged or written off', 'damaged'], ['Missing', 'missing'], ['To other warehouses', 'sent'], ['Not explained', 'unexplained'],
     ];
     const rows = data.map((r) => ({ SKU: r.sku, Product: r.name, ...(q.productId && { Batch: r.batchNumber }), Unit: r.unitCode, ...Object.fromEntries(numbers.map(([h, k]) => [h, String(r[k])])), 'Missing %': String(r.rate) }));
     const headings = ['SKU', 'Product', ...(q.productId ? ['Batch'] : []), 'Unit', ...numbers.map(([h]) => h), 'Missing %'];

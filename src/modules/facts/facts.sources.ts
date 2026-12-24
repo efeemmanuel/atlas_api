@@ -3,7 +3,7 @@
  *
  * Each `rows` selects tenant_id, day, kind, changed_at (when that record last changed) and what it has of: branch_id, location_id, product_id,
  * partner_id, driver_id, vehicle_id, reason, count, quantity, amount. Rows of one day are added up. When a record changes, the whole day is worked out again, so
- * something voided or cancelled just stops counting. `z` gives the business's timezone.
+ * something voided or cancelled just stops counting: keep its row, with no kind, so the change is noticed. `z` gives the business's timezone.
  */
 export interface FactSource { key: string; rows: string }
 
@@ -22,9 +22,9 @@ export const FACT_SOURCES: FactSource[] = [
   },
   {
     key: 'sales',
-    rows: `SELECT o.tenant_id, o.order_date AS day, 'sales' AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
+    rows: `SELECT o.tenant_id, o.order_date AS day, CASE WHEN o.status <> 'cancelled' THEN 'sales' END AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
                   o.branch_id, l.ship_from_location_id AS location_id, l.product_id, o.customer_partner_id AS partner_id, 1 AS count, l.quantity, l.line_total AS amount
-             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status NOT IN ('draft','cancelled')`,
+             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status <> 'draft'`,
   },
   {
     // The stock ledger never changes: a correction is a movement of its own.
@@ -67,9 +67,9 @@ export const FACT_SOURCES: FactSource[] = [
   {
     // Sold below the price, with what was given away.
     key: 'discounts',
-    rows: `SELECT o.tenant_id, o.order_date AS day, 'discount' AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
+    rows: `SELECT o.tenant_id, o.order_date AS day, CASE WHEN o.status <> 'cancelled' THEN 'discount' END AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
                   o.branch_id, l.product_id, o.customer_partner_id AS partner_id, 1 AS count, l.quantity, (l.list_price - l.unit_price) * l.quantity AS amount
-             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status NOT IN ('draft','cancelled') AND l.unit_price < l.list_price`,
+             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status <> 'draft' AND l.unit_price < l.list_price`,
   },
   {
     // Reported damage, losses and finds, by how they ended. What was lost itself is in the stock ledger.
@@ -77,6 +77,14 @@ export const FACT_SOURCES: FactSource[] = [
     rows: `SELECT r.tenant_id, ${DAY('r.decided_at')} AS day, 'loss_report.' || r.status AS kind, r.updated_at AS changed_at,
                   r.branch_id, r.location_id, l.product_id, r.type AS reason, 1 AS count, abs(l.change) AS quantity, 0 AS amount
              FROM loss_reports r ${ZONE('r')} JOIN loss_report_lines l ON l.report_id = r.id WHERE r.status IN ('approved', 'rejected')`,
+  },
+  {
+    // Materials that went into production: what was used, and (as its own kind) how far that was from the recipe. Above zero is too much.
+    key: 'materials',
+    rows: `SELECT r.tenant_id, r.produced_at AS day, CASE WHEN r.status::text = 'posted' THEN k.kind END AS kind, r.updated_at AS changed_at, r.branch_id, coalesce(r.materials_location_id, r.location_id) AS location_id, (x->>'productId')::uuid AS product_id, 1 AS count, k.quantity, 0 AS amount
+             FROM production_receipts r CROSS JOIN LATERAL jsonb_array_elements(r.materials) x
+             CROSS JOIN LATERAL (VALUES ('material.used', (x->>'used')::numeric), ('material.difference', (x->>'used')::numeric - (x->>'expected')::numeric)) k(kind, quantity)
+            WHERE k.kind = 'material.used' OR k.quantity <> 0`,
   },
   {
     // Finished trips; the details of each are in trip_facts.

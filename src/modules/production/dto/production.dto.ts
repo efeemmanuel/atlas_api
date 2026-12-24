@@ -1,11 +1,18 @@
 /** Request DTOs for production receipts. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IncomingLineDto } from '../../inventory/dto/inventory.dto';
 import { ProductionStatus } from '../production-receipt.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+/** What was really used of one material on the recipe. */
+export class UsedMaterialDto {
+  @ApiProperty() @IsUUID() productId: string;
+  @ApiProperty({ example: 25.5 }) @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Enter what was used, with at most 3 decimals.' }) @Min(0) @Max(99_999_999) quantity: number;
+  @ApiPropertyOptional({ example: 'One bag was torn', description: 'Needed when it is further from the recipe than allowed' }) @IsOptional() @IsString() @MaxLength(300) @Transform(trim) reason?: string;
+}
 
 /** Product, quantity and batch details are the same as a goods receipt line. */
 export class CreateProductionDto extends IncomingLineDto {
@@ -24,6 +31,13 @@ export class CreateProductionDto extends IncomingLineDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   note?: string;
+
+  @ApiPropertyOptional({ type: [UsedMaterialDto], description: "What was really used. A material left out counts as the recipe says. Ignored for a product without a recipe" })
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ArrayUnique((x: UsedMaterialDto) => x?.productId) @ValidateNested({ each: true }) @Type(() => UsedMaterialDto)
+  materials?: UsedMaterialDto[];
+
+  @ApiPropertyOptional({ description: 'Where the materials are taken from. Defaults to where the goods go' }) @IsOptional() @IsUUID()
+  materialsLocationId?: string;
 }
 
 export class VoidProductionDto {

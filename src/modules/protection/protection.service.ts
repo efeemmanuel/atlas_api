@@ -55,7 +55,7 @@ export class ProtectionService {
       `SELECT b.id, b.name FROM branches b WHERE b.tenant_id = $1 AND b.status = 'active' AND EXISTS (SELECT 1 FROM locations l WHERE l.tenant_id = b.tenant_id AND l.branch_id = b.id AND l.status = 'active') ORDER BY b.name`, [tenantId]);
     const names = (x: Holder[]) => x.map((p) => p.name);
     const [{ unpriced, phoneless }] = await this.db.query(
-      `SELECT (SELECT count(*)::int FROM products WHERE tenant_id = $1 AND status = 'active' AND price IS NULL) AS unpriced,
+      `SELECT (SELECT count(*)::int FROM products WHERE tenant_id = $1 AND status = 'active' AND price IS NULL AND kind = 'goods') AS unpriced,
               (SELECT count(*)::int FROM partners p WHERE p.tenant_id = $1 AND p.is_customer AND p.status = 'active' AND p.phone IS NULL AND NOT EXISTS (SELECT 1 FROM partner_addresses a WHERE a.partner_id = p.id AND a.contact_phone IS NOT NULL)) AS phoneless`, [tenantId]);
     return {
       unpriced, phoneless, countsOn: await this.settings.isModuleEnabled(tenantId, 'counts'),

@@ -25,6 +25,8 @@ import { AddressType, Partner, PartnerAddress } from '../partners/entities/partn
 import { CustodyRecord } from '../pod/pod.entity';
 import { ProductionReceipt } from '../production/production-receipt.entity';
 import { ProductionService } from '../production/production.service';
+import { Recipe } from '../production/recipe.entity';
+import { RecipesService } from '../production/recipes.service';
 import { Product, ProductCategory, Unit } from '../products/entities/product.entity';
 import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
@@ -44,13 +46,13 @@ const noDiscounts = { priced: async () => undefined, stops: async () => false, a
 describe('Goods matching (real database)', () => {
   let db: DataSource, matching: MatchingService, view: ChainViewService;
   let production: ProductionService, receipts: ReceiptsService, adjustments: AdjustmentsService, transfers: TransfersService, orders: OrdersService, shipments: ShipmentsService;
-  let milk: Product, rice: Product, lagos: Location, ikeja: Location, abuja: Location, customer: Partner, reasons: Record<string, string>;
+  let milk: Product, rice: Product, pudding: Product, lagos: Location, ikeja: Location, abuja: Location, customer: Partner, reasons: Record<string, string>;
   let scope: 'all' | string[] = 'all';
   const audit = { record: jest.fn() } as unknown as AuditService;
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_matching', [
-      User, Driver, Handover, CustodyRecord, ProductionReceipt, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
+      User, Driver, Handover, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const products = {
@@ -67,7 +69,7 @@ describe('Goods matching (real database)', () => {
     const sequences = new SequencesService(db);
     const stock = new StockService(products, r(Batch), audit);
     const queries = new StockQueriesService(db, r(StockMovement), r(Batch), locations, products);
-    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit);
+    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit, new RecipesService(db, products, stock, settings, {} as any, {} as any, audit, { add: async () => undefined } as any));
     receipts = new ReceiptsService(db, r(GoodsReceipt), r(GoodsReceiptLine), stock, locations, partners, sequences, audit);
     adjustments = new AdjustmentsService(db, r(StockAdjustment), r(StockAdjustmentLine), r(AdjustmentReason), stock, locations, products, sequences, audit);
     transfers = new TransfersService(db, r(Transfer), r(TransferLine), stock, queries, locations, products, sequences, audit);
@@ -80,6 +82,8 @@ describe('Goods matching (real database)', () => {
     const product = (sku: string, name: string, extra: object) => db.getRepository(Product).save({ tenantId: T, sku, name, unitCode: 'CTN', ...extra } as any) as any;
     milk = await product('MILK', 'Peak Milk 24x170g', { isBatchTracked: true, hasExpiry: true });
     rice = await product('RICE', 'Ofada Rice 5kg', {});
+    pudding = await product('PUD', 'Rice pudding', {});
+    await db.getRepository(Recipe).save({ tenantId: T, productId: pudding.id, version: 1, status: 'active', makes: 1, allowance: 2, createdBy: ada.userId, lines: [{ productId: rice.id, quantity: 2, waste: 0 }, { productId: milk.id, quantity: 1, waste: 0 }] });
     const at = (code: string, name: string, branchId: string) => db.getRepository(Location).save({ tenantId: T, branchId, code, name, type: 'warehouse' as any, status: LocationStatus.ACTIVE });
     [lagos, ikeja, abuja] = [await at('LAG', 'Lagos Main', LAG), await at('IKJ', 'Ikeja Depot', LAG), await at('ABJ', 'Abuja Depot', ABJ)];
     customer = await db.getRepository(Partner).save({ tenantId: T, code: 'CUS-00001', name: 'Mama Ngozi Stores', type: 'business' as any, isCustomer: true, status: 'active' as any });
@@ -117,7 +121,7 @@ describe('Goods matching (real database)', () => {
     await shipments.fail(ada, s.id, reason.id, undefined);
   };
   const sum = async (q: MatchingScope = {}) => (await matching.summary(ada, q)).sum;
-  const closes = (s: Sum) => expect(s.warehouses + s.road + s.delivered + s.damaged + s.missing + s.sent).toBeCloseTo(s.total, 3);
+  const closes = (s: Sum) => expect(s.warehouses + s.road + s.delivered + s.used + s.damaged + s.missing + s.sent).toBeCloseTo(s.total, 3);
 
   it('1,000 made: finds every carton, wherever it went missing', async () => {
     await make(1000);
@@ -198,6 +202,21 @@ describe('Goods matching (real database)', () => {
     expect((await view.batch(T, batch.id, [ABJ])).steps.map((x) => x.step)).toEqual(['sent', 'received']);
   });
 
+  it('materials show as used, and come back when the record is voided', async () => {
+    await buy(20);
+    const [r0, m0] = [await sum({ productId: rice.id }), await sum({ productId: milk.id })];
+    const p = await production.create(ada, { locationId: lagos.id, productId: pudding.id, quantity: 5 } as any);
+    const r1 = await sum({ productId: rice.id });
+    expect(r1).toMatchObject({ used: r0.used + 10, warehouses: r0.warehouses - 10, missing: r0.missing, unexplained: 0 });
+    closes(r1);
+    expect((await matching.records(ada, { kind: 'used', productId: rice.id, page: 1, limit: 5 })).data).toMatchObject([{ quantity: 10, docType: 'production_receipt', docNumber: p.number }]);
+    expect((await view.batch(T, p.materials[1].batches[0].batchId!)).steps.pop()).toMatchObject({ step: 'used to make something', reference: p.number, quantity: 5, gap: null });
+    await production.void(ada, p.id, 'Wrong product');
+    expect(await sum({ productId: rice.id })).toMatchObject({ used: r0.used, warehouses: r0.warehouses, unexplained: 0 });
+    expect(await sum({ productId: milk.id })).toMatchObject(m0);
+    expect((await sum({ productId: pudding.id })).total).toBe(0);
+  });
+
   it('a voided record stops counting', async () => {
     const before = await sum({ productId: rice.id });
     const g = await buy(40);
@@ -228,6 +247,7 @@ describe('Goods matching (real database)', () => {
     const onTheWay: any[] = [], moving: { t: any; quantity: number }[] = [];
     await buy(500, lagos); await buy(300, ikeja); await buy(300, abuja);
     let done = 0;
+    const cooked: any[] = [];
     for (let i = 0; i < 160; i++) {
       const product = pick([milk, rice, rice]), at = pick(places), n = 1 + random(12);
       const to = pick(places.filter((x) => x !== at));
@@ -243,10 +263,15 @@ describe('Goods matching (real database)', () => {
         async () => { const x = onTheWay.shift(); if (x) { await fail(x); const writeOff = random(2) === 0; await shipments.returnGoods(ada, x.id, writeOff ? undefined : pick(places).id, writeOff, undefined); } },
         () => adjust(pick([AdjustmentType.DAMAGE, AdjustmentType.LOSS, AdjustmentType.FOUND]), product, at, 1 + random(3), pick(['Damaged', 'Expired', 'Theft or loss', 'Data entry correction']), batchId),
       ];
+      steps.push(
+        async () => { cooked.push(await production.create(ada, { locationId: at.id, materialsLocationId: pick(places).id, productId: pudding.id, quantity: 1 + random(4) } as any)); },
+        async () => { const x = cooked[random(cooked.length || 1)]; if (x && x.status !== 'voided') Object.assign(x, await production.void(ada, x.id, 'Wrong product')); },
+      );
       // Not enough in stock is a fair answer; anything else is not.
-      await steps[random(steps.length)]().then(() => done++, (e: any) => { if (!/STOCK_INSUFFICIENT|NEGATIVE|INSUFFICIENT/.test(e?.getResponse?.()?.code ?? '')) throw e; });
+      await steps[random(steps.length)]().then(() => done++, (e: any) => { if (!/SHORT|NEGATIVE|INSUFFICIENT/.test(e?.getResponse?.()?.code ?? '')) throw e; });
     }
     expect(done).toBeGreaterThan(110);
+    expect(cooked.length).toBeGreaterThan(5);
     // Spread it over three months, each record together with its movements.
     const back = `(('x' || substr(md5(ID::text), 1, 6))::bit(24)::int % 90) * interval '1 day'`;
     for (const [table, columns] of [['shipments', ['dispatched_at', 'delivered_at']], ['transfers', ['dispatched_at', 'received_at']]] as const) await db.query(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${c} - ${back.replace('ID', 'id')}`).join(', ')}`);

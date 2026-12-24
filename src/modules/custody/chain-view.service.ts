@@ -97,16 +97,17 @@ export class ChainViewService {
   /** What only the stock ledger knows: first stock, bought, back in stock, and every correction. Voided receipts are left out. */
   private async otherSteps(tenantId: string, batchId: string, scope: BranchScope): Promise<ChainStep[]> {
     const rows: any[] = await this.dataSource.query(
-      `SELECT m.type::text AS type, sum(m.quantity)::float8 AS quantity, m.occurred_at AS at, m.reason_code AS reason, m.note, m.source_type, m.source_id, l.name AS place, coalesce(g.number, a.number, s.number, '') AS number
+      `SELECT m.type::text AS type, sum(m.quantity)::float8 AS quantity, m.occurred_at AS at, m.reason_code AS reason, m.note, m.source_type, m.source_id, l.name AS place, coalesce(g.number, a.number, s.number, pr.number, '') AS number
          FROM stock_movements m JOIN locations l ON l.id = m.location_id
          LEFT JOIN goods_receipts g ON m.source_type = 'goods_receipt' AND g.id = m.source_id
          LEFT JOIN stock_adjustments a ON m.source_type = 'stock_adjustment' AND a.id = m.source_id
          LEFT JOIN shipments s ON m.source_type = 'shipment' AND s.id = m.source_id
-        WHERE m.tenant_id = $1 AND m.batch_id = $2 AND m.type::text IN ('opening', 'receipt', 'return', 'adjustment') AND ($3::uuid[] IS NULL OR m.branch_id = ANY($3::uuid[]))
+         LEFT JOIN production_receipts pr ON m.source_type = 'production_receipt' AND pr.id = m.source_id
+        WHERE m.tenant_id = $1 AND m.batch_id = $2 AND m.type::text IN ('opening', 'receipt', 'return', 'adjustment', 'consumption') AND ($3::uuid[] IS NULL OR m.branch_id = ANY($3::uuid[]))
           AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.reverses_movement_id = m.id)
-        GROUP BY m.type, m.occurred_at, m.reason_code, m.note, m.source_type, m.source_id, l.name, g.number, a.number, s.number`,
+        GROUP BY m.type, m.occurred_at, m.reason_code, m.note, m.source_type, m.source_id, l.name, g.number, a.number, s.number, pr.number`,
       [tenantId, batchId, scope === 'all' ? null : scope]);
-    const STEP: Record<string, string> = { opening: 'first stock', receipt: 'bought', return: 'back in stock' };
+    const STEP: Record<string, string> = { opening: 'first stock', receipt: 'bought', return: 'back in stock', consumption: 'used to make something' };
     return rows.map((r) => ({
       step: STEP[r.type] ?? (r.quantity > 0 ? 'found' : 'taken off'), reference: r.number, quantity: Math.abs(r.quantity), at: r.at, where: r.place,
       gap: r.type === 'adjustment' ? round3(r.quantity) : null, note: [r.reason, r.note].filter(Boolean).join(': ') || null, doc: { type: r.source_type, id: r.source_id },

@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 8;
+export const PERMISSIONS_VERSION = 9;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -146,6 +146,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'production.view', area: 'Production', name: 'View production', description: 'See production records.', module: 'production' },
   { key: 'production.record', area: 'Production', name: 'Record production', description: 'Record goods made and add them to stock.', module: 'production' },
   { key: 'production.void', area: 'Production', name: 'Void production', description: 'Undo a production record entered by mistake.', module: 'production', from: ['production.record'] },
+  { key: 'recipes.view', area: 'Production', name: 'View recipes', description: 'See what each product is made of. Recipes can be a business secret, so nobody gets this by themselves.', module: 'production', since: 9 },
+  { key: 'recipes.manage', area: 'Production', name: 'Write recipes', description: 'Write a recipe or change one. Somebody else approves it before production follows it.', module: 'production', since: 9, needs: ['recipes.view', 'products.view'] },
+  { key: 'recipes.approve', area: 'Production', name: 'Approve recipes', description: 'Decide about recipes others wrote, stop using one, and hear when production used other amounts.', module: 'production', since: 9, needs: ['recipes.view'] },
 
   { key: 'vehicles.view', area: 'Vehicles', name: 'View vehicles', description: 'See vehicles, their documents and service history.', module: 'fleet' },
   { key: 'vehicles.manage', area: 'Vehicles', name: 'Add and edit vehicles', description: 'Add vehicles, change their details and mark them available or not.', module: 'fleet' },
@@ -206,7 +209,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
 

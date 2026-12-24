@@ -64,7 +64,7 @@ export class FactsService {
       await m.query(
         `INSERT INTO day_totals (source, tenant_id, day, kind, ${cols.map((c) => `${c}, `).join('')}count, quantity, amount)
          SELECT $1, x.tenant_id, x.day, x.kind, ${cols.map((c) => `x.${c}, `).join('')}sum(x.count), sum(x.quantity), sum(x.amount)
-           FROM (${source.rows}) x WHERE (x.tenant_id, x.day) IN (SELECT tenant_id, day FROM days)
+           FROM (${source.rows}) x WHERE x.kind IS NOT NULL AND (x.tenant_id, x.day) IN (SELECT tenant_id, day FROM days)
           GROUP BY x.tenant_id, x.day, x.kind${cols.map((c) => `, x.${c}`).join('')}`,
         [source.key],
       );

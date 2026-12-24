@@ -94,7 +94,7 @@ describe('Chain of custody (real database)', () => {
     const sequences = new SequencesService(db);
     stock = new StockService(products as any, db.getRepository(Batch), audit);
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), locations as any, products as any);
-    const production = new ProductionService(db, db.getRepository(ProductionReceipt), stock, locations as any, sequences, audit);
+    const production = new ProductionService(db, db.getRepository(ProductionReceipt), stock, locations as any, sequences, audit, { plan: async () => null, used: async () => null, noteDifference: async () => undefined } as any);
     transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
     orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, locations as any, settings as any, sequences, audit, noDiscounts);
     shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), orders, transfers, crew as any, crew as any, stock, locations as any, settings as any, sequences, audit);
@@ -130,7 +130,7 @@ describe('Chain of custody (real database)', () => {
   it('production: same person cannot check; the checker counts blind; a mismatch blocks until a recount agrees', async () => {
     const h = await handovers.start(ada, {
       stage: HandoverStage.PRODUCTION,
-      production: { locationId: lagos.id, productId: indomie.id, quantity: 0, batchNumber: 'P2312', expiresAt: '2027-12-31' } as any,
+      production: { locationId: lagos.id, productId: indomie.id, quantity: 0, batchNumber: 'P2312', expiresAt: '2027-12-31', materials: [{ productId: indomie.id, quantity: 500 }] } as any,
       lines: main(500),
     });
     expect(h).toMatchObject({ number: 'HND-00001', status: 'awaiting_check', round: 1 });
@@ -140,6 +140,9 @@ describe('Chain of custody (real database)', () => {
     const seen = await handovers.get(chidi, h.id);
     expect(seen.lines[0]).not.toHaveProperty('agreed');
     expect(seen.counts[0]).not.toHaveProperty('lines');
+    // Nor in what was used to make it.
+    expect(JSON.stringify(seen)).not.toContain('500');
+    expect((await handovers.get(ada, h.id)).payload).toHaveProperty('materials');
 
     await expectError(handovers.count(chidi, h.id, main(498), 'checker'), 'COUNTS_DIFFER', "The counts on HND-00001 don't match on line 1. Both of you recount (round 2).");
     expect(await onHand(lagos)).toBe(0); // blocked: nothing moved
