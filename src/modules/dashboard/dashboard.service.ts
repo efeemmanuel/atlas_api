@@ -102,7 +102,7 @@ export class DashboardService {
       transfers: link('/transfers?status=dispatched', transfers),
       costs: link('/delivery-costs/report?', costs),
       onTime: link('/reports/on-time?', onTime),
-      alerts: link('/alerts?', alerts),
+      alerts: link('/notifications?', alerts),
       handovers: link('/handovers?mine=true', handovers),
       activity,
     };
@@ -284,8 +284,8 @@ export class DashboardService {
   /** Last 20 changes (sign-ins left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
   private async activity(tenantId: string, userId: string, scope: BranchScope) {
     return this.q(
-      `SELECT a.created_at AS at, a.action, a.entity_type AS "entityType", a.entity_id AS "entityId", u.full_name AS actor
-         FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
+      `SELECT a.created_at AS at, a.action, a.entity_type AS "entityType", a.entity_id AS "entityId", coalesce(u.full_name, 'Platform admin (' || p.full_name || ')') AS actor
+         FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN platform_admins p ON p.id = a.actor_user_id
         WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%'
         ORDER BY a.created_at DESC LIMIT 20`,
       [tenantId, scope === 'all', userId],

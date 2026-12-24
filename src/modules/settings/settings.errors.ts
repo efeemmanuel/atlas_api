@@ -1,23 +1,11 @@
 /** Every error the settings module can return (Nest built-in exceptions, specific code + message). */
-import { BadRequestException, ForbiddenException, NotFoundException, UnprocessableEntityException, ConflictException } from '@nestjs/common';
-
-/** ["A"] -> "A", ["A","B"] -> "A and B", ["A","B","C"] -> "A, B and C" */
-const names = (keys: string[]) => (keys.length < 2 ? keys.join('') : `${keys.slice(0, -1).join(', ')} and ${keys.at(-1)}`);
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
 export const SettingsErrors = {
-  unknownModule: (key: string) => new NotFoundException({ code: 'MODULE_NOT_FOUND', message: `There is no module called "${key}".` }),
+  limitReached: (kind: 'users' | 'branches', max: number) =>
+    new ForbiddenException({ code: 'LIMIT_REACHED', message: `Your plan allows ${max} ${kind === 'users' ? (max === 1 ? 'person' : 'people') : max === 1 ? 'branch' : 'branches'}. Ask Atlas support for more.` }),
 
-  dependencyMissing: (module: string, missing: string[]) =>
-    new UnprocessableEntityException({
-      code: 'MODULE_DEPENDENCY_MISSING',
-      message: `${module} needs ${names(missing)} switched on first.`,
-    }),
-
-  hasDependents: (module: string, dependents: string[]) =>
-    new UnprocessableEntityException({
-      code: 'MODULE_HAS_DEPENDENTS',
-      message: `Can't switch off ${module} while ${names(dependents)} ${dependents.length === 1 ? 'is' : 'are'} on.`,
-    }),
+  themeNotInPlan: () => new ForbiddenException({ code: 'THEME_NOT_IN_PLAN', message: 'This theme is not in your plan. Ask Atlas support to add it.' }),
 
   moduleDisabled: (module: string) =>
     new ForbiddenException({ code: 'MODULE_DISABLED', message: `The ${module} module is switched off for this business.` }),

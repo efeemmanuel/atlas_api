@@ -27,7 +27,8 @@ export interface UploadedSheet {
 export type CheckedRow = { rowNumber: number; data: SheetRow; status: BulkRowStatus; errorCode?: string; errorMessage?: string };
 
 export type FileFormat = 'csv' | 'xlsx';
-export type RunRow = (data: SheetRow) => Promise<void>;
+/** May return a note for the row: it worked, but there is something to know. */
+export type RunRow = (data: SheetRow) => Promise<string | void>;
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -134,8 +135,8 @@ export class BulkJobsService {
         return;
       }
       try {
-        await runRow(row.data);
-        await this.rows.update({ id: row.id }, { status: BulkRowStatus.DONE });
+        const note = await runRow(row.data);
+        await this.rows.update({ id: row.id }, { status: BulkRowStatus.DONE, ...(note && { errorMessage: note.slice(0, 300) }) });
         success++;
       } catch (err) {
         const { code, message } = describeError(err);

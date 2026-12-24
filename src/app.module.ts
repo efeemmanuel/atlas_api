@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { HealthController } from './health.controller';
 import { AccessModule } from './modules/access/access.module';
 import { PermissionGuard } from './modules/access/permission.guard';
+import { PlatformModule } from './modules/platform/platform.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PartnersModule } from './modules/partners/partners.module';
@@ -24,17 +25,23 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
 import { CostsModule } from './modules/costs/costs.module';
+import { BillingModule } from './modules/billing/billing.module';
+import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { CustodyModule } from './modules/custody/custody.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
+import { SearchModule } from './modules/search/search.module';
+import { TasksModule } from './modules/tasks/tasks.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
+import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
+import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
   imports: [
@@ -79,13 +86,20 @@ import { SettingsModule } from './modules/settings/settings.module';
     OrdersModule,
     ShipmentsModule,
     PodModule,
+    TrackingModule,
+    DeliveryUpdatesModule,
     CostsModule,
     AlertsModule,
     CustodyModule,
     DashboardModule,
     AiOrdersModule,
     AiPaperworkModule,
+    SearchModule,
+    TasksModule,
     SyncModule,
+    SupportModule,
+    BillingModule,
+    PlatformModule,
   ],
   controllers: [HealthController],
   providers: [

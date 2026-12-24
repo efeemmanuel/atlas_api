@@ -1,0 +1,64 @@
+/**
+ * Customer updates (under /api/v1).
+ *   GET  /shipments/:id/customer-updates        shipments.view   what the customer was told, and how
+ *   POST /shipments/:id/customer-updates        pod.record       tell them now where things stand
+ *   POST /shipments/:id/tracking-link           pod.record       the customer's own page (always the same address)
+ *   GET  /track/:token                          no sign-in; the token is the key; rate-limited
+ */
+import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
+import { AccessService } from '../access/access.service';
+import { RequirePermission } from '../access/require-permission.decorator';
+import { RequireModule } from '../settings/require-module.decorator';
+import { DeliveryUpdatesService } from './delivery-updates.service';
+
+@ApiTags('Customer updates')
+@ApiBearerAuth()
+@RequireModule('shipments')
+@Controller('shipments/:id')
+export class DeliveryUpdatesController {
+  constructor(
+    private readonly updates: DeliveryUpdatesService,
+    private readonly access: AccessService,
+  ) {}
+
+  @Get('customer-updates')
+  @RequirePermission('shipments.view')
+  @ApiOperation({ summary: 'What the customer was told about this delivery' })
+  async log(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.updates.log(user.tenantId, id, await this.access.requireScope(user, 'shipments.view'));
+  }
+
+  @Post('customer-updates')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: 'Tell the customer now where the delivery stands' })
+  async sendNow(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.updates.sendNow(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+
+  @Post('tracking-link')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: "The customer's own page for this delivery" })
+  async link(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.updates.link(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+}
+
+@ApiTags('Delivery tracking (no login)')
+@Public()
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('track')
+export class TrackController {
+  constructor(private readonly updates: DeliveryUpdatesService) {}
+
+  @Get(':token')
+  @ApiOperation({ summary: "What the customer's tracking page shows" })
+  page(@Param('token') token: string) {
+    return this.updates.page(token);
+  }
+}

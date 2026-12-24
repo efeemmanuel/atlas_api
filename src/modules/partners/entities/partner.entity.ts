@@ -23,6 +23,9 @@ export enum PartnerTier {
   END_CONSUMER = 'end_consumer',
 }
 
+export const UPDATES_BY = ['email', 'sms', 'whatsapp'] as const;
+export type UpdatesBy = (typeof UPDATES_BY)[number];
+
 export enum PartnerStatus {
   ACTIVE = 'active',
   INACTIVE = 'inactive',
@@ -69,6 +72,10 @@ export class Partner extends TenantBaseEntity {
 
   @Column({ name: 'tax_id', type: 'varchar', length: 50, nullable: true })
   taxId: string | null;
+
+  /** How this customer hears about deliveries. Null = the business's usual way; none = no messages. */
+  @Column({ name: 'updates_by', type: 'varchar', length: 10, nullable: true })
+  updatesBy: UpdatesBy | 'none' | null;
 
   @Column({ name: 'branch_id', type: 'uuid', nullable: true })
   branchId: string | null;

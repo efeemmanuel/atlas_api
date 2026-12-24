@@ -1,7 +1,7 @@
 /** Request DTOs for vehicles, documents and maintenance. */
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Ownership, VehicleAvailability, VehicleStatus, VehicleType } from '../entities/vehicle.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -56,6 +56,9 @@ export class SetVehicleAvailabilityDto {
 }
 
 export class ListVehiclesQuery {
+  @ApiPropertyOptional({ enum: ['registration', 'newest', 'odometer'] }) @IsOptional() @IsIn(['registration', 'newest', 'odometer'])
+  sort?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
 
@@ -86,6 +89,14 @@ export class AssignableVehiclesQuery {
   @ApiPropertyOptional({ example: '2026-12-24', description: 'Trip date; documents must be valid on it. Defaults to today.' })
   @IsOptional() @IsDateString(date)
   date?: string;
+
+  @ApiPropertyOptional({ description: 'Matches registration, code, make or model' })
+  @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  q?: string;
+
+  @ApiPropertyOptional({ maximum: 100, description: 'At most this many (everyone when left out)' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  limit?: number;
 }
 
 export class DueQuery {

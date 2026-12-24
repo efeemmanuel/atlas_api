@@ -2,11 +2,11 @@
  * AI order capture routes (signed in, under /api/v1). Needs the "AI order capture" module on and an
  * AI provider connected (Settings → Integrations).
  *
- *   POST /order-captures              ai.use     multipart: text and/or image (JPG/PNG/WEBP, 5 MB)
- *   GET  /order-captures?status=      ai.use
- *   GET  /order-captures/:id          ai.use
- *   POST /order-captures/:id/save     ai.use + orders.create   body = normal new-order body → Draft order
- *   POST /order-captures/:id/discard  ai.use
+ *   POST /order-captures              ai.orders     multipart: text and/or image (JPG/PNG/WEBP, 5 MB)
+ *   GET  /order-captures?status=      ai.orders
+ *   GET  /order-captures/:id          ai.orders
+ *   POST /order-captures/:id/save     ai.orders + orders.create   body = normal new-order body → Draft order
+ *   POST /order-captures/:id/discard  ai.orders
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -22,7 +22,7 @@ import { CaptureMessageDto, ListCapturesQuery } from './dto/capture.dto';
 @ApiTags('AI order capture')
 @ApiBearerAuth()
 @RequireModule('ai_orders')
-@RequirePermission('ai.use')
+@RequirePermission('ai.orders')
 @Controller('order-captures')
 export class AiOrdersController {
   constructor(
@@ -31,7 +31,7 @@ export class AiOrdersController {
   ) {}
 
   private scope(user: AuthUser) {
-    return this.access.requireScope(user, 'ai.use');
+    return this.access.requireScope(user, 'ai.orders');
   }
 
   @Post()

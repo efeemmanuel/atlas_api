@@ -16,7 +16,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, UpdateOrderDto } from './dto/order.dto';
+import { CancelOrderDto, CreateOrderDto, ListOrdersQuery, OrderSummaryQuery, UpdateOrderDto } from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 const VIEW = 'orders.view';
@@ -44,6 +44,13 @@ export class OrdersController {
     return this.orders.list(user.tenantId, q, await this.scope(user, VIEW));
   }
 
+  @Get('summary')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Order counts per status and the value still open (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: OrderSummaryQuery) {
+    return this.orders.summary(user.tenantId, q.branchId, await this.scope(user, VIEW));
+  }
+
   @Post()
   @RequirePermission(CREATE)
   @ApiOperation({ summary: "Create a draft order (the customer's delivery address is copied onto it)" })
@@ -66,20 +73,20 @@ export class OrdersController {
   }
 
   @Patch(':id')
-  @RequirePermission(CREATE)
+  @RequirePermission('orders.edit')
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   @ApiConflictResponse({ description: 'ORDER_NOT_DRAFT' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrderDto) {
-    return this.orders.update(user, id, dto, await this.scope(user, CREATE));
+    return this.orders.update(user, id, dto, await this.scope(user, 'orders.edit'));
   }
 
   @Post(':id/confirm')
-  @RequirePermission(CREATE)
+  @RequirePermission('orders.confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirm: reserves stock per line, batches first expiry first' })
   @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or ORDER_INVALID_STATUS' })
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.orders.confirm(user, id, await this.scope(user, CREATE));
+    return this.orders.confirm(user, id, await this.scope(user, 'orders.confirm'));
   }
 
   @Post(':id/cancel')

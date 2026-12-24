@@ -2,10 +2,11 @@
  * Request DTOs for settings. Every field in the PATCH body is optional:
  * only the fields sent are changed.
  */
-import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { SectorPreset } from '../catalog';
+import { UPDATE_MOMENTS, UpdateMoment } from '../entities/organisation-settings.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
@@ -30,13 +31,16 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
   @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;
   @ApiPropertyOptional({ description: 'Shipment loading needs a maker and a checker' }) @IsOptional() @IsBoolean() checkShipmentLoading?: boolean;
+  @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
+  @ApiPropertyOptional({ enum: ['email', 'sms', 'whatsapp'] }) @IsOptional() @IsIn(['email', 'sms', 'whatsapp']) customerUpdatesBy?: 'email' | 'sms' | 'whatsapp';
+  @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
 }
 
-export const THEMES = ['glass', 'clean', 'midnight', 'command'] as const;
+export const THEMES = ['glass', 'clean', 'midnight', 'command', 'tower'] as const;
 
-export class UpdateOrganisationDto {
+class OrganisationFields {
   @ApiPropertyOptional({ enum: THEMES, description: 'Look and feel for everyone in the business' })
-  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight or command.' })
+  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight, command or tower.' })
   theme?: string;
 
   @ApiPropertyOptional({ description: 'Show 3D illustrations' }) @IsOptional() @IsBoolean()
@@ -101,14 +105,7 @@ export class UpdateOrganisationDto {
   settings?: OperationalSettingsDto;
 }
 
-export class ToggleModuleDto {
-  @ApiProperty() @IsBoolean() enabled: boolean;
-}
-
-const PRESET_KEYS = Object.values(SectorPreset).filter((p) => p !== SectorPreset.CUSTOM);
-
-export class ApplyPresetDto {
-  @ApiProperty({ enum: PRESET_KEYS })
-  @IsIn(PRESET_KEYS, { message: `Preset must be one of: ${PRESET_KEYS.join(', ')}.` })
-  preset: Exclude<SectorPreset, SectorPreset.CUSTOM>;
-}
+const LOOK = ['theme', 'show3d', 'animations', 'brandColor', 'logoUrl'] as const;
+export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
+/** How the app looks; it has its own permission. */
+export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}

@@ -3,6 +3,7 @@
  *
  * Sets up, for every request:
  *  - the /api/v1 prefix
+ *  - the visitor's real address, when the request comes through the web app (TRUST_PROXY)
  *  - input validation with DTOs (rejects unknown fields, converts types)
  *  - hiding @Exclude() fields (like passwordHash) from every response
  *  - Swagger docs at /docs
@@ -10,15 +11,20 @@
 import { ClassSerializerInterceptor, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory, Reflector } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix('api/v1');
   app.enableCors();
+  // Requests from the web app carry the visitor's address in X-Forwarded-For. It is believed only from the
+  // servers listed here, so nobody else can fake an address to get around the request limits.
+  const proxies = config.get<string>('TRUST_PROXY')?.split(',').map((p) => p.trim()).filter(Boolean);
+  if (proxies?.length) app.set('trust proxy', proxies);
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -41,6 +47,12 @@ async function bootstrap() {
       swaggerOptions: { persistAuthorization: true },
     });
   }
+
+  // The web app keeps connections open between calls. Node's default closes them after 5 quiet seconds, sometimes
+  // just as the next call arrives, which fails it. Longer than any proxy in front, so the other side closes first.
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
 
   const port = Number(config.get('PORT') ?? 3000);
   await app.listen(port);

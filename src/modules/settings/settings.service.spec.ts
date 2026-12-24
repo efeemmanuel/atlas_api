@@ -4,7 +4,6 @@
 import { HttpException } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { MODULES, PRESETS, SectorPreset } from './catalog';
 import { OrganisationSettings } from './entities/organisation-settings.entity';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsService } from './settings.service';
@@ -104,64 +103,15 @@ describe('SettingsService', () => {
 
     it('merges nested settings instead of wiping them', async () => {
       const s = await service.updateOrganisation(owner, { settings: { allowBackorders: true, allowNegativeStock: undefined } });
-      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'code', deliveryLinkHours: 48, checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false });
+      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'code', deliveryLinkHours: 48, checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, customerUpdates: false, customerUpdatesBy: 'email', customerUpdatesWhen: ['on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] });
     });
   });
 
   // --------------------------------------------------------------- modules
-  describe('modules', () => {
-    it('refuses to switch on Inventory before Products and Locations', async () => {
-      await expectError(service.toggleModule(owner, 'inventory', true), 'MODULE_DEPENDENCY_MISSING');
-    });
-
-    it('switches on a module once what it needs is on', async () => {
-      await enable('products', 'locations');
-      const list = await service.toggleModule(owner, 'inventory', true);
-      expect(list.find((m) => m.key === 'inventory')?.enabled).toBe(true);
-      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'settings.module_enabled' }));
-    });
-
-    it('refuses to switch off Inventory while Transfers is on', async () => {
-      await enable('products', 'locations', 'inventory', 'transfers');
-      await expectError(service.toggleModule(owner, 'inventory', false), 'MODULE_HAS_DEPENDENTS');
-    });
-
-    it('switching off keeps the row (no data deleted) and back on restores it', async () => {
-      await enable('products', 'locations', 'inventory', 'transfers');
-      await service.toggleModule(owner, 'transfers', false);
-      expect(await service.isModuleEnabled('t-1', 'transfers')).toBe(false);
-      expect(modules.rows.find((r) => r.moduleKey === 'transfers')).toBeDefined();
-      await service.toggleModule(owner, 'transfers', true);
-      expect(await service.isModuleEnabled('t-1', 'transfers')).toBe(true);
-    });
-
-    it('rejects an unknown module', async () => {
-      await expectError(service.toggleModule(owner, 'teleport', true), 'MODULE_NOT_FOUND');
-    });
-
-    it('marks the business as "custom" after a manual switch', async () => {
-      await service.applyPreset(owner, { preset: SectorPreset.TRANSPORT });
-      await service.toggleModule(owner, 'products', true);
-      expect((await service.getOrganisation('t-1')).sectorPreset).toBe(SectorPreset.CUSTOM);
-    });
-  });
-
-  // --------------------------------------------------------------- presets
-  describe('presets', () => {
-    it('switches on exactly the preset modules and records the preset', async () => {
-      await enable('suppliers'); // not in the transport preset: should be switched off
-      const list = await service.applyPreset(owner, { preset: SectorPreset.TRANSPORT });
-      expect(list.filter((m) => m.enabled).map((m) => m.key).sort()).toEqual([...PRESETS.transport].sort());
-      expect((await service.getOrganisation('t-1')).sectorPreset).toBe(SectorPreset.TRANSPORT);
-    });
-
-    it('every preset respects the module dependency rules', () => {
-      for (const [preset, keys] of Object.entries(PRESETS)) {
-        for (const key of keys) {
-          const missing = MODULES.find((m) => m.key === key)!.requires.filter((r) => !keys.includes(r));
-          expect({ preset, key, missing }).toEqual({ preset, key, missing: [] });
-        }
-      }
-    });
+  it('setModules switches on exactly the given features and keeps the rows of the rest', async () => {
+    await enable('suppliers');
+    await service.setModules({ getRepository: () => modules } as any, 't-1', ['fleet', 'shipments'], 'p-1');
+    expect((await service.listModules('t-1')).filter((m) => m.enabled).map((m) => m.key)).toEqual(['fleet', 'shipments']);
+    expect(modules.rows.find((r) => r.moduleKey === 'suppliers')).toMatchObject({ enabled: false });
   });
 });

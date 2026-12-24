@@ -13,7 +13,8 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable, Log
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
+import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
 import { AdjustmentsService } from '../inventory/adjustments.service';
@@ -52,6 +53,36 @@ export interface SyncOutcome {
   error?: Record<string, unknown> | null;
 }
 
+/** A rejected action as the office sees it. */
+export interface OfficeAction {
+  key: string;
+  type: string;
+  /** Me, or the kind of delivery link it came through. */
+  sentBy: string;
+  happenedAt: Date;
+  receivedAt: Date;
+  reason: string;
+  record: { id: string; number: string } | null;
+  location: string | null;
+  receiverName: string | null;
+  note: string | null;
+  lines: { product: string | null; unit: string | null; quantity: number | null; reason: string | null }[];
+}
+interface WaitingRow {
+  id: string;
+  key: string;
+  type: string;
+  payload: Record<string, unknown> | null;
+  error: Record<string, unknown> | null;
+  happenedAt: Date;
+  receivedAt: Date;
+  linkRole: string | null;
+  shipmentId: string | null;
+}
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Where the record of an action lives, by the first part of its type. */
+const RECORD_TABLES: Record<string, string> = { shipment: 'shipments', delivery_link: 'shipments', transfer: 'transfers', goods_receipt: 'goods_receipts' };
+
 class NoBody {}
 
 const SyncErrors = {
@@ -74,6 +105,7 @@ export class SyncService {
     private readonly transfers: TransfersService,
     private readonly shipments: ShipmentsService,
     private readonly pod: PodService,
+    private readonly audit: AuditService,
   ) {
     this.handlers = {
       'goods_receipt.create': {
@@ -81,7 +113,7 @@ export class SyncService {
         // Offline, "received today" means the day it happened, not the day it synced.
         run: async (c) => {
           const tz = (await this.settings.getOrganisation(c.user.tenantId)).timezone;
-          return this.receipts.create(c.user, { receivedAt: dayOf(c.happenedAt, tz), ...c.body }, c.scope);
+          return this.receipts.create(c.user, { ...c.body, receivedAt: c.body.receivedAt ?? dayOf(c.happenedAt, tz) }, c.scope);
         },
       },
       'goods_receipt.post': { module: 'inventory', permission: 'inventory.receive', dto: NoBody, needsId: true, run: (c) => this.receipts.post(c.user, c.id, c.scope) },
@@ -101,10 +133,10 @@ export class SyncService {
           return this.transfers.receive(c.user, c.id, c.body, c.scope, view);
         },
       },
-      'shipment.ready': { module: 'shipments', permission: 'shipments.manage', dto: NoteDto, needsId: true, run: (c) => this.shipments.ready(c.user, c.id, c.body.note, c.scope) },
-      'shipment.in_transit': { module: 'shipments', permission: 'shipments.manage', dto: NoteDto, needsId: true, run: (c) => this.shipments.inTransit(c.user, c.id, c.body.note, c.scope) },
-      'shipment.fail': { module: 'shipments', permission: 'shipments.manage', dto: FailShipmentDto, needsId: true, run: (c) => this.shipments.fail(c.user, c.id, c.body.reasonId, c.body.note, c.scope) },
-      'shipment.deliver': { module: 'shipments', permission: 'shipments.manage', dto: DeliverShipmentDto, needsId: true, run: (c) => this.shipments.deliver(c.user, c.id, c.body, c.scope) },
+      'shipment.ready': { module: 'shipments', permission: 'shipments.dispatch', dto: NoteDto, needsId: true, run: (c) => this.shipments.ready(c.user, c.id, c.body.note, c.scope) },
+      'shipment.in_transit': { module: 'shipments', permission: 'shipments.dispatch', dto: NoteDto, needsId: true, run: (c) => this.shipments.inTransit(c.user, c.id, c.body.note, c.scope) },
+      'shipment.fail': { module: 'shipments', permission: 'shipments.deliver', dto: FailShipmentDto, needsId: true, run: (c) => this.shipments.fail(c.user, c.id, c.body.reasonId, c.body.note, c.scope) },
+      'shipment.deliver': { module: 'shipments', permission: 'shipments.deliver', dto: DeliverShipmentDto, needsId: true, run: (c) => this.shipments.deliver(c.user, c.id, c.body, c.scope) },
     };
   }
 
@@ -157,11 +189,83 @@ export class SyncService {
     return this.attention({ tenantId: link.tenantId, linkId: link.id });
   }
 
-  /** The user has redone or given up on a rejected action. */
+  /**
+   * For the office screen: my own rejected actions, plus those sent through delivery links of shipments
+   * I manage (a driver has no account, so nobody else would see them). Names instead of ids; codes and
+   * signatures are left out.
+   */
+  async officeAttention(user: AuthUser): Promise<OfficeAction[]> {
+    const rows = await this.waiting(user);
+    const t = user.tenantId;
+    const db = this.actions.manager;
+    const linesOf = (r: WaitingRow): Record<string, unknown>[] => (Array.isArray(r.payload?.lines) ? r.payload.lines.filter((l) => l && typeof l === 'object') : []);
+    /** id -> name, for the ids that really are ids. */
+    const names = async (sql: string, ids: unknown[]) => {
+      const real = [...new Set(ids.filter((id): id is string => typeof id === 'string' && UUID.test(id)))];
+      const found: { id: string; name: string; unit?: string }[] = real.length ? await db.query(sql, [t, real]) : [];
+      return new Map(found.map((x) => [x.id, x]));
+    };
+    const about = (r: WaitingRow) => RECORD_TABLES[r.type.split('.')[0]];
+    const recordId = (r: WaitingRow) => r.shipmentId ?? r.payload?.id;
+    const allLines = rows.flatMap(linesOf);
+    const lineIds = allLines.map((l) => l.lineId);
+    const fromLines = (table: string) => `SELECT l.id, p.name, p.unit_code AS unit FROM ${table} l JOIN products p ON p.id = l.product_id AND p.tenant_id = l.tenant_id WHERE l.tenant_id = $1 AND l.id = ANY($2::uuid[])`;
+    const [products, shipmentLines, transferLines, places, ...records] = await Promise.all([
+      names('SELECT id, name, unit_code AS unit FROM products WHERE tenant_id = $1 AND id = ANY($2::uuid[])', allLines.map((l) => l.productId)),
+      names(fromLines('shipment_lines'), lineIds),
+      names(fromLines('transfer_lines'), lineIds),
+      names('SELECT id, name FROM locations WHERE tenant_id = $1 AND id = ANY($2::uuid[])', rows.map((r) => r.payload?.locationId)),
+      ...['shipments', 'transfers', 'goods_receipts'].map((table) =>
+        names(`SELECT id, number AS name FROM ${table} WHERE tenant_id = $1 AND id = ANY($2::uuid[])`, rows.filter((r) => about(r) === table).map(recordId)),
+      ),
+    ]);
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    const number = (v: unknown) => (typeof v === 'number' ? v : null);
+
+    return rows.map((r) => {
+      const record = records.map((m) => m.get(recordId(r) as string)).find(Boolean);
+      return {
+        key: r.key,
+        type: r.type,
+        sentBy: r.linkRole ?? 'me',
+        happenedAt: r.happenedAt,
+        receivedAt: r.receivedAt,
+        reason: text(r.error?.message) ?? 'It was refused.',
+        record: record ? { id: record.id, number: record.name } : null,
+        location: places.get(r.payload?.locationId as string)?.name ?? null,
+        receiverName: text(r.payload?.receiverName),
+        note: text(r.payload?.note),
+        lines: linesOf(r).map((l) => {
+          const product = products.get(l.productId as string) ?? shipmentLines.get(l.lineId as string) ?? transferLines.get(l.lineId as string);
+          return { product: product?.name ?? null, unit: product?.unit ?? null, quantity: number(l.quantity) ?? number(l.countedQuantity), reason: text(l.reason) ?? text(l.shortfallReason) };
+        }),
+      };
+    });
+  }
+
+  /** Oldest first, 200 at most. With a key, only that one. */
+  private async waiting(user: AuthUser, key?: string): Promise<WaitingRow[]> {
+    const manages = (await this.settings.isModuleEnabled(user.tenantId, 'shipments')) ? (await this.access.getAccess(user.tenantId, user.userId)).get('shipments.deliver') : undefined;
+    const params: unknown[] = [user.tenantId, user.userId];
+    const param = (v: unknown) => `$${params.push(v)}`;
+    const links = !manages ? '' : manages === 'all' ? 'OR s.id IS NOT NULL' : `OR s.branch_id = ANY(${param(manages)}::uuid[])`;
+    return this.actions.manager.query(
+      `SELECT a.id, a.key, a.type, a.payload, a.error, a.happened_at AS "happenedAt", a.received_at AS "receivedAt", k.role AS "linkRole", s.id AS "shipmentId"
+         FROM sync_actions a
+         LEFT JOIN delivery_links k ON k.id = a.link_id AND k.tenant_id = a.tenant_id
+         LEFT JOIN shipments s ON s.id = k.shipment_id AND s.tenant_id = a.tenant_id
+        WHERE a.tenant_id = $1 AND a.status = 'rejected' AND (a.user_id = $2 ${links}) ${key === undefined ? '' : `AND a.key = ${param(key)}`}
+        ORDER BY a.received_at LIMIT 200`,
+      params,
+    );
+  }
+
+  /** The user has redone or given up on a rejected action: their own, or one from a link of a shipment they manage. */
   async dismiss(user: AuthUser, key: string) {
-    const row = await this.actions.findOne({ where: { tenantId: user.tenantId, key, userId: user.userId, status: In([SyncStatus.REJECTED]) } });
-    if (!row) throw new BadRequestException({ code: 'NOTHING_TO_DISMISS', message: 'No rejected action of yours with that key.' });
+    const [row] = await this.waiting(user, key);
+    if (!row) throw new BadRequestException({ code: 'NOTHING_TO_DISMISS', message: 'No rejected update with that key is waiting for you.' });
     await this.actions.update({ id: row.id }, { status: SyncStatus.DISMISSED });
+    await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'sync_action.dismissed', entityType: 'sync_action', entityId: row.id, details: { key, type: row.type } });
     return { key, status: SyncStatus.DISMISSED };
   }
 

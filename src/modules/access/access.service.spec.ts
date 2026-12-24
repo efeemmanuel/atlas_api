@@ -56,6 +56,7 @@ const tunde = { userId: 'u-tunde', tenantId: T, email: 'tunde@chifoods.com' };
 describe('AccessService', () => {
   let roles: FakeRepo, assignments: FakeRepo, users: FakeRepo, branches: FakeRepo, tenants: FakeRepo;
   let service: AccessService;
+  const admins = { manager: { findOne: async (_: unknown, { where }: any) => (where.id === 'p-efe' && where.active ? { id: 'p-efe', roleIds: ['super'] } : null), findBy: async () => [{ isSystem: true, permissions: [] }] } };
 
   beforeEach(async () => {
     [roles, assignments, users, branches, tenants] = [new FakeRepo(), new FakeRepo(), new FakeRepo(), new FakeRepo(), new FakeRepo()];
@@ -73,7 +74,7 @@ describe('AccessService', () => {
 
     service = new AccessService(
       roles as any, assignments as any, users as any, branches as any, tenants as any,
-      settings as any, { record: jest.fn() } as unknown as AuditService,
+      settings as any, { record: jest.fn() } as unknown as AuditService, admins as any,
     );
     await service.onModuleInit(); // gives both owners the Administrator role
   });
@@ -90,6 +91,12 @@ describe('AccessService', () => {
   it('refuses a user with no role everywhere', async () => {
     expect((await service.getAccess(T, 'u-tunde')).size).toBe(0);
     await expectError(service.requireScope(tunde, 'branches.view'), 'PERMISSION_DENIED');
+  });
+
+  it('lets a platform admin do everything, everywhere', async () => {
+    const access = await service.getAccess(T, 'p-efe');
+    expect(access.get('roles.manage')).toBe('all');
+    expect(access.size).toBe((await service.getAccess(T, 'u-ada')).size);
   });
 
   it('limits a branch-scoped role to its branches', async () => {

@@ -1,6 +1,7 @@
 /**
  * Location routes (signed in, under /api/v1). Every route needs the Locations module switched on.
  *   GET   /locations?branchId=&type=&status=&q=   locations.view    only branches in your scope
+ *   GET   /locations/map (same filters)           locations.view    pins for a map
  *   POST  /locations                              locations.manage  in a branch in your scope
  *   GET   /locations/:id                          locations.view
  *   PATCH /locations/:id                          locations.manage
@@ -47,6 +48,13 @@ export class LocationsController {
     return this.locations.list(user.tenantId, query, await this.scope(user, 'locations.view'));
   }
 
+  @Get('map')
+  @RequirePermission('locations.view')
+  @ApiOperation({ summary: 'The same list for a map: those with a pin, and how many have none' })
+  async map(@CurrentUser() user: AuthUser, @Query() query: ListLocationsQuery) {
+    return this.locations.map(user.tenantId, query, await this.scope(user, 'locations.view'));
+  }
+
   @Post()
   @RequirePermission('locations.manage')
   @ApiOperation({ summary: 'Create a location' })
@@ -74,18 +82,18 @@ export class LocationsController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('locations.manage')
+  @RequirePermission('locations.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a location' })
   async activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.locations.activate(user, id, await this.scope(user, 'locations.manage'));
+    return this.locations.activate(user, id, await this.scope(user, 'locations.deactivate'));
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('locations.manage')
+  @RequirePermission('locations.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a location: it can't receive or send stock" })
   async deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.locations.deactivate(user, id, await this.scope(user, 'locations.manage'));
+    return this.locations.deactivate(user, id, await this.scope(user, 'locations.deactivate'));
   }
 }

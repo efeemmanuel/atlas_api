@@ -20,6 +20,8 @@ export enum InvitationStatus {
 export interface InvitationAccess {
   roles?: string[];
   branches?: string[];
+  /** The first person of a new business (set only by the platform admin): becomes its owner. */
+  owner?: boolean;
 }
 
 @Entity('invitations')

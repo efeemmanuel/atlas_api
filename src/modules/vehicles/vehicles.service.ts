@@ -9,6 +9,7 @@
  *  - A vehicle can take a trip only if it is active, available, and every required document is valid.
  *  - Every change goes to the audit log.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
@@ -36,6 +37,16 @@ export class VehiclesService {
 
   // ================================================================== reads
 
+  /** Counts by status, by availability (active vehicles) and by type, for the cards and chips. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const [status, availability, type] = await Promise.all([
+      statusCounts(this.vehicles, tenantId, { scope, branchId }),
+      statusCounts(this.vehicles, tenantId, { scope, branchId, statusColumn: 'availability', where: "x.status = 'active'" }),
+      statusCounts(this.vehicles, tenantId, { scope, branchId, statusColumn: 'type', where: "x.status <> 'retired'" }),
+    ]);
+    return { byStatus: status.byStatus, total: status.total, byAvailability: availability.byStatus, byType: type.byStatus };
+  }
+
   async list(tenantId: string, query: ListVehiclesQuery, scope: BranchScope = 'all') {
     const base: FindOptionsWhere<Vehicle> = {
       tenantId,
@@ -44,10 +55,9 @@ export class VehiclesService {
       ...(query.status && { status: query.status }),
       ...(query.availability && { availability: query.availability }),
     };
-    const term = query.q && ILike(`%${escapeLike(query.q)}%`);
     const [data, total] = await this.vehicles.findAndCount({
-      where: term ? ['registrationNumber', 'code', 'make', 'model'].map((f) => ({ ...base, [f]: term })) : base,
-      order: { registrationNumber: 'ASC' },
+      where: searchWhere(base, query.q),
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'odometer' ? { odometerKm: 'DESC' } : { registrationNumber: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
@@ -67,11 +77,11 @@ export class VehiclesService {
   /** Vehicles that can take a trip on the date: active, available, required documents valid. */
   async assignable(tenantId: string, query: AssignableVehiclesQuery, scope: BranchScope = 'all') {
     const candidates = await this.vehicles.find({
-      where: { tenantId, ...branchWhere(scope, query.branchId), status: VehicleStatus.ACTIVE, availability: VehicleAvailability.AVAILABLE },
+      where: searchWhere({ tenantId, ...branchWhere(scope, query.branchId), status: VehicleStatus.ACTIVE, availability: VehicleAvailability.AVAILABLE }, query.q),
       order: { registrationNumber: 'ASC' },
     });
     const problems = await this.maintenance.documentProblems(tenantId, candidates.map((v) => v.id), query.date);
-    return candidates.filter((v) => !problems.get(v.id));
+    return candidates.filter((v) => !problems.get(v.id)).slice(0, query.limit);
   }
 
   /** For Shipments: refuses with the exact reason a vehicle can't take a trip on `date`. */
@@ -228,3 +238,7 @@ function withoutUndefined<T extends object>(obj: T): Partial<T> {
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Matches registration, code, make or model. */
+const searchWhere = (base: FindOptionsWhere<Vehicle>, q?: string) =>
+  q ? ['registrationNumber', 'code', 'make', 'model'].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;

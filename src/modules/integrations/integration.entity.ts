@@ -1,5 +1,7 @@
 /**
- * integrations: one row per business per kind (email, sms, storage, ai).
+ * integrations: the services a business has connected, one row per provider. Of each kind (email, sms, whatsapp,
+ * storage, ai) at most one is live, which is the one the app uses.
+ * integration_checks: what happened each time a connection was checked, tested or failed in use.
  * stored_files: every upload, so other records can point at a file by id.
  *
  * Secrets (API keys, tokens) are AES-256-GCM encrypted with INTEGRATIONS_KEY from .env and never
@@ -11,17 +13,19 @@ import { TenantBaseEntity } from '../../common/entities/base.entity';
 export enum IntegrationKind {
   EMAIL = 'email',
   SMS = 'sms',
+  WHATSAPP = 'whatsapp',
   STORAGE = 'storage',
   AI = 'ai',
 }
 
 @Entity('integrations')
-@Index(['tenantId', 'kind'], { unique: true })
+@Index(['tenantId', 'provider'], { unique: true })
+@Index(['tenantId', 'kind'], { unique: true, where: 'live' })
 export class Integration extends TenantBaseEntity {
   @Column({ type: 'enum', enum: IntegrationKind })
   kind: IntegrationKind;
 
-  /** zeptomail, sendgrid, termii, africastalking, cloudinary, anthropic, openai, gemini */
+  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary, anthropic, openai, gemini */
   @Column({ length: 30 })
   provider: string;
 
@@ -37,6 +41,10 @@ export class Integration extends TenantBaseEntity {
   @Column({ name: 'secret_hint', type: 'jsonb', default: () => "'{}'" })
   secretHint: Record<string, string>;
 
+  /** In use. The others are saved but not used. (Rows from before this column were all in use.) */
+  @Column({ default: true })
+  live: boolean;
+
   @Column({ name: 'updated_by', type: 'uuid', nullable: true })
   updatedBy: string | null;
 
@@ -45,6 +53,32 @@ export class Integration extends TenantBaseEntity {
 
   @Column({ name: 'last_test_ok', type: 'boolean', nullable: true })
   lastTestOk: boolean | null;
+}
+
+@Entity('integration_checks')
+@Index(['tenantId', 'integrationId', 'createdAt'])
+export class IntegrationCheck {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  @Column({ name: 'integration_id', type: 'uuid' })
+  integrationId: string;
+
+  @Column()
+  ok: boolean;
+
+  /** check = Atlas looked by itself, test = a person pressed Test, use = something real failed. */
+  @Column({ length: 10 })
+  source: 'check' | 'test' | 'use';
+
+  @Column({ length: 400 })
+  detail: string;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt: Date;
 }
 
 @Entity('stored_files')

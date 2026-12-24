@@ -12,7 +12,7 @@
  *   GET   /units                       products.view    standard units + this business's own
  *   POST  /units                       products.create
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -32,6 +32,7 @@ import {
   ListProductsQuery,
   UpdateCategoryDto,
   UpdateProductDto,
+  UpdateUnitDto,
 } from './dto/product.dto';
 import { ProductsService } from './products.service';
 
@@ -44,6 +45,13 @@ export class ProductsController {
   constructor(private readonly products: ProductsService) {}
 
   // ---------------------------------------------------------------- products
+
+  @Get('products/summary')
+  @RequirePermission('products.view')
+  @ApiOperation({ summary: 'Product counts: active, inactive, batch-tracked, with expiry, no reorder level' })
+  summary(@CurrentUser() user: AuthUser) {
+    return this.products.summary(user.tenantId);
+  }
 
   @Get('products')
   @RequirePermission('products.view')
@@ -79,7 +87,7 @@ export class ProductsController {
   }
 
   @Post('products/:id/activate')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a product' })
   @ApiConflictResponse({ description: 'PRODUCT_ALREADY_ACTIVE' })
@@ -88,7 +96,7 @@ export class ProductsController {
   }
 
   @Post('products/:id/deactivate')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a product: it stays on past records but can't go on new orders" })
   @ApiConflictResponse({ description: 'PRODUCT_ALREADY_INACTIVE' })
@@ -106,7 +114,7 @@ export class ProductsController {
   }
 
   @Post('product-categories')
-  @RequirePermission('products.create')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Create a category or sub-category' })
   @ApiConflictResponse({ description: 'CATEGORY_NAME_TAKEN' })
   createCategory(@CurrentUser() user: AuthUser, @Body() dto: CreateCategoryDto) {
@@ -114,7 +122,7 @@ export class ProductsController {
   }
 
   @Patch('product-categories/:id')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Rename, move or (de)activate a category' })
   @ApiBadRequestResponse({ description: 'CATEGORY_PARENT_INVALID' })
   updateCategory(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCategoryDto) {
@@ -131,10 +139,26 @@ export class ProductsController {
   }
 
   @Post('units')
-  @RequirePermission('products.create')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Add your own unit, e.g. "Bag (50kg)"' })
   @ApiConflictResponse({ description: 'UNIT_CODE_TAKEN' })
   createUnit(@CurrentUser() user: AuthUser, @Body() dto: CreateUnitDto) {
     return this.products.createUnit(user, dto);
+  }
+  @Patch('units/:code')
+  @RequirePermission('products.setup')
+  @ApiOperation({ summary: 'Rename your own unit, or change whether it allows part quantities' })
+  @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })
+  updateUnit(@CurrentUser() user: AuthUser, @Param('code') code: string, @Body() dto: UpdateUnitDto) {
+    return this.products.updateUnit(user, code, dto);
+  }
+
+  @Delete('units/:code')
+  @RequirePermission('products.setup')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove your own unit, when no product uses it' })
+  @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })
+  removeUnit(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+    return this.products.removeUnit(user, code);
   }
 }

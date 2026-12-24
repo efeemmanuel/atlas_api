@@ -31,7 +31,7 @@ import { BulkPartnersService } from './bulk-partners.service';
 
 @ApiTags('Customers and suppliers: bulk import')
 @ApiBearerAuth()
-@RequirePermission('partners.create')
+@RequirePermission('partners.import')
 @Controller('partners/bulk')
 export class BulkPartnersController {
   constructor(private readonly bulk: BulkPartnersService) {}

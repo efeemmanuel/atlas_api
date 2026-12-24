@@ -2,13 +2,13 @@
  * AI paperwork routes (signed in, under /api/v1). Needs the "AI paperwork reading" module on and an
  * AI provider connected (Settings → Integrations).
  *
- *   POST /document-captures                 ai.use   multipart: file + kind + locationId | shipmentId
- *   GET  /document-captures?status=&kind=   ai.use
- *   GET  /document-captures/:id             ai.use
- *   POST /document-captures/:id/receipt     ai.use + inventory.receive   body = new goods receipt → Draft
- *   POST /document-captures/:id/waybill     ai.use + shipments.manage    carrier details on the shipment
- *   POST /document-captures/:id/cost        ai.use + costs.record        body = new delivery cost
- *   POST /document-captures/:id/discard     ai.use
+ *   POST /document-captures                 ai.paperwork   multipart: file + kind + locationId | shipmentId
+ *   GET  /document-captures?status=&kind=   ai.paperwork
+ *   GET  /document-captures/:id             ai.paperwork
+ *   POST /document-captures/:id/receipt     ai.paperwork + inventory.receive   body = new goods receipt → Draft
+ *   POST /document-captures/:id/waybill     ai.paperwork + shipments.manage    carrier details on the shipment
+ *   POST /document-captures/:id/cost        ai.paperwork + costs.record        body = new delivery cost
+ *   POST /document-captures/:id/discard     ai.paperwork
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -26,7 +26,7 @@ import { CaptureDocumentDto, ListDocumentsQuery, SaveWaybillDto } from './dto/do
 @ApiTags('AI paperwork')
 @ApiBearerAuth()
 @RequireModule('ai_paperwork')
-@RequirePermission('ai.use')
+@RequirePermission('ai.paperwork')
 @Controller('document-captures')
 export class AiPaperworkController {
   constructor(
@@ -34,7 +34,7 @@ export class AiPaperworkController {
     private readonly access: AccessService,
   ) {}
 
-  private scope(user: AuthUser, permission = 'ai.use') {
+  private scope(user: AuthUser, permission = 'ai.paperwork') {
     return this.access.requireScope(user, permission);
   }
 

@@ -81,48 +81,29 @@ describe('AuthService', () => {
       new JwtService({ secret: 'test-secret-for-unit-tests', signOptions: { expiresIn: '15m' } }),
       audit as unknown as AuditService,
       config as ConfigService,
-      { createDefaults: jest.fn() } as any, // settings are tested in settings.service.spec.ts
-      { createDefault: jest.fn() } as any, // branches are tested in branches.service.spec.ts
-      { createAdministrator: jest.fn() } as any, // roles are tested in access.service.spec.ts,
       { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any,
+      {} as any, // platform admins are tested in platform.db.spec.ts
     );
   });
 
-  // -------------------------------------------------------------- register
-  describe('register', () => {
-    it('creates the business and owner, hashes the password and returns tokens', async () => {
-      const res = await service.register(registerDto);
+  /** A business with its owner, signed in. (Creating businesses is tested in platform.db.spec.ts.) */
+  const register = async (dto: typeof registerDto) => {
+    const tenant = await tenants.save(tenants.create({ name: dto.businessName }));
+    await users.save(users.create({ tenantId: tenant.id, email: dto.email, fullName: dto.fullName, isOwner: true, passwordHash: await service.hashPassword(dto.password) }));
+    return service.login({ email: dto.email, password: dto.password });
+  };
 
-      expect(res.tenant.slug).toBe('chi-foods-ltd');
-      expect(res.user.isOwner).toBe(true);
-      expect(res.accessToken).toBeDefined();
-      expect(res.refreshToken).toBeDefined();
-      expect(users.rows[0].passwordHash).not.toBe('Lagos2026secure');
-      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'tenant.registered' }));
-    });
-
-    it('never sends the password hash or lock fields in the response', async () => {
-      const json = JSON.stringify(instanceToPlain(await service.register(registerDto)));
-      expect(json).not.toContain('passwordHash');
-      expect(json).not.toContain('failedLoginCount');
-    });
-
-    it('refuses an email that is already registered', async () => {
-      await service.register(registerDto);
-      await expectError(service.register({ ...registerDto, businessName: 'Other' }), 'EMAIL_ALREADY_REGISTERED');
-    });
-
-    it('gives a second business with the same name a different slug', async () => {
-      await service.register(registerDto);
-      const second = await service.register({ ...registerDto, email: 'obi@chifoods.com' });
-      expect(second.tenant.slug).toBe('chi-foods-ltd-2');
-    });
+  it('never sends the password hash or lock fields in the response', async () => {
+    const json = JSON.stringify(instanceToPlain(await register(registerDto)));
+    expect(json).toContain('ada@chifoods.com');
+    expect(json).not.toContain('passwordHash');
+    expect(json).not.toContain('failedLoginCount');
   });
 
   // ----------------------------------------------------------------- login
   describe('login', () => {
     const login = (password = 'Lagos2026secure', email = 'ada@chifoods.com') => service.login({ email, password });
-    beforeEach(() => service.register(registerDto));
+    beforeEach(() => register(registerDto));
 
     it('signs in with the right password and resets the failure count', async () => {
       users.rows[0].failedLoginCount = 3;
@@ -172,7 +153,7 @@ describe('AuthService', () => {
 
   // ----------------------------------------------- temporary passwords
   describe('change password', () => {
-    beforeEach(() => service.register(registerDto));
+    beforeEach(() => register(registerDto));
 
     it('refuses login until a temporary password is changed', async () => {
       users.rows[0].mustChangePassword = true;
@@ -193,14 +174,14 @@ describe('AuthService', () => {
   // --------------------------------------------------------------- refresh
   describe('refresh', () => {
     it('rotates the refresh token', async () => {
-      const { refreshToken } = await service.register(registerDto);
+      const { refreshToken } = await register(registerDto);
       const next = await service.refresh(refreshToken);
       expect(next.refreshToken).not.toBe(refreshToken);
       expect(next.accessToken).toBeDefined();
     });
 
     it('signs the user out everywhere if an old token is reused (possible theft)', async () => {
-      const { refreshToken } = await service.register(registerDto);
+      const { refreshToken } = await register(registerDto);
       const next = await service.refresh(refreshToken);
 
       await expectError(service.refresh(refreshToken), 'REFRESH_TOKEN_INVALID');
@@ -209,7 +190,7 @@ describe('AuthService', () => {
     });
 
     it('refuses an expired token', async () => {
-      const { refreshToken } = await service.register(registerDto);
+      const { refreshToken } = await register(registerDto);
       refresh.rows[0].expiresAt = new Date(Date.now() - 1000);
       await expectError(service.refresh(refreshToken), 'REFRESH_TOKEN_INVALID');
     });
@@ -219,7 +200,7 @@ describe('AuthService', () => {
     });
 
     it('refuses a token for a deactivated user', async () => {
-      const { refreshToken } = await service.register(registerDto);
+      const { refreshToken } = await register(registerDto);
       users.rows[0].status = UserStatus.DEACTIVATED;
       await expectError(service.refresh(refreshToken), 'REFRESH_TOKEN_INVALID');
     });
@@ -228,20 +209,20 @@ describe('AuthService', () => {
   // ---------------------------------------------------------------- logout
   describe('logout', () => {
     it('revokes the token so it cannot refresh again', async () => {
-      const res = await service.register(registerDto);
+      const res = await register(registerDto);
       await service.logout(res.user.id, res.refreshToken);
       await expectError(service.refresh(res.refreshToken), 'REFRESH_TOKEN_INVALID');
     });
 
     it("cannot revoke another user's token", async () => {
-      const a = await service.register(registerDto);
-      const b = await service.register({ ...registerDto, email: 'obi@x.com', businessName: 'Obi Ltd' });
+      const a = await register(registerDto);
+      const b = await register({ ...registerDto, email: 'obi@x.com', businessName: 'Obi Ltd' });
       await service.logout(b.user.id, a.refreshToken);
       await expect(service.refresh(a.refreshToken)).resolves.toBeDefined();
     });
 
     it('is safe to call twice', async () => {
-      const res = await service.register(registerDto);
+      const res = await register(registerDto);
       await service.logout(res.user.id, res.refreshToken);
       await expect(service.logout(res.user.id, res.refreshToken)).resolves.toEqual({ message: 'Signed out.' });
     });
@@ -252,7 +233,7 @@ describe('AuthService', () => {
     /** Registers, requests a reset, and reads the token from the dev log line. */
     const getResetToken = async () => {
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      await service.register(registerDto);
+      await register(registerDto);
       await service.forgotPassword({ email: 'ada@chifoods.com' });
       const line = String(warn.mock.calls.at(-1)?.[0]);
       warn.mockRestore();
@@ -261,7 +242,7 @@ describe('AuthService', () => {
 
     it('gives the same reply whether or not the email exists', async () => {
       jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-      await service.register(registerDto);
+      await register(registerDto);
       const known = await service.forgotPassword({ email: 'ada@chifoods.com' });
       const unknown = await service.forgotPassword({ email: 'nobody@x.com' });
       expect(known).toEqual(unknown);
@@ -290,7 +271,7 @@ describe('AuthService', () => {
     });
 
     it('does not create a reset link for a deactivated user', async () => {
-      await service.register(registerDto);
+      await register(registerDto);
       users.rows[0].status = UserStatus.DEACTIVATED;
       await service.forgotPassword({ email: 'ada@chifoods.com' });
       expect(resets.rows).toHaveLength(0);

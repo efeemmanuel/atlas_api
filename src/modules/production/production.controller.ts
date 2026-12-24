@@ -59,11 +59,11 @@ export class ProductionController {
   }
 
   @Post(':id/void')
-  @RequirePermission(RECORD)
+  @RequirePermission('production.void')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Void: writes a reversal (refused if the stock has already left)' })
   @ApiUnprocessableEntityResponse({ description: 'VOID_WOULD_GO_NEGATIVE' })
   async void(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidProductionDto) {
-    return this.production.void(user, id, dto.reason, await this.scope(user, RECORD));
+    return this.production.void(user, id, dto.reason, await this.scope(user, 'production.void'));
   }
 }

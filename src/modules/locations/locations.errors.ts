@@ -2,7 +2,7 @@
 import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 export const LocationErrors = {
-  notFound: () => new NotFoundException({ code: 'LOCATION_NOT_FOUND', message: 'Location not found.' }),
+  notFound: () => new NotFoundException({ code: 'LOCATION_NOT_FOUND', message: 'Warehouse not found.' }),
 
   codeTaken: (code: string, usedBy?: string) =>
     new ConflictException({ code: 'LOCATION_CODE_TAKEN', message: usedBy ? `Code ${code} is already used by ${usedBy}.` : `Code ${code} is already in use.` }),

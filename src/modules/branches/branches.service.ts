@@ -99,6 +99,7 @@ export class BranchesService {
     if (scope !== 'all') throw AccessErrors.permissionDenied('branches.manage');
     await this.ensureDefault(user.tenantId);
     await this.assertCodeFree(user.tenantId, dto.code);
+    await this.settings.assertRoom(user.tenantId, 'branches');
 
     const branch = this.branches.create({
       ...dto,
@@ -132,6 +133,7 @@ export class BranchesService {
   async activate(user: AuthUser, id: string, scope: BranchScope = 'all'): Promise<Branch> {
     const branch = await this.get(user.tenantId, id, scope);
     if (branch.status === BranchStatus.ACTIVE) throw BranchErrors.alreadyActive(branch.name);
+    await this.settings.assertRoom(user.tenantId, 'branches');
 
     branch.status = BranchStatus.ACTIVE;
     await this.branches.update({ id, tenantId: user.tenantId }, { status: branch.status });

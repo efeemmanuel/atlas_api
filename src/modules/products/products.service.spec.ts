@@ -19,6 +19,7 @@ function matches(row: any, where: any = {}): boolean {
         const cell = String(row[k] ?? '').toLowerCase();
         return val.startsWith('%') ? cell.includes(val.slice(1, -1)) : cell === val;
       }
+      if (v.type === 'in') return (v as any).value.includes(row[k]);
       throw new Error(`unsupported operator ${v.type}`);
     }
     return row[k] === v;
@@ -39,6 +40,7 @@ class FakeRepo {
   exists = async (o: any) => this.filter(o.where).length > 0;
   findAndCount = async (o: any) => { const r = this.filter(o.where); return [r, r.length]; };
   update = async (where: any, patch: any) => { const hits = this.filter(where); hits.forEach((r) => Object.assign(r, patch)); return { affected: hits.length }; };
+  delete = async (where: any) => { const hits = this.filter(where); this.rows = this.rows.filter((r) => !hits.includes(r)); };
   private filter(where: any) {
     const ors = Array.isArray(where) ? where : [where];
     return this.rows.filter((r) => ors.some((w) => matches(r, w)));
@@ -94,6 +96,28 @@ describe('ProductsService', () => {
     await expectError(service.createUnit(ada, { code: 'CTN', name: 'My carton' }), 'UNIT_CODE_TAKEN');
     expect((await service.listUnits('t-1')).map((u) => u.code)).toEqual(['CTN', 'PCS', 'KG', 'L', 'BAG50']);
     expect((await service.listUnits('t-2')).map((u) => u.code)).toEqual(['CTN', 'PCS', 'KG', 'L']);
+  });
+
+  it('changes and removes own units, but not standard ones or ones in use', async () => {
+    await service.createUnit(ada, { code: 'BAG', name: 'Bga', allowsDecimals: true });
+    expect(await service.updateUnit(ada, 'bag', { name: 'Bag' })).toMatchObject({ code: 'BAG', name: 'Bag', allowsDecimals: true });
+    await expectError(service.updateUnit(kofi, 'BAG', { name: 'X' }), 'UNIT_NOT_FOUND'); // another business
+    await expectError(service.updateUnit(ada, 'CTN', { name: 'X' }), 'UNIT_STANDARD');
+    await expectError(service.removeUnit(ada, 'CTN'), 'UNIT_STANDARD');
+    await service.create(ada, { ...indomie, unitCode: 'BAG' });
+    await expectError(service.updateUnit(ada, 'BAG', { allowsDecimals: false }), 'UNIT_IN_USE');
+    await expectError(service.removeUnit(ada, 'BAG'), 'UNIT_IN_USE');
+    await service.createUnit(ada, { code: 'TIN', name: 'Tin' });
+    await service.removeUnit(ada, 'TIN');
+    expect((await service.listUnits('t-1')).map((u) => u.code)).toEqual(['CTN', 'PCS', 'KG', 'L', 'BAG']);
+  });
+
+  it('a category filter includes its sub-categories', async () => {
+    const food = await service.createCategory(ada, { name: 'Food' });
+    const noodles = await service.createCategory(ada, { name: 'Noodles', parentId: food.id });
+    await service.create(ada, { ...indomie, categoryId: noodles.id });
+    await service.create(ada, { sku: 'SOAP', name: 'Soap', unitCode: 'PCS' });
+    expect((await service.list('t-1', { page: 1, limit: 20, categoryId: food.id } as any)).data.map((p) => p.sku)).toEqual(['IND-40']);
   });
 
   it("checks category names and won't put a category inside itself", async () => {

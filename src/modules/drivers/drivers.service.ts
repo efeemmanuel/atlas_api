@@ -10,6 +10,7 @@
  *  - assertAssignable() is what Shipments will call before giving a driver a trip.
  *  - Every change goes to the audit log.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, LessThanOrEqual, MoreThanOrEqual, QueryFailedError, Repository } from 'typeorm';
@@ -42,6 +43,15 @@ export class DriversService {
 
   // ================================================================== reads
 
+  /** Counts by status and by availability (active drivers), for the cards and chips. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const [status, availability] = await Promise.all([
+      statusCounts(this.drivers, tenantId, { scope, branchId }),
+      statusCounts(this.drivers, tenantId, { scope, branchId, statusColumn: 'availability', where: "x.status = 'active'" }),
+    ]);
+    return { byStatus: status.byStatus, total: status.total, byAvailability: availability.byStatus };
+  }
+
   async list(tenantId: string, query: ListDriversQuery, scope: BranchScope = 'all') {
     const base: FindOptionsWhere<Driver> = {
       tenantId,
@@ -50,10 +60,9 @@ export class DriversService {
       ...(query.status && { status: query.status }),
       ...(query.licenceExpiringWithinDays !== undefined && { licenceExpiresAt: LessThanOrEqual(isoDay(query.licenceExpiringWithinDays)) }),
     };
-    const term = query.q && ILike(`%${escapeLike(query.q)}%`);
     const [data, total] = await this.drivers.findAndCount({
-      where: term ? ['fullName', 'code', 'phone', 'licenceNumber'].map((f) => ({ ...base, [f]: term })) : base,
-      order: { fullName: 'ASC' },
+      where: searchWhere(base, query.q),
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'licence' ? { licenceExpiresAt: 'ASC' } : { fullName: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
@@ -62,16 +71,14 @@ export class DriversService {
 
   /** Drivers who can take a trip on the given date: active, available, licence valid. */
   assignable(tenantId: string, query: AssignableQuery, scope: BranchScope = 'all') {
-    return this.drivers.find({
-      where: {
-        tenantId,
-        ...branchWhere(scope, query.branchId),
-        status: DriverStatus.ACTIVE,
-        availability: DriverAvailability.AVAILABLE,
-        licenceExpiresAt: MoreThanOrEqual(query.date ?? isoDay()),
-      },
-      order: { fullName: 'ASC' },
-    });
+    const base: FindOptionsWhere<Driver> = {
+      tenantId,
+      ...branchWhere(scope, query.branchId),
+      status: DriverStatus.ACTIVE,
+      availability: DriverAvailability.AVAILABLE,
+      licenceExpiresAt: MoreThanOrEqual(query.date ?? isoDay()),
+    };
+    return this.drivers.find({ where: searchWhere(base, query.q), order: { fullName: 'ASC' }, take: query.limit });
   }
 
   async get(tenantId: string, id: string, scope: BranchScope = 'all'): Promise<Driver> {
@@ -236,3 +243,7 @@ function withoutUndefined<T extends object>(obj: T): Partial<T> {
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** Matches name, code, phone or licence number. */
+const searchWhere = (base: FindOptionsWhere<Driver>, q?: string) =>
+  q ? ['fullName', 'code', 'phone', 'licenceNumber'].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;

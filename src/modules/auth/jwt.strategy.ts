@@ -5,16 +5,26 @@
  * 2. Re-checks that the user is still active and the business not suspended,
  *    so a deactivated user is locked out at once, not when the token expires.
  * 3. Puts { userId, tenantId, email } on request.user (read it with @CurrentUser()).
+ *
+ * A platform admin's token names no business. The one they entered comes in the x-atlas-tenant header,
+ * which is read only for them; JwtAuthGuard refuses them business routes without it.
  */
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { Request } from 'express';
 import { Repository } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { platformAccess } from '../platform/platform-access';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
+
+/** The business a platform admin is working in. */
+export const TENANT_HEADER = 'x-atlas-tenant';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
@@ -22,15 +32,19 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     config: ConfigService,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
+    @InjectRepository(PlatformAdmin) private readonly admins: Repository<PlatformAdmin>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
+      passReqToCallback: true,
       secretOrKey: config.getOrThrow<string>('JWT_ACCESS_SECRET'),
     });
   }
 
-  async validate(payload: { sub: string; tid: string; email: string }): Promise<AuthUser> {
+  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean }): Promise<AuthUser> {
+    if (payload.platform) return this.platformAdmin(payload.sub, req.headers[TENANT_HEADER]);
+
     const user = await this.users.findOne({ where: { id: payload.sub } });
     // The tenant in the token must match the user's real tenant.
     if (!user || user.status !== UserStatus.ACTIVE || user.tenantId !== payload.tid) throw new UnauthorizedException();
@@ -39,5 +53,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     if (!tenant || tenant.status !== TenantStatus.ACTIVE) throw new UnauthorizedException();
 
     return { userId: user.id, tenantId: user.tenantId, email: user.email };
+  }
+
+  private async platformAdmin(id: string, picked: unknown): Promise<AuthUser> {
+    const found = await platformAccess(this.admins.manager, id);
+    if (!found) throw new UnauthorizedException();
+    let tenantId = '';
+    if (picked) {
+      // A suspended business can still be entered: that is when it often needs looking at.
+      if (!isUUID(picked) || !(await this.tenants.exists({ where: { id: picked as string } }))) throw new UnauthorizedException();
+      tenantId = picked as string;
+    }
+    return { userId: id, tenantId, email: found.admin.email, platform: true, platformCan: found.can };
   }
 }

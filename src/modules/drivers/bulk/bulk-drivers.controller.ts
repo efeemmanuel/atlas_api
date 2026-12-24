@@ -35,7 +35,7 @@ import { BulkDriversService } from './bulk-drivers.service';
 @ApiTags('Drivers: bulk import')
 @ApiBearerAuth()
 @RequireModule('fleet')
-@RequirePermission('drivers.manage')
+@RequirePermission('drivers.import')
 @Controller('drivers/bulk')
 export class BulkDriversController {
   constructor(
@@ -44,7 +44,7 @@ export class BulkDriversController {
   ) {}
 
   private scope(user: AuthUser) {
-    return this.access.requireScope(user, 'drivers.manage');
+    return this.access.requireScope(user, 'drivers.import');
   }
 
   @Get('template')

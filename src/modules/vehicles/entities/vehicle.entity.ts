@@ -17,6 +17,7 @@ const numeric: ValueTransformer = {
 export enum VehicleType {
   TRUCK = 'truck',
   VAN = 'van',
+  BUS = 'bus',
   TANKER = 'tanker',
   MOTORBIKE = 'motorbike',
   CAR = 'car',

@@ -1,26 +1,7 @@
 /** Request DTOs for stock, batches, goods receipts and adjustments. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsArray,
-  IsBoolean,
-  IsDateString,
-  IsEnum,
-  IsIn,
-  IsNotEmpty,
-  IsNumber,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  IsInt,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { AdjustmentType, ReceiptStatus } from '../entities/documents.entity';
 import { MovementType } from '../entities/stock.entity';
 
@@ -205,6 +186,15 @@ export class UpdateReasonDto {
 // -------------------------------------------------------------------- reads
 
 export class StockQuery extends Paging {
+  @ApiPropertyOptional({ description: 'Product name or SKU' }) @IsOptional() @IsString() @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ enum: ['expired', 'expiring', 'recalled'], description: 'expiring: within 30 days' }) @IsOptional() @IsIn(['expired', 'expiring', 'recalled'])
+  flag?: 'expired' | 'expiring' | 'recalled';
+
+  @ApiPropertyOptional({ enum: ['product', 'available_asc', 'available_desc', 'expiry'] }) @IsOptional() @IsIn(['product', 'available_asc', 'available_desc', 'expiry'])
+  sort?: 'product' | 'available_asc' | 'available_desc' | 'expiry';
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   locationId?: string;
 
@@ -275,6 +265,11 @@ export class RecallDto {
 }
 
 export class VerifyQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  locationId?: string;
+}
+
+export class StockOverviewQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   locationId?: string;
 }

@@ -36,6 +36,7 @@ export class AuthResponse extends AuthTokensResponse {
 export class MeResponse {
   @ApiProperty({ type: UserDoc }) user: UserDoc;
   @ApiProperty({ type: TenantDoc }) tenant: TenantDoc;
+  @ApiProperty({ description: 'A platform admin working inside this business' }) platform: boolean;
 }
 
 export class MessageResponse {

@@ -8,22 +8,24 @@
  *   4. For each permission, merge the branches from every assignment that gives it.
  *      If any of them covers all branches, the person has it for all branches.
  *
- * No role = no permissions = refused everywhere.
+ * No role = no permissions = refused everywhere (except a platform admin, whose platform roles decide).
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, ILike, In, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, ILike, In, LessThan, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { platformAccess } from '../platform/platform-access';
 import { SettingsService } from '../settings/settings.service';
 import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
-import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSION_KEYS } from './permissions.catalog';
+import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, upgradePermissions } from './permissions.catalog';
 
 /** Where a permission applies: every branch, or only these branch IDs. */
 export type BranchScope = 'all' | string[];
@@ -48,14 +50,27 @@ export class AccessService implements OnModuleInit {
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    @InjectRepository(PlatformAdmin) private readonly platformAdmins: Repository<PlatformAdmin>,
   ) {}
 
   // ======================================================== permission checks
 
+  /**
+   * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
+   * Support there speaks as Atlas, so it follows their platform permission to answer.
+   */
+  private async platformKeys(userId: string): Promise<string[]> {
+    const can = (await platformAccess(this.platformAdmins.manager, userId))?.can ?? [];
+    if (!can.includes('businesses.enter')) return [];
+    const keys = can.includes('businesses.work') ? PERMISSION_KEYS : PERMISSION_KEYS.filter((k) => k.endsWith('.view'));
+    return can.includes('support.reply') ? keys : keys.filter((k) => !k.startsWith('support.'));
+  }
+
   /** Every permission this person has, with the branches it applies to. */
   async getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
     const assignments = await this.assignments.find({ where: { tenantId, userId } });
-    if (assignments.length === 0) return new Map();
+    // Roles belong to people of the business. A platform admin has none here; their platform roles decide.
+    if (assignments.length === 0) return new Map((await this.platformKeys(userId)).map((k) => [k, 'all']));
     const roles = await this.roles.find({ where: { tenantId, id: In(assignments.map((a) => a.roleId)) } });
     const roleById = new Map(roles.map((r) => [r.id, r]));
 
@@ -95,7 +110,7 @@ export class AccessService implements OnModuleInit {
       if (!p.module || (await this.settings.isModuleEnabled(tenantId, p.module))) visible.push(p);
     }
     const areas = [...new Set(visible.map((p) => p.area))];
-    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, label }) => ({ key, label })) }));
+    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, name, description }) => ({ key, name, description })) }));
   }
 
   async listRoles(tenantId: string) {
@@ -120,6 +135,7 @@ export class AccessService implements OnModuleInit {
         name: dto.name,
         description: dto.description ?? null,
         permissions: [...new Set(dto.permissions)],
+        permissionsVersion: PERMISSIONS_VERSION,
       }),
     );
     await this.record(user, 'role.created', 'role', role.id, { name: role.name, permissions: role.permissions });
@@ -227,11 +243,12 @@ export class AccessService implements OnModuleInit {
 
   // ================================================== registration and invites
 
-  /** Called by registration, inside its transaction: Administrator role, given to the owner for all branches. */
-  async createAdministrator(manager: EntityManager, tenantId: string, ownerId: string): Promise<void> {
+  /** For a new business, inside its transaction: the Administrator role, given to the owner for all branches if there is one yet. */
+  async createAdministrator(manager: EntityManager, tenantId: string, ownerId?: string): Promise<void> {
     const role = await manager.getRepository(Role).save(
       manager.getRepository(Role).create({ tenantId, name: ADMIN_ROLE_NAME, isSystem: true, permissions: [], description: 'Full access to everything.' }),
     );
+    if (!ownerId) return;
     await manager.getRepository(RoleAssignment).save(
       manager.getRepository(RoleAssignment).create({ tenantId, userId: ownerId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] }),
     );
@@ -293,6 +310,7 @@ export class AccessService implements OnModuleInit {
 
   /** Businesses registered before roles existed get an Administrator role, given to their owner. */
   async onModuleInit() {
+    await this.upgradeRoles();
     try {
       const withAdmin = await this.roles.find({ where: { isSystem: true }, select: { tenantId: true } });
       const done = new Set(withAdmin.map((r) => r.tenantId));
@@ -301,6 +319,15 @@ export class AccessService implements OnModuleInit {
     } catch (err) {
       this.logger.error(`Administrator backfill failed: ${err}`);
     }
+  }
+
+  /** Permissions split into finer ones go to the roles that held the old one, once per version. */
+  async upgradeRoles() {
+    const old = await this.roles.find({ where: { isSystem: false, permissionsVersion: LessThan(PERMISSIONS_VERSION) } });
+    for (const r of old) {
+      await this.roles.update({ id: r.id, tenantId: r.tenantId }, { permissions: upgradePermissions(r.permissions, r.permissionsVersion), permissionsVersion: PERMISSIONS_VERSION });
+    }
+    if (old.length) this.logger.log(`Brought ${old.length} roles up to the current permission list`);
   }
 
   private async ensureAdministrator(tenantId: string) {

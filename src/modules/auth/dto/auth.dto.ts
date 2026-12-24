@@ -18,44 +18,6 @@ const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' 
 export const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{10,128}$/;
 export const PASSWORD_MESSAGE = 'Password must be 10-128 characters and include at least one letter and one number.';
 
-export class RegisterDto {
-  @ApiProperty({ example: 'Chi Foods Ltd', description: 'The business name' })
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: 'Business name is required.' })
-  @MaxLength(150)
-  businessName: string;
-
-  @ApiProperty({ example: 'NG', description: 'ISO 3166-1 alpha-2 country code' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @IsISO31661Alpha2({ message: 'Country must be a 2-letter code, e.g. NG.' })
-  country: string;
-
-  @ApiProperty({ example: 'Ada Okafor' })
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: 'Your full name is required.' })
-  @MaxLength(150)
-  fullName: string;
-
-  @ApiProperty({ example: 'ada@chifoods.com' })
-  @Transform(trimLower)
-  @IsEmail({}, { message: 'Enter a valid email address.' })
-  @MaxLength(254)
-  email: string;
-
-  @ApiProperty({ example: 'Lagos2026secure', description: PASSWORD_MESSAGE })
-  @IsString()
-  @Matches(PASSWORD_RULE, { message: PASSWORD_MESSAGE })
-  password: string;
-
-  @ApiPropertyOptional({ example: '+2348031234567' })
-  @IsOptional()
-  @Transform(trim)
-  @Matches(/^\+?[0-9 ]{7,20}$/, { message: 'Enter a valid phone number, e.g. +234 803 123 4567.' })
-  phone?: string;
-}
-
 export class LoginDto {
   @ApiProperty({ example: 'ada@chifoods.com' })
   @Transform(trimLower)

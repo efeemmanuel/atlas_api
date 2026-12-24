@@ -53,19 +53,20 @@ export class BulkEmployeesService {
   async upload(user: AuthUser, file: UploadedSheet | undefined): Promise<BulkJob> {
     const rows = await this.bulk.readSheet(file, TEMPLATE_COLUMNS, REQUIRED_COLUMNS);
     const branchCodes = await this.branchCodes(user.tenantId);
+    const mayGiveRoles = (await this.access.getAccess(user.tenantId, user.userId)).has('roles.assign');
     const seenEmails = new Set<string>();
     const checked: CheckedRow[] = [];
     for (const [i, data] of rows.entries()) {
       data.action = data.action.toLowerCase();
       data.email = data.email.toLowerCase();
-      const check = await this.checkRow(user.tenantId, data, seenEmails, branchCodes);
+      const check = await this.checkRow(user.tenantId, data, seenEmails, branchCodes, mayGiveRoles);
       checked.push({ rowNumber: i + 2, data, ...check }); // +2: header is row 1
     }
     return this.bulk.createJob(user, TYPE, file!.originalname, checked);
   }
 
   /** The checks for one row, done before anything runs (the preview). */
-  private async checkRow(tenantId: string, d: SheetRow, seen: Set<string>, branchCodes: Set<string>): Promise<RowCheck> {
+  private async checkRow(tenantId: string, d: SheetRow, seen: Set<string>, branchCodes: Set<string>, mayGiveRoles: boolean): Promise<RowCheck> {
     const invalid = (errorCode: string, errorMessage: string): RowCheck => ({ status: BulkRowStatus.INVALID, errorCode, errorMessage });
 
     if (!ACTIONS.includes(d.action)) return invalid('ROW_ACTION_INVALID', `Action must be one of: ${ACTIONS.join(', ')}.`);
@@ -77,6 +78,7 @@ export class BulkEmployeesService {
       if (!d.full_name) return invalid('ROW_FULL_NAME_MISSING', 'Full name is required to invite someone.');
       const unknown = splitList(d.branches).filter((c) => c !== 'ALL' && !branchCodes.has(c));
       if (unknown.length) return invalid('BRANCH_NOT_FOUND', `Branch code${unknown.length > 1 ? 's' : ''} not found: ${unknown.join(', ')}.`);
+      if (splitList(d.role, false).length && !mayGiveRoles) return invalid('PERMISSION_DENIED', "You don't have permission to give roles. Leave the role empty.");
       const roleProblem = await this.access.findAccessProblem(tenantId, { roles: splitList(d.role, false) });
       if (roleProblem) return invalid(roleProblem.code, roleProblem.message);
       if (await this.employees.emailRegistered(d.email)) return invalid('EMAIL_ALREADY_REGISTERED', `${d.email} already has an Atlas account.`);
@@ -131,16 +133,16 @@ export class BulkEmployeesService {
   }
 
   /** The same service methods as single actions, so the same rules and audit entries apply. */
-  private async runRow(user: AuthUser, d: SheetRow): Promise<void> {
+  private async runRow(user: AuthUser, d: SheetRow): Promise<string | void> {
+    const unsent = (r: { emailSent: boolean }) => (r.emailSent ? undefined : "Saved, but the invitation email couldn't be sent. Resend it once email is set up.");
     switch (d.action) {
       case 'invite':
-        await this.employees.invite(user, {
+        return unsent(await this.employees.invite(user, {
           email: d.email,
           fullName: d.full_name,
           phone: d.phone || undefined,
           access: { roles: splitList(d.role, false), branches: splitList(d.branches) },
-        });
-        return;
+        }));
       case 'activate':
       case 'deactivate': {
         const employee = await this.employees.findByEmail(user.tenantId, d.email);
@@ -151,8 +153,7 @@ export class BulkEmployeesService {
       case 'resend_invite': {
         const invitation = await this.employees.findPendingInvitation(user.tenantId, d.email);
         if (!invitation) throw Object.assign(new Error(`No pending invitation for ${d.email}.`), { code: 'INVITATION_NOT_FOUND' });
-        await this.employees.resendInvitation(user, invitation.id);
-        return;
+        return unsent(await this.employees.resendInvitation(user, invitation.id));
       }
     }
   }

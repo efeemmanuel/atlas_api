@@ -36,7 +36,7 @@ export class CostsController {
   }
 
   @Post('cost-types')
-  @RequirePermission('costs.record')
+  @RequirePermission('costs.types')
   @ApiOperation({ summary: 'Add a cost type' })
   addType(@CurrentUser() user: AuthUser, @Body() dto: CreateCostTypeDto) {
     return this.costs.createType(user, dto.name);

@@ -1,7 +1,7 @@
 /** Request DTOs for orders. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { OrderStatus } from '../order.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -97,6 +97,8 @@ export class CancelOrderDto {
   reason?: string;
 }
 
+export const ORDER_SORTS = ['newest', 'oldest', 'order_date', 'total_desc', 'total_asc', 'delivery'] as const;
+
 export class ListOrdersQuery {
   @ApiPropertyOptional({ enum: OrderStatus }) @IsOptional() @IsEnum(OrderStatus)
   status?: OrderStatus;
@@ -117,9 +119,26 @@ export class ListOrdersQuery {
   @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;
 
+  @ApiPropertyOptional({ description: 'Several statuses, comma separated (instead of status)' }) @IsOptional() @IsString() @MaxLength(120)
+  statuses?: string;
+
+  @ApiPropertyOptional({ description: 'Total at least' }) @IsOptional() @Type(() => Number) @Min(0)
+  minTotal?: number;
+
+  @ApiPropertyOptional({ description: 'Total at most' }) @IsOptional() @Type(() => Number) @Min(0)
+  maxTotal?: number;
+
+  @ApiPropertyOptional({ enum: ORDER_SORTS, default: 'newest' }) @IsOptional() @IsIn(ORDER_SORTS)
+  sort?: (typeof ORDER_SORTS)[number] = 'newest';
+
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   page: number = 1;
 
   @ApiPropertyOptional({ default: 50, maximum: 200 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200)
   limit: number = 50;
+}
+
+export class OrderSummaryQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
 }

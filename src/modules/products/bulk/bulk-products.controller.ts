@@ -33,7 +33,7 @@ import { BulkProductsService } from './bulk-products.service';
 @ApiTags('Products: bulk import')
 @ApiBearerAuth()
 @RequireModule('products')
-@RequirePermission('products.create')
+@RequirePermission('products.import')
 @Controller('products/bulk')
 export class BulkProductsController {
   constructor(private readonly bulk: BulkProductsService) {}

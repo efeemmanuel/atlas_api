@@ -11,7 +11,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, QueryFailedError, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, IsNull, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import {
@@ -21,6 +21,7 @@ import {
   ListProductsQuery,
   UpdateCategoryDto,
   UpdateProductDto,
+  UpdateUnitDto,
 } from './dto/product.dto';
 import { Product, ProductCategory, ProductStatus, Unit } from './entities/product.entity';
 import { ProductErrors } from './products.errors';
@@ -39,16 +40,33 @@ export class ProductsService {
 
   // ================================================================ products
 
+  /** Counts for the product cards and chips. */
+  async summary(tenantId: string) {
+    const [r] = await this.products.query(
+      `SELECT COUNT(*) AS total,
+              COUNT(*) FILTER (WHERE status = 'active') AS active,
+              COUNT(*) FILTER (WHERE status = 'inactive') AS inactive,
+              COUNT(*) FILTER (WHERE is_batch_tracked AND status = 'active') AS batch,
+              COUNT(*) FILTER (WHERE has_expiry AND status = 'active') AS expiry,
+              COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder
+       FROM products WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)]));
+  }
+
   async list(tenantId: string, query: ListProductsQuery) {
     const base: FindOptionsWhere<Product> = {
       tenantId,
       ...(query.status && { status: query.status }),
-      ...(query.categoryId && { categoryId: query.categoryId }),
+      ...(query.unitCode && { unitCode: query.unitCode }),
+      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : {}),
+      ...(query.categoryId && { categoryId: In(await this.withSubCategories(tenantId, query.categoryId)) }),
     };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
     const [data, total] = await this.products.findAndCount({
       where: term ? [{ ...base, name: term }, { ...base, sku: term }, { ...base, barcode: term }] : base,
-      order: { name: 'ASC' },
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'sku' ? { sku: 'ASC' } : { name: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
@@ -143,6 +161,14 @@ export class ProductsService {
     return this.categories.find({ where: { tenantId }, order: { name: 'ASC' } });
   }
 
+  /** The category and everything below it. */
+  private async withSubCategories(tenantId: string, id: string): Promise<string[]> {
+    const all = await this.listCategories(tenantId);
+    const ids = [id];
+    for (const parent of ids) ids.push(...all.filter((c) => c.parentId === parent && !ids.includes(c.id)).map((c) => c.id));
+    return ids;
+  }
+
   async getCategory(tenantId: string, id: string): Promise<ProductCategory> {
     const category = await this.categories.findOne({ where: { id, tenantId } });
     if (!category) throw ProductErrors.categoryNotFound();
@@ -219,6 +245,38 @@ export class ProductsService {
     }
     await this.record(user, 'unit.created', 'unit', unit.id, { code: unit.code });
     return unit;
+  }
+
+  /** Only the business's own units. Fractions can't be switched off while products may hold some. */
+  async updateUnit(user: AuthUser, code: string, dto: UpdateUnitDto) {
+    const unit = await this.ownUnit(user.tenantId, code);
+    const changes = withoutUndefined(dto);
+    if (unit.allowsDecimals && changes.allowsDecimals === false && (await this.unitInUse(unit))) {
+      throw ProductErrors.unitInUse(unit.code, 'part quantities must stay on');
+    }
+    Object.assign(unit, changes);
+    const saved = await this.units.save(unit);
+    await this.record(user, 'unit.updated', 'unit', unit.id, { code: unit.code, changes });
+    return saved;
+  }
+
+  async removeUnit(user: AuthUser, code: string): Promise<void> {
+    const unit = await this.ownUnit(user.tenantId, code);
+    if (await this.unitInUse(unit)) throw ProductErrors.unitInUse(unit.code, "it can't be removed");
+    await this.units.delete({ id: unit.id, tenantId: user.tenantId });
+    await this.record(user, 'unit.removed', 'unit', unit.id, { code: unit.code });
+  }
+
+  private async ownUnit(tenantId: string, code: string): Promise<Unit> {
+    const upper = code.toUpperCase();
+    if (STANDARD_UNITS.some((u) => u.code === upper)) throw ProductErrors.unitStandard(upper);
+    const unit = await this.units.findOne({ where: { tenantId, code: upper } });
+    if (!unit) throw ProductErrors.unitNotFound(code);
+    return unit;
+  }
+
+  private unitInUse(unit: Unit) {
+    return this.products.exists({ where: { tenantId: unit.tenantId, unitCode: unit.code } });
   }
 
   // ================================================================= helpers

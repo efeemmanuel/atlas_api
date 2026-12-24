@@ -19,7 +19,7 @@ import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
   AssignShipmentDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DeliverShipmentDto, DispatchShipmentDto,
-  FailShipmentDto, ListShipmentsQuery, NoteDto, ReasonsQuery, ReturnShipmentDto, UpdateShipmentDto,
+  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { ShipmentsService } from './shipments.service';
 
@@ -50,10 +50,17 @@ export class ShipmentsController {
   }
 
   @Post('shipment-reasons')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.reasons')
   @ApiOperation({ summary: 'Add a delay or failure reason' })
   addReason(@CurrentUser() user: AuthUser, @Body() dto: CreateShipmentReasonDto) {
     return this.shipments.createReason(user, dto);
+  }
+
+  @Get('shipments/summary')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Shipment counts per status and how many are late (your branches)' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: SummaryQuery) {
+    return this.shipments.summary(user.tenantId, q.branchId, await this.scope(user, VIEW));
   }
 
   @Get('shipments')
@@ -85,82 +92,82 @@ export class ShipmentsController {
   }
 
   @Post('shipments/:id/assign')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.assign')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Internal: driver + vehicle. External: provider name' })
   @ApiConflictResponse({ description: 'DRIVER_BUSY or VEHICLE_BUSY' })
   async assign(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignShipmentDto) {
-    return this.shipments.assign(user, id, dto, await this.scope(user));
+    return this.shipments.assign(user, id, dto, await this.scope(user, 'shipments.assign'));
   }
 
   @Post('shipments/:id/ready')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
   async ready(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto) {
-    return this.shipments.ready(user, id, dto.note, await this.scope(user));
+    return this.shipments.ready(user, id, dto.note, await this.scope(user, 'shipments.dispatch'));
   }
 
   @Post('shipments/:id/dispatch')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Goods leave: stock out (orders) or transfer dispatched; driver and vehicle on trip' })
   async dispatch(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DispatchShipmentDto) {
     await this.settings.assertNoCheckRequired(user.tenantId, 'checkShipmentLoading');
-    return this.shipments.dispatch(user, id, dto.lines, await this.scope(user));
+    return this.shipments.dispatch(user, id, dto.lines, await this.scope(user, 'shipments.dispatch'));
   }
 
   @Post('shipments/:id/in-transit')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
   async inTransit(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto) {
-    return this.shipments.inTransit(user, id, dto.note, await this.scope(user));
+    return this.shipments.inTransit(user, id, dto.note, await this.scope(user, 'shipments.dispatch'));
   }
 
   @Post('shipments/:id/fail')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Delivery attempt failed (reason required; no stock change)' })
   async fail(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FailShipmentDto) {
-    return this.shipments.fail(user, id, dto.reasonId, dto.note, await this.scope(user));
+    return this.shipments.fail(user, id, dto.reasonId, dto.note, await this.scope(user, 'shipments.deliver'));
   }
 
   @Post('shipments/:id/retry')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Try again after a failed attempt (back in transit)' })
   async retry(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto) {
-    return this.shipments.retry(user, id, dto.note, await this.scope(user));
+    return this.shipments.retry(user, id, dto.note, await this.scope(user, 'shipments.deliver'));
   }
 
   @Post('shipments/:id/deliver')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Delivered (proof of delivery comes in Module 16). Late deliveries need a delay reason' })
   async deliver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeliverShipmentDto) {
-    return this.shipments.deliver(user, id, dto, await this.scope(user));
+    return this.shipments.deliver(user, id, dto, await this.scope(user, 'shipments.deliver'));
   }
 
   @Post('shipments/:id/return')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'After a failed delivery: back into stock at a location, or written off' })
   async returnGoods(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReturnShipmentDto) {
-    return this.shipments.returnGoods(user, id, dto.locationId, dto.writeOff ?? false, dto.note, await this.scope(user));
+    return this.shipments.returnGoods(user, id, dto.locationId, dto.writeOff ?? false, dto.note, await this.scope(user, 'shipments.deliver'));
   }
 
   @Post('shipments/:id/cancel')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.cancel')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Before dispatch only (an order keeps its reservation)' })
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NoteDto) {
-    return this.shipments.cancel(user, id, dto.note, await this.scope(user));
+    return this.shipments.cancel(user, id, dto.note, await this.scope(user, 'shipments.cancel'));
   }
 
   @Post('shipments/:id/delay-reason')
-  @RequirePermission(MANAGE)
+  @RequirePermission('shipments.deliver')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Why a late shipment is late' })
   async delayReason(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DelayReasonDto) {
-    return this.shipments.setDelayReason(user, id, dto.reasonId, dto.note, await this.scope(user));
+    return this.shipments.setDelayReason(user, id, dto.reasonId, dto.note, await this.scope(user, 'shipments.deliver'));
   }
 }

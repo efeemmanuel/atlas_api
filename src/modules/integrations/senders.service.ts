@@ -15,33 +15,20 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
+import { call, WHATSAPP_URL } from './provider-call';
 
-/** fetch, and a readable error from the provider's reply when it fails. */
-async function call(provider: string, url: string, init: RequestInit): Promise<any> {
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
-  } catch (e) {
-    throw IntegrationErrors.providerFailed(provider, (e as Error).message);
-  }
-  const text = await res.text();
-  let body: any = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    /* not JSON */
-  }
-  if (!res.ok) {
-    const detail = body?.error?.message ?? body?.message ?? body?.error?.details?.[0]?.message ?? body?.errors?.[0]?.message ?? (typeof body === 'string' ? body.slice(0, 200) : `HTTP ${res.status}`);
-    throw IntegrationErrors.providerFailed(provider, String(detail));
-  }
-  return body;
+interface SendOptions {
+  throwOnFail?: boolean;
+  /** Send with this connection instead of the live one (to test it before using it). */
+  using?: ResolvedIntegration;
 }
 
 export interface SendResult {
   sent: boolean;
   provider?: string;
   source?: 'business' | 'platform';
+  /** Why it didn't go, in words a person can read. */
+  error?: string;
 }
 
 @Injectable()
@@ -53,37 +40,69 @@ export class MessagingService {
     private readonly config: ConfigService,
   ) {}
 
-  async email(tenantId: string, to: string, subject: string, html: string, opts: { throwOnFail?: boolean } = {}): Promise<SendResult> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.EMAIL);
+  async email(tenantId: string, to: string, subject: string, html: string, opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.EMAIL));
     if (!p) return this.noProvider('email', to, `${subject}\n${html.replace(/<[^>]+>/g, ' ')}`);
     try {
       await this.sendEmail(p, to, subject, html);
+      await this.integrations.noteUse(p, null);
       return { sent: true, provider: p.provider, source: p.source };
     } catch (e) {
-      if (opts.throwOnFail) throw e;
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
       this.logger.error(`Email to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source };
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
     }
   }
 
   /** `to` in international form (+234...). */
-  async sms(tenantId: string, to: string, text: string, opts: { throwOnFail?: boolean } = {}): Promise<SendResult> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.SMS);
+  async sms(tenantId: string, to: string, text: string, opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.SMS));
     if (!p) return this.noProvider('SMS', to, text);
     try {
       await this.sendSms(p, to, text);
+      await this.integrations.noteUse(p, null);
       return { sent: true, provider: p.provider, source: p.source };
     } catch (e) {
-      if (opts.throwOnFail) throw e;
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
       this.logger.error(`SMS to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source };
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
+    }
+  }
+
+  /**
+   * `to` in international form. WhatsApp only lets a business write first with a message Meta has approved, so the
+   * words are the business's own template and `values` fill its {{1}}, {{2}}... in order.
+   */
+  async whatsapp(tenantId: string, to: string, values: string[], opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.WHATSAPP));
+    if (!p) return this.noProvider('WhatsApp', to, values.join(' '));
+    try {
+      await call('WhatsApp', `${WHATSAPP_URL}/${encodeURIComponent(p.settings.phoneNumberId)}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${p.secrets.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: to.replace(/^\+/, ''),
+          type: 'template',
+          template: { name: p.settings.templateName, language: { code: p.settings.templateLanguage }, components: [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] },
+        }),
+      });
+      await this.integrations.noteUse(p, null);
+      return { sent: true, provider: p.provider, source: p.source };
+    } catch (e) {
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
+      this.logger.error(`WhatsApp to ${to} failed: ${(e as Error).message}`);
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
     }
   }
 
   private noProvider(what: string, to: string, text: string): SendResult {
     // The caller logs what's needed in development (link, code); here only that nothing went out.
     if (this.config.get('NODE_ENV') !== 'production') this.logger.log(`[DEV ONLY] No ${what} provider set up; nothing sent to ${to} (${text.length} chars).`);
-    return { sent: false };
+    return { sent: false, error: `No ${what} service is connected.` };
   }
 
   private async sendEmail({ provider, settings: s, secrets }: ResolvedIntegration, to: string, subject: string, html: string) {
@@ -93,6 +112,12 @@ export class MessagingService {
         method: 'POST',
         headers: { Authorization: token, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ from: { address: s.fromEmail, name: s.fromName }, to: [{ email_address: { address: to } }], subject, htmlbody: html }),
+      });
+    } else if (provider === 'brevo') {
+      await call('Brevo', 'https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': secrets.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ sender: { email: s.fromEmail, name: s.fromName }, to: [{ email: to }], subject, htmlContent: html }),
       });
     } else if (provider === 'sendgrid') {
       await call('SendGrid', 'https://api.sendgrid.com/v3/mail/send', {
@@ -150,10 +175,10 @@ export class FilesService {
     @InjectRepository(StoredFile) private readonly files: Repository<StoredFile>,
   ) {}
 
-  async upload(user: AuthUser, file: UploadInput) {
+  async upload(user: AuthUser, file: UploadInput, using?: ResolvedIntegration) {
     if (!file) throw IntegrationErrors.fileRequired();
     if (!UPLOAD_TYPES.includes(file.mimetype)) throw IntegrationErrors.fileType();
-    const p = await this.integrations.resolve(user.tenantId, IntegrationKind.STORAGE);
+    const p = using ?? (await this.integrations.resolve(user.tenantId, IntegrationKind.STORAGE));
     if (!p) throw IntegrationErrors.notConfigured('file storage');
 
     // Cloudinary signed upload: SHA-1 of the sorted parameters + the API secret.
@@ -165,7 +190,11 @@ export class FilesService {
     form.append('api_key', p.secrets.apiKey);
     form.append('signature', createHash('sha1').update(toSign + p.secrets.apiSecret).digest('hex'));
     form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), file.originalname);
-    const res = await call('Cloudinary', `https://api.cloudinary.com/v1_1/${encodeURIComponent(p.settings.cloudName)}/auto/upload`, { method: 'POST', body: form });
+    const res = await call('Cloudinary', `https://api.cloudinary.com/v1_1/${encodeURIComponent(p.settings.cloudName)}/auto/upload`, { method: 'POST', body: form }).catch(async (e) => {
+      if (!using) await this.integrations.noteUse(p, e);
+      throw e;
+    });
+    if (!using) await this.integrations.noteUse(p, null);
 
     return this.files.save(
       this.files.create({
@@ -197,6 +226,8 @@ export interface AskImage {
 export interface AskOptions {
   system?: string;
   maxTokens?: number;
+  /** Ask with this connection instead of the live one (to test it before using it). */
+  using?: ResolvedIntegration;
   /** Pictures sent with the prompt (screenshots, waybills). */
   images?: AskImage[];
 }
@@ -205,14 +236,20 @@ export interface AskOptions {
 export class AiService {
   constructor(private readonly integrations: IntegrationsService) {}
 
-  /** Is AI set up for this business? (So screens can hide AI buttons.) */
-  async available(tenantId: string) {
-    return !!(await this.integrations.resolve(tenantId, IntegrationKind.AI));
+  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.AI));
+    if (!p) throw IntegrationErrors.notConfigured('AI');
+    try {
+      const text = await this.send(p, prompt, opts);
+      if (!opts.using) await this.integrations.noteUse(p, null);
+      return { text, provider: p.provider, model: p.settings.model };
+    } catch (e) {
+      if (!opts.using) await this.integrations.noteUse(p, e as Error);
+      throw e;
+    }
   }
 
-  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.AI);
-    if (!p) throw IntegrationErrors.notConfigured('AI');
+  private async send(p: ResolvedIntegration, prompt: string, opts: AskOptions): Promise<string> {
     const { model } = p.settings;
     const maxTokens = opts.maxTokens ?? 1024;
     const images = opts.images ?? [];
@@ -253,6 +290,6 @@ export class AiService {
       });
       text = (r.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
     }
-    return { text, provider: p.provider, model };
+    return text;
   }
 }

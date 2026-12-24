@@ -11,20 +11,19 @@
  *   PATCH  /partners/:id/addresses/:addressId     partners.edit
  *   DELETE /partners/:id/addresses/:addressId     partners.edit
  */
+import { IsIn } from 'class-validator';
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiBearerAuth,
-  ApiConflictResponse,
-  ApiForbiddenResponse,
-  ApiNotFoundResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { CheckDuplicateDto, CreateAddressDto, CreatePartnerDto, ListPartnersQuery, UpdateAddressDto, UpdatePartnerDto } from './dto/partner.dto';
 import { PartnersService } from './partners.service';
+
+
+class RoleSummaryQuery {
+  @ApiProperty({ enum: ['customer', 'supplier'] }) @IsIn(['customer', 'supplier'])
+  role: 'customer' | 'supplier';
+}
 
 @ApiTags('Customers and suppliers')
 @ApiBearerAuth()
@@ -32,6 +31,13 @@ import { PartnersService } from './partners.service';
 @Controller('partners')
 export class PartnersController {
   constructor(private readonly partners: PartnersService) {}
+
+  @Get('summary')
+  @RequirePermission('partners.view')
+  @ApiOperation({ summary: 'Customer or supplier counts by status and tier' })
+  summary(@CurrentUser() user: AuthUser, @Query() q: RoleSummaryQuery) {
+    return this.partners.summary(user.tenantId, q.role);
+  }
 
   @Get()
   @RequirePermission('partners.view')
@@ -74,7 +80,7 @@ export class PartnersController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a partner' })
   activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -82,7 +88,7 @@ export class PartnersController {
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a partner: stays on past records, can't be used on new ones" })
   deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {

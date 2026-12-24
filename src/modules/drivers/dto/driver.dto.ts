@@ -1,7 +1,7 @@
 /** Request DTOs for drivers. */
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { DriverAvailability, DriverStatus, EmploymentType } from '../entities/driver.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -68,6 +68,9 @@ export class SuspendDriverDto {
 }
 
 export class ListDriversQuery {
+  @ApiPropertyOptional({ enum: ['name', 'newest', 'licence'] }) @IsOptional() @IsIn(['name', 'newest', 'licence'])
+  sort?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
 
@@ -99,4 +102,12 @@ export class AssignableQuery {
   @ApiPropertyOptional({ example: '2026-12-24', description: 'Trip date; licence must be valid on it. Defaults to today.' })
   @IsOptional() @IsDateString(date)
   date?: string;
+
+  @ApiPropertyOptional({ description: 'Matches name, code, phone or licence number' })
+  @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  q?: string;
+
+  @ApiPropertyOptional({ maximum: 100, description: 'At most this many (everyone when left out)' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  limit?: number;
 }

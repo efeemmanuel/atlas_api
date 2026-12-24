@@ -85,7 +85,7 @@ export class AiPaperworkService {
     // What the document is for, inside the user's branches.
     let branchId: string;
     if (dto.kind === DocumentKind.RECEIPT) {
-      if (!dto.locationId) throw PaperworkErrors.targetRequired('location (where the goods arrive)');
+      if (!dto.locationId) throw PaperworkErrors.targetRequired('warehouse (where the goods arrive)');
       branchId = (await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope)).branchId;
     } else {
       if (!dto.shipmentId) throw PaperworkErrors.targetRequired('shipment');

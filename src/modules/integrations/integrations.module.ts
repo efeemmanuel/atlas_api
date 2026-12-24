@@ -4,15 +4,16 @@
  */
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AccessModule } from '../access/access.module';
 import { SettingsModule } from '../settings/settings.module';
-import { Integration, StoredFile } from './integration.entity';
+import { Integration, IntegrationCheck, StoredFile } from './integration.entity';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
 import { AiService, FilesService, MessagingService } from './senders.service';
 
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([Integration, StoredFile]), SettingsModule],
+  imports: [TypeOrmModule.forFeature([Integration, IntegrationCheck, StoredFile]), SettingsModule, AccessModule],
   controllers: [IntegrationsController],
   providers: [IntegrationsService, MessagingService, FilesService, AiService],
   exports: [IntegrationsService, MessagingService, FilesService, AiService],

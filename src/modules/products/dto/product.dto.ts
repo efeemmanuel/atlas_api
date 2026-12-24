@@ -1,7 +1,7 @@
 /** Request DTOs for products, categories and units. */
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { ProductStatus } from '../entities/product.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -60,6 +60,15 @@ export class CreateProductDto {
 export class UpdateProductDto extends PartialType(CreateProductDto) {}
 
 export class ListProductsQuery {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20)
+  unitCode?: string;
+
+  @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder'], description: 'batch-tracked, has expiry dates, or no reorder level set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder'])
+  trait?: 'batch' | 'expiry' | 'no_reorder';
+
+  @ApiPropertyOptional({ enum: ['name', 'newest', 'sku'] }) @IsOptional() @IsIn(['name', 'newest', 'sku'])
+  sort?: 'name' | 'newest' | 'sku';
+
   @ApiPropertyOptional({ description: 'Matches name, SKU or barcode' })
   @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   search?: string;
@@ -120,6 +129,17 @@ export class CreateUnitDto {
   name: string;
 
   @ApiPropertyOptional({ default: false })
+  @IsOptional() @IsBoolean()
+  allowsDecimals?: boolean;
+}
+
+/** The code can't change: products refer to it. */
+export class UpdateUnitDto {
+  @ApiPropertyOptional()
+  @IsOptional() @IsString() @IsNotEmpty({ message: 'Unit name cannot be blank.' }) @MaxLength(50) @Transform(trim)
+  name?: string;
+
+  @ApiPropertyOptional({ description: "Can't be turned off while products use the unit" })
   @IsOptional() @IsBoolean()
   allowsDecimals?: boolean;
 }

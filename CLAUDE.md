@@ -18,7 +18,18 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows.
 - Guards in order: Throttler, JwtAuthGuard, ModuleGuard (`@RequireModule`), PermissionGuard
   (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
+- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create
+  businesses, set packs, plans, features and limits, and suspend. Each has platform roles (`platform-permissions.ts`): every platform
+  route names what it needs with `@PlatformCan('plans.manage')`, and inside a business (x-atlas-tenant header) their roles let them only look, or change things too. A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
+- Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise
+  `PERMISSIONS_VERSION` and use `since` + `from`, so existing roles keep what they could do.
+- `modules/support` holds support requests (business to Atlas) and `GET /notifications`, the feed behind the bell.
+- `modules/billing` is what businesses pay Atlas: `billing.runner.ts` makes invoices and sends reminders every hour; payments are recorded by hand. Sums are
+  done in kobo (`days.ts`). An invoice is never deleted, only cancelled; a payment is never deleted, only reversed.
+- In messages people read, say "warehouse" and "notification"; code and addresses still say location and alert.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
+- `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
+  `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

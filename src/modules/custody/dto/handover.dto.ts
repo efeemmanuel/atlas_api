@@ -57,6 +57,9 @@ export class ListHandoversQuery {
   @ApiPropertyOptional({ enum: HandoverStage }) @IsOptional() @IsEnum(HandoverStage)
   stage?: HandoverStage;
 
+  @ApiPropertyOptional({ description: 'Handovers of one transfer or shipment' }) @IsOptional() @IsUUID()
+  sourceId?: string;
+
   @ApiPropertyOptional({ description: 'Only handovers waiting for me (to check, or to recount)' })
   @IsOptional() @Transform(({ value }) => value === true || value === 'true')
   mine?: boolean;

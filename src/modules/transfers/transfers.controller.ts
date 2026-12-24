@@ -71,12 +71,12 @@ export class TransfersController {
   }
 
   @Post(':id/confirm')
-  @RequirePermission(CREATE)
+  @RequirePermission('transfers.confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirm: reserves the stock at the source' })
   @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or TRANSFER_INVALID_STATUS' })
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.transfers.confirm(user, id, await this.scope(user, CREATE));
+    return this.transfers.confirm(user, id, await this.scope(user, 'transfers.confirm'));
   }
 
   @Post(':id/dispatch')
@@ -100,10 +100,10 @@ export class TransfersController {
   }
 
   @Post(':id/cancel')
-  @RequirePermission(CREATE)
+  @RequirePermission('transfers.cancel')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel a draft or confirmed transfer (releases reserved stock)' })
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelTransferDto) {
-    return this.transfers.cancel(user, id, dto.reason, await this.scope(user, CREATE));
+    return this.transfers.cancel(user, id, dto.reason, await this.scope(user, 'transfers.cancel'));
   }
 }

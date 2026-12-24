@@ -12,6 +12,7 @@
  *  - Orders will copy the address, so editing an address never changes past orders.
  *  - Every change goes to the audit log.
  */
+import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, FindOptionsWhere, ILike, In, Not, Repository } from 'typeorm';
@@ -41,6 +42,18 @@ export class PartnersService {
 
   // ================================================================== reads
 
+  /** Counts by status and by tier for customers or suppliers, for the cards and chips. */
+  async summary(tenantId: string, role: 'customer' | 'supplier') {
+    const kinds = await this.kinds(tenantId);
+    if ((role === 'customer' && !kinds.customers) || (role === 'supplier' && !kinds.suppliers)) return { byStatus: {}, total: 0, byTier: {} };
+    const where = role === 'customer' ? 'x.is_customer = true' : 'x.is_supplier = true';
+    const [status, tier] = await Promise.all([
+      statusCounts(this.partners, tenantId, { where }),
+      statusCounts(this.partners, tenantId, { where: `${where} AND x.status = 'active'`, statusColumn: 'tier' }),
+    ]);
+    return { byStatus: status.byStatus, total: status.total, byTier: tier.byStatus };
+  }
+
   async list(tenantId: string, query: ListPartnersQuery) {
     const kinds = await this.kinds(tenantId);
     const base: FindOptionsWhere<Partner> = {
@@ -53,7 +66,7 @@ export class PartnersService {
     const term = query.q && ILike(`%${escapeLike(query.q)}%`);
     const [data, total] = await this.partners.findAndCount({
       where: term ? ['name', 'code', 'phone', 'email'].map((f) => ({ ...base, [f]: term })) : base,
-      order: { name: 'ASC' },
+      order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'code' ? { code: 'ASC' } : { name: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
@@ -128,6 +141,7 @@ export class PartnersService {
           email: dto.email || null,
           phone,
           taxId: dto.taxId || null,
+          updatesBy: dto.updatesBy ?? null,
           branchId: dto.branchId ?? null,
           notes: dto.notes || null,
           createdBy: user.userId,

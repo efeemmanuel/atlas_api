@@ -3,6 +3,7 @@
  *
  *   POST /sync                         signed in   staff actions queued offline (each checked like its online route)
  *   GET  /sync/attention               signed in   my rejected actions, for "Needs attention"
+ *   GET  /sync/attention/office        signed in   the same, plus drivers' and receivers' for shipments I manage, with names
  *   POST /sync/actions/:key/dismiss    signed in   I've dealt with that one
  *   GET  /sync/reference?since=        signed in   data for working offline, within my branches
  *   POST /d/:token/sync                public      driver / receiver link actions queued offline
@@ -38,6 +39,12 @@ export class SyncController {
   @ApiOperation({ summary: 'Rejected actions waiting for me' })
   attention(@CurrentUser() user: AuthUser) {
     return this.sync.attention({ tenantId: user.tenantId, userId: user.userId });
+  }
+
+  @Get('attention/office')
+  @ApiOperation({ summary: "Rejected actions of mine, and those sent through delivery links of shipments I manage" })
+  office(@CurrentUser() user: AuthUser) {
+    return this.sync.officeAttention(user);
   }
 
   @Post('actions/:key/dismiss')
