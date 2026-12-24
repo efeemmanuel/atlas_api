@@ -37,6 +37,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never
   permissions, and what isn't finished goes back. `staff.runner.ts` moves this every minute. Switching the module off hides it and deletes nothing.
+- `modules/counts` (module `counts`): stock counts. Whoever counted never approves (unless nobody else could); a line manager may approve without the permission. Stock changes only in `approve`, through
+  `AdjustmentsService.fromCount`, by counted minus `expected` (what the system said when that line was counted), so goods that move in between aren't lost. Never send system figures of a blind count to
+  whoever counts: `seesSystem` decides. While the module is on, a direct 'count' adjustment is refused (`assertCountsGoThroughApproval`).
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.

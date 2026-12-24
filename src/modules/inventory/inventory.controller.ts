@@ -20,7 +20,7 @@
  *   POST /goods-receipts/:id/post | void                                 inventory.receive
  * Adjustments
  *   GET  /stock-adjustments, /stock-adjustments/:id                      inventory.view
- *   POST /stock-adjustments                                              inventory.adjust (posted at once)
+ *   POST /stock-adjustments                                              inventory.adjust (posted at once; a count is refused while Stock counts is on)
  *   GET  /adjustment-reasons                                             inventory.view
  *   POST, PATCH /adjustment-reasons(/:id)                                settings.manage
  */
@@ -30,6 +30,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessErrors } from '../access/access.errors';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
+import { SettingsService } from '../settings/settings.service';
 import { RequireModule } from '../settings/require-module.decorator';
 import { AdjustmentsService } from './adjustments.service';
 import {
@@ -70,6 +71,7 @@ export class InventoryController {
     private readonly receipts: ReceiptsService,
     private readonly adjustments: AdjustmentsService,
     private readonly access: AccessService,
+    private readonly settings: SettingsService,
   ) {}
 
   private scope(user: AuthUser, permission: string) {
@@ -222,6 +224,7 @@ export class InventoryController {
   @ApiOperation({ summary: 'Count, damage, loss or found. Posted at once; stock never goes below zero.' })
   @ApiUnprocessableEntityResponse({ description: 'NEGATIVE_STOCK_NOT_ALLOWED' })
   async adjustmentCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateAdjustmentDto) {
+    await this.settings.assertCountsGoThroughApproval(user.tenantId, dto.type);
     return this.adjustments.create(user, dto, await this.scope(user, ADJUST));
   }
 

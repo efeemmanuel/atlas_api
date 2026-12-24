@@ -183,6 +183,11 @@ export class SettingsService {
     return this.tenantModules.exists({ where: { tenantId, moduleKey: key, enabled: true } });
   }
 
+  /** With Stock counts on, a count can't be posted by one person alone: somebody else approves it there. */
+  async assertCountsGoThroughApproval(tenantId: string, adjustmentType: string) {
+    if (adjustmentType === 'count' && (await this.isModuleEnabled(tenantId, 'counts'))) throw SettingsErrors.useStockCounts();
+  }
+
   // ----------------------------------------------------------------- helpers
 
   private async enabledKeys(tenantId: string): Promise<Set<string>> {

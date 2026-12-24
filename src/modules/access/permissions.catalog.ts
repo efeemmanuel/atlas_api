@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 4;
+export const PERMISSIONS_VERSION = 5;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -125,6 +125,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.export', area: 'Inventory', name: 'Save stock levels and goods receipts to a file', description: 'Download stock levels and goods receipts as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 3, needs: ['inventory.view'] },
 
+  { key: 'counts.view', area: 'Stock counts', name: 'View stock counts', description: 'See every stock count, what was counted and what was put right.', module: 'counts', since: 5, from: ['inventory.view'] },
+  { key: 'counts.fill', area: 'Stock counts', name: 'Count stock', description: 'Fill in the sheet and send it for approval. Stock does not change until somebody else approves it.', module: 'counts', since: 5, from: ['inventory.adjust'] },
+  { key: 'counts.start', area: 'Stock counts', name: 'Start stock counts', description: 'Choose the warehouse, what to count and who counts it, and cancel a count.', module: 'counts', since: 5, from: ['inventory.adjust'], needs: ['counts.view', 'locations.view'] },
+  { key: 'counts.approve', area: 'Stock counts', name: 'Approve stock counts', description: 'Put the stock right after a count, or ask for a recount. Never for a count of your own. Line managers decide about their own people without this.', module: 'counts', since: 5, from: ['inventory.adjust'], needs: ['counts.view'] },
+  { key: 'counts.export', area: 'Stock counts', name: 'Save stock counts to a file', description: 'Download stock counts as an Excel or CSV file. Each download is recorded.', module: 'counts', since: 5, from: ['inventory.export'], needs: ['counts.view'] },
+
   { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
   { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
   { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See who held the goods at each step, and check that no record was changed.', module: 'inventory' },
@@ -192,7 +198,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve', 'leave.approve'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
 
