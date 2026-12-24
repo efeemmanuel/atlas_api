@@ -9,7 +9,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Errors are built-in Nest exceptions with `{ code, message }`; one `<module>.errors.ts` per module.
 - Plain, short replies. Never fewer checks: `npx tsc --noEmit -p tsconfig.json`, the changed module's
   specs, then the full `npx jest` once before pushing. Say honestly what was and wasn't tested.
-- Work on a branch, never push to `main`. No Claude/AI attribution in commits or PRs.
+- Branches: `dev` is the test line, `main` is production only. Start every feature or fix branch from the latest `dev` and open pull requests against `dev`.
+  Never push, merge or open a pull request to `main`: `dev` moves there only when the owner says it is ready for production. No Claude/AI attribution in commits or PRs.
 - Test data uses human names only. Never commit `.env` or secrets (only `.env.example`).
 - The database uses `synchronize` for now (no migrations yet). Move to migrations before any shared or
   live server.
