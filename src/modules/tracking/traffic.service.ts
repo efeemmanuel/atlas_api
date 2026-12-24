@@ -1,0 +1,54 @@
+/**
+ * TrafficService: asks TomTom for the way along some places and how long it takes with traffic. One key serves all of Atlas,
+ * so everybody shares one daily number of questions. Null means no answer: whoever asked works with a guess.
+ */
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+/** TomTom gives 2,500 answers a day for free; a few are left for tests. */
+const DAILY = 2400;
+/** After TomTom fails, leave it alone for this long. */
+const REST_MS = 10 * 60_000;
+const ROUTE_POINTS = 200;
+
+export type Point = [lat: number, lng: number];
+export interface Way { legs: { minutes: number; km: number; trafficMinutes: number }[]; path: Point[] }
+
+@Injectable()
+export class TrafficService {
+  private readonly logger = new Logger(TrafficService.name);
+  private used = { day: '', count: 0 };
+  private restUntil = 0;
+
+  constructor(private readonly config: ConfigService) {}
+
+  /** `places` in the order they are visited, at least two. `leaveAt` in the past means now. */
+  async along(places: Point[], vehicleType: string | null, leaveAt?: Date): Promise<Way | null> {
+    const key = this.config.get<string>('TOMTOM_API_KEY');
+    const day = new Date().toISOString().slice(0, 10);
+    if (this.used.day !== day) this.used = { day, count: 0 };
+    if (!key || Date.now() < this.restUntil || this.used.count >= DAILY) return null;
+    this.used.count++;
+    const mode = vehicleType === 'motorbike' ? 'motorcycle' : vehicleType === 'truck' || vehicleType === 'tanker' ? 'truck' : 'car';
+    const later: Record<string, string> = leaveAt && leaveAt.getTime() > Date.now() + 60_000 ? { departAt: leaveAt.toISOString().replace(/\.\d+Z$/, 'Z') } : {};
+    const url = `https://api.tomtom.com/routing/1/calculateRoute/${places.map((p) => p.map((x) => Number(x.toFixed(6))).join(',')).join(':')}/json?${new URLSearchParams({ key, traffic: 'true', travelMode: mode, ...later })}`;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      // 400: no road between these places. Only this question has the problem.
+      if (res.status === 400) return null;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const route = (await res.json()).routes[0];
+      const points: Point[] = route.legs.flatMap((l: any) => l.points.map((p: any) => [p.latitude, p.longitude]));
+      const every = Math.ceil(points.length / ROUTE_POINTS);
+      const part = (s: any) => ({ minutes: s.travelTimeInSeconds / 60, km: s.lengthInMeters / 1000, trafficMinutes: Math.round((s.trafficDelayInSeconds ?? 0) / 60) });
+      const legs = places.length === 2 ? [part(route.summary)] : route.legs.map((l: any) => part(l.summary));
+      if (legs.length !== places.length - 1) throw new Error('an answer with other stops');
+      return { legs, path: points.filter((_, n) => n % every === 0 || n === points.length - 1) };
+    } catch (e) {
+      // Never the address: it holds the key.
+      this.logger.warn(`TomTom gave no answer (${(e as Error).message}); guessing for ${REST_MS / 60_000} minutes.`);
+      this.restUntil = Date.now() + REST_MS;
+      return null;
+    }
+  }
+}

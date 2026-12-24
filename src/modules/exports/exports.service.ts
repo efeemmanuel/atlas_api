@@ -18,6 +18,7 @@ import { DriversService } from '../drivers/drivers.service';
 import { EmployeesService } from '../employees/employees.service';
 import { ReceiptsService } from '../inventory/receipts.service';
 import { StockQueriesService } from '../inventory/stock-queries.service';
+import { RoutesService } from '../routes/routes.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { LocationsService } from '../locations/locations.service';
 import { OrdersService } from '../orders/orders.service';
@@ -66,6 +67,7 @@ export class ExportsService {
     private readonly costs: CostsService,
     private readonly dashboard: DashboardService,
     private readonly invoices: InvoicesService,
+    private readonly routes: RoutesService,
   ) {}
 
   async file(user: AuthUser, name: ExportName, format: FileFormatParam, filters: Record<string, unknown>) {
@@ -111,6 +113,7 @@ export class ExportsService {
       case 'drivers': return this.drivers.list(t, q, scope, hidden);
       case 'vehicles': return this.vehicles.list(t, q, scope);
       case 'delivery-costs': return all((await this.costs.report(t, q, scope)).data);
+      case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view'), costs: false });
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');
         return this.invoices.list(t, q, scope);

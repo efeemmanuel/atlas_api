@@ -1,7 +1,7 @@
 /** Request DTOs for drivers. */
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString } from 'class-validator';
 import { DriverAvailability, DriverStatus, EmploymentType } from '../entities/driver.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -96,6 +96,9 @@ export class ListDriversQuery {
 }
 
 export class AssignableQuery {
+  @ApiPropertyOptional({ description: 'Also who is out now, for planning another day' }) @IsOptional() @IsBooleanString()
+  onTripToo?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
 

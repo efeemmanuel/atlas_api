@@ -1,7 +1,7 @@
 /** Request DTOs for vehicles, documents and maintenance. */
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString } from 'class-validator';
 import { Ownership, VehicleAvailability, VehicleStatus, VehicleType } from '../entities/vehicle.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -83,6 +83,9 @@ export class ListVehiclesQuery {
 }
 
 export class AssignableVehiclesQuery {
+  @ApiPropertyOptional({ description: 'Also who is out now, for planning another day' }) @IsOptional() @IsBooleanString()
+  onTripToo?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
 

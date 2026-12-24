@@ -5,6 +5,7 @@ import { ListEmployeesQuery } from '../employees/dto/employee.dto';
 import { ListReceiptsQuery, StockQuery } from '../inventory/dto/inventory.dto';
 import { ListLocationsQuery } from '../locations/dto/location.dto';
 import { ListOrdersQuery } from '../orders/dto/order.dto';
+import { ListRoutesQuery } from '../routes/routes.dto';
 import { ListInvoicesQuery } from '../invoices/invoices.dto';
 import { ListPartnersQuery } from '../partners/dto/partner.dto';
 import { ListProductsQuery } from '../products/dto/product.dto';
@@ -13,7 +14,7 @@ import { ListTransfersQuery } from '../transfers/dto/transfer.dto';
 import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { TrendsQueryDto } from '../dashboard/dashboard.controller';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'analytics'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'analytics'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -72,6 +73,10 @@ export const KINDS: Record<ExportName, ExportKind> = {
   shipments: {
     title: 'Shipments', area: 'shipments', module: 'shipments', query: ListShipmentsQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'], orders: ['orderId'] },
     columns: [text('Number', 'number'), text('Order', (r, n) => n('orders', r.orderId)), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
+  },
+  routes: {
+    title: 'Routes', area: 'shipments', module: 'shipments', query: ListRoutesQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },
+    columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Shipments', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
   },
   transfers: {
     title: 'Transfers', area: 'transfers', module: 'transfers', query: ListTransfersQuery, names: { locations: ['sourceLocationId', 'destinationLocationId'] },

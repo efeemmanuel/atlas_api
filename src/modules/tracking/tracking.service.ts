@@ -122,7 +122,7 @@ export class TrackingService {
        carried AS (
          SELECT v.id AS vehicle_id, v.branch_id AS home, o.id AS shipment_id
            FROM vehicles v
-           LEFT JOIN LATERAL (SELECT id FROM open WHERE vehicle_id = v.id ORDER BY dispatched_at DESC NULLS LAST, created_at LIMIT 1) o ON true
+           LEFT JOIN LATERAL (SELECT id FROM open WHERE vehicle_id = v.id ORDER BY (status NOT IN ('assigned','ready')) DESC, route_stop NULLS LAST, dispatched_at DESC NULLS LAST, created_at LIMIT 1) o ON true
           WHERE v.tenant_id = $1 AND v.status <> 'retired' AND ($2::uuid[] IS NULL OR v.branch_id = ANY($2))
          UNION ALL
          SELECT NULL, branch_id, id FROM open

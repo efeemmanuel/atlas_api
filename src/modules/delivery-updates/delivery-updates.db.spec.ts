@@ -12,6 +12,8 @@ import { Product } from '../products/entities/product.entity';
 import { OrganisationSettings, UPDATE_MOMENTS } from '../settings/entities/organisation-settings.entity';
 import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
 import { ArrivalsService } from '../tracking/arrivals.service';
+import { TrafficService } from '../tracking/traffic.service';
+import { Route } from '../routes/route.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
@@ -26,7 +28,7 @@ const IKEJA = { latitude: 6.6018, longitude: 3.3515 };
 
 describe('Customer updates (real database)', () => {
   let db: DataSource, T: string, OTHER: string, customer: Partner, musa: Driver, n = 0;
-  let arrivals: ArrivalsService, updates: DeliveryUpdatesService, tracking: TrackingService;
+  let traffic: TrafficService, arrivals: ArrivalsService, updates: DeliveryUpdatesService, tracking: TrackingService;
   let env: Record<string, string>;
   const out: { by: string; to: string; body: any }[] = [];
   const later: string[] = [];
@@ -47,7 +49,7 @@ describe('Customer updates (real database)', () => {
   const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_updates', [Tenant, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    db = await openTestDb('atlas_test_updates', [Tenant, Route, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
     for (const name of ['Bello Riders', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -57,7 +59,8 @@ describe('Customer updates (real database)', () => {
     customer = await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', isCustomer: true, email: 'orders@mamangozi.example.com', phone: '+2348031112222' });
     musa = await repo(Driver).save({ tenantId: T, branchId: BRANCH, code: 'DRV-1', fullName: 'Musa Bello', phone: '+2348030000000', licenceNumber: 'A1', licenceExpiresAt: '2030-01-01' });
     const config: any = { get: (k: string) => env[k] };
-    arrivals = new ArrivalsService(db, config);
+    traffic = new TrafficService(config);
+    arrivals = new ArrivalsService(db, traffic);
     tracking = new TrackingService(db);
     updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any);
   });
@@ -103,7 +106,7 @@ describe('Customer updates (real database)', () => {
     expect(await repo(ShipmentArrival).findOneBy({ shipmentId: s.id })).toMatchObject({ source: 'guess', route: null });
     env.TOMTOM_API_KEY = 'secret-key';
     const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('', { status: 403 }));
-    const warn = jest.spyOn((arrivals as any).logger, 'warn').mockImplementation(() => undefined);
+    const warn = jest.spyOn((traffic as any).logger, 'warn').mockImplementation(() => undefined);
     await trip();
     await trip();
     await arrivals.refresh();

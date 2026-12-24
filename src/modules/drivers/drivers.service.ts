@@ -75,7 +75,7 @@ export class DriversService {
       tenantId,
       ...branchWhere(scope, query.branchId),
       status: DriverStatus.ACTIVE,
-      availability: DriverAvailability.AVAILABLE,
+      availability: query.onTripToo === 'true' ? In([DriverAvailability.AVAILABLE, DriverAvailability.ON_TRIP]) : DriverAvailability.AVAILABLE,
       licenceExpiresAt: MoreThanOrEqual(query.date ?? isoDay()),
     };
     return this.drivers.find({ where: searchWhere(base, query.q, hidden), order: { fullName: 'ASC' }, take: query.limit });
@@ -88,11 +88,11 @@ export class DriversService {
   }
 
   /** For Shipments: refuses with the exact reason a driver can't take a trip on `date`. */
-  async assertAssignable(tenantId: string, id: string, date = isoDay()): Promise<Driver> {
+  async assertAssignable(tenantId: string, id: string, date = isoDay(), later = false): Promise<Driver> {
     const d = await this.get(tenantId, id);
     if (d.status !== DriverStatus.ACTIVE) throw DriverErrors.notActive(d.fullName, d.status, d.suspensionReason);
     if (d.licenceExpiresAt < date) throw DriverErrors.licenceExpired(d.fullName, d.licenceExpiresAt);
-    if (d.availability === DriverAvailability.ON_TRIP) throw DriverErrors.onTrip(d.fullName);
+    if (d.availability === DriverAvailability.ON_TRIP && !later) throw DriverErrors.onTrip(d.fullName);
     if (d.availability === DriverAvailability.OFF_DUTY) throw DriverErrors.offDuty(d.fullName);
     return d;
   }
