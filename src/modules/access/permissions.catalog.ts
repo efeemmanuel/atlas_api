@@ -221,7 +221,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
 const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
-  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
+  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock)$/.test(key) ? 'see' : 'change';
 
 /** What a role saved at an older version should hold now. */
 export function upgradePermissions(held: string[], version: number): string[] {

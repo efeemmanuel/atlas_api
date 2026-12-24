@@ -28,6 +28,8 @@ describe('Analytics (real database)', () => {
   const total = (kind: string, back: number, more: object = {}, tenantId = T) => repo(DayTotal).save({ tenantId, source: 'test', day: addDays(today, -back), kind, branchId: LAGOS, count: 1, quantity: 0, amount: 0, ...more });
   const trip = (back: number, minutes: number, hour: number, more: object = {}) => repo(TripFact).save({ shipmentId: randomUUID(), tenantId: T, branchId: LAGOS, sourceType: 'order', outcome: 'delivered', day: addDays(today, -back), weekday: 1, hour, leftAt: new Date(), endedAt: new Date(), minutes, onTime: true, area: 'Lekki', driverId: YETUNDE, vehicleId: BUS, units: 1, workedOutAt: new Date(), ...more });
   const ask = (q: object = {}, scope: any = 'all', tenantId = T) => a.context(tenantId, scope, q as any);
+  /** Nothing is compared with a time before the first record. */
+  const began = () => total('stock.receipt', 400);
   const overview = async (q: object = {}, rights = may()) => { const c = await ask(q); const f = await a.figures(rights, c); return { ...f, insights: await insights.of(rights, c, f.now, f.before) }; };
 
   beforeAll(async () => {
@@ -88,10 +90,15 @@ describe('Analytics (real database)', () => {
     await total('goods.short', 1, { quantity: 1, productId: rice, driverId: YETUNDE });
     await total('flow.missing', 1, { quantity: 2, productId: salt, locationId: ikeja, reason: 'Stock count' });
     await total('flow.missing', 40, { quantity: 1, productId: rice, locationId: ikeja, reason: 'Stock count' });
+    expect((await overview()).insights.find((i) => i.key === 'missing')).toMatchObject({ tone: 'warn', why: expect.not.stringContaining('It was') });
+    await began();
     const f = await overview();
     expect([f.now.missing, f.now.missingValue, f.before.missingValue]).toEqual([6, 400, 100]);
     expect((await a.rank(may(), await ask(), { of: 'reasons' })).data.map((r) => [r.name, r.missingValue, r.before])).toEqual([['Theft or loss', 300, 0], ['Short at the customer', 100, 0], ['Stock count', 0, 100]]);
-    expect(f.insights.find((i) => i.key === 'missing')).toMatchObject({ tone: 'bad', text: expect.stringContaining('400'), why: expect.stringMatching(/75% of it at Ikeja Store.*Theft or loss/) });
+    // Salt has no cost price: in money it would look smaller than it is, so it is said in units.
+    expect([f.now.unvalued, f.insights.find((i) => i.key === 'missing')?.text]).toEqual([2, '6 units are missing.']);
+    await repo(DayTotal).delete({ productId: salt });
+    expect((await overview()).insights.find((i) => i.key === 'missing')).toMatchObject({ tone: 'bad', text: expect.stringContaining('400'), why: expect.stringMatching(/75% of it at Ikeja Store.*Theft or loss/) });
   });
 
   it('side by side: the biggest first, with before, and nothing somebody may not see', async () => {
@@ -113,13 +120,15 @@ describe('Analytics (real database)', () => {
   it('what stands out: a fall, who explains it, and who went quiet', async () => {
     for (let i = 0; i < 6; i++) { await total('orders', 35 + i, { partnerId: ngozi }); await total('sales', 35 + i, { amount: 100, quantity: 1, productId: rice, partnerId: ngozi }); }
     for (let i = 0; i < 3; i++) { await total('orders', 1 + i, { partnerId: bola }); await total('sales', 1 + i, { amount: 50, quantity: 1, productId: salt, partnerId: bola }); }
+    expect(await overview()).toMatchObject({ comparable: false, since: addDays(today, -40), insights: [] }); // the first record is in the middle of the period before
+    await began();
     const f = await overview();
     expect(f.insights.map((i) => i.key)).toEqual(['sales', 'quiet']);
     expect(f.insights[0]).toMatchObject({ tone: 'bad', text: expect.stringContaining('down 75%'), why: expect.stringMatching(/Rice went from.*Mama Ngozi went from/) });
     expect(f.insights[1].text).toBe('Mama Ngozi stopped ordering.');
     expect((await overview({}, may('partners.view'))).insights.map((i) => JSON.stringify(i)).join()).not.toMatch(/Ngozi/);
     await repo(DayTotal).createQueryBuilder().delete().execute();
-    await total('orders', 1); await total('orders', 35); await total('orders', 36);
+    await began(); await total('orders', 1); await total('orders', 35); await total('orders', 36);
     expect((await overview()).insights).toEqual([]); // three orders say nothing
   });
 

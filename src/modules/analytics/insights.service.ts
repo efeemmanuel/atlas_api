@@ -20,7 +20,8 @@ const ORDER = { bad: 0, warn: 1, good: 2, info: 3 };
 export class InsightsService {
   constructor(private readonly figures: AnalyticsService) {}
 
-  async of(access: AccessMap, c: Context, now: Figures, was: Figures): Promise<Insight[]> {
+  async of(access: AccessMap, c: Context, now: Figures, before: Figures): Promise<Insight[]> {
+    const was: Figures = c.comparable ? before : {};
     const out: Insight[] = [];
     const say = (key: string, tone: Insight['tone'], tab: Tab, text: string, why: string) => out.push({ key, tone, tab, text, why });
     const cash = (n: number) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: c.currency, maximumFractionDigits: 0 }).format(n);
@@ -40,7 +41,7 @@ export class InsightsService {
       const said = reasons.flatMap((m) => (m && Math.abs(m.now - m.before) >= Math.abs(gap) * 0.25 ? [`${m.name} went from ${show(m.before)} to ${show(m.now)}`] : []));
       say('sales', up ? 'good' : 'bad', 'sales', `Sales are ${up ? 'up' : 'down'} ${pct(bySales)}, to ${show(now[sold]!)}.`, `${said.length ? `Most of it: ${said.join('; ')}. ` : ''}It was ${show(was[sold]!)} in ${earlier}.`);
     }
-    if (maySee(access, 'orders')) {
+    if (c.comparable && maySee(access, 'orders')) {
       // Regular ones only: three orders before, none now, in a period long enough to expect one.
       const gone = (await this.figures.movers(access, c, 'customers', 'orders')).filter((m) => m.before >= 3 && m.now === 0);
       if (gone.length) say('quiet', 'warn', 'sales', gone.length === 1 ? `${gone[0].name} stopped ordering.` : `${gone.length} regular customers stopped ordering.`, `${gone.slice(0, 3).map((m) => `${m.name} ordered ${m.before} times`).join(', ')} in ${earlier}, and not once now.`);
@@ -57,16 +58,18 @@ export class InsightsService {
     if (now.invoiced && now.paid !== undefined && now.paid < now.invoiced * 0.7) say('owed', 'warn', 'money', `${cash(now.invoiced - now.paid)} more was charged than was paid.`, `You charged ${cash(now.invoiced)} and received ${cash(now.paid)} in this period.`);
 
     // ---- goods lost
-    const lost = now.missingValue, lostBefore = was.missingValue ?? 0;
-    if (lost !== undefined ? lost > 0 : (now.missing ?? 0) > 0) {
+    // In money where costs are known; with goods of unknown cost in it, the money would say too little, so units.
+    const inMoney = now.missingValue !== undefined && !now.unvalued && !was.unvalued;
+    const lost = inMoney ? now.missingValue! : 0, lostBefore = was.missingValue ?? 0;
+    if ((now.missing ?? 0) > 0) {
       const places = await this.figures.rank(access, c, { of: 'warehouses', sort: lost ? 'missingValue' : 'missing', limit: 1 });
       const reasons = await this.figures.rank(access, c, { of: 'reasons', sort: lost ? 'missingValue' : 'missing', limit: 1 });
       const total = lost ? lost : now.missing!;
       const share = (r: { data: Record<string, unknown>[]; by: string | null }) => (r.data[0] && r.by ? Number(r.data[0][r.by]) / total : 0);
-      const where = share(places) >= 0.4 ? `${pct(share(places))} of it at ${places.data[0].name}. ` : '';
+      const where = share(places) >= 0.4 ? `${pct(share(places))} of ${lost ? 'it' : 'them'} at ${places.data[0].name}. ` : '';
       const why = share(reasons) >= 0.4 ? `Written down mostly as "${reasons.data[0].name}". ` : '';
-      const worse = lost ? lost > lostBefore * (1 + CHANGE) : now.missing! > (was.missing ?? 0) * (1 + CHANGE);
-      say('missing', worse ? 'bad' : 'warn', 'stock', lost ? `Goods worth ${cash(lost)} are missing.` : `${count(now.missing!)} units are missing.`, `${where}${why}It was ${lost ? cash(lostBefore) : count(was.missing ?? 0)} in ${earlier}.`);
+      const worse = c.comparable && (lost ? lost > lostBefore * (1 + CHANGE) : now.missing! > (was.missing ?? 0) * (1 + CHANGE));
+      say('missing', worse ? 'bad' : 'warn', 'stock', lost ? `Goods worth ${cash(lost)} are missing.` : `${count(now.missing!)} units are missing.`, `${where}${why}${c.comparable ? `It was ${lost ? cash(lostBefore) : count(was.missing ?? 0)} in ${earlier}.` : ''}`.trim());
     }
     if (now.extraMaterials !== undefined && now.goodsCost !== undefined && now.extraMaterials > 0 && change('extraMaterials') !== null) say('materials', 'warn', 'stock', `Production used ${cash(now.extraMaterials)} more material than the recipes say.`, `It was ${cash(was.extraMaterials ?? 0)} in ${earlier}. Waste, a recipe that is wrong, or material that went elsewhere.`);
     if ((now.counts ?? 0) >= FEW_TRIPS && now.countsDiffered! / now.counts! >= 0.2) say('counts', 'warn', 'stock', `Two people counted differently in ${pct(now.countsDiffered! / now.counts!)} of the handovers.`, `${count(now.countsDiffered!)} of ${count(now.counts!)} had to be counted again.`);

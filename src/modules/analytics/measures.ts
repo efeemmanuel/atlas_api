@@ -44,6 +44,8 @@ export const MEASURES = all({
   missingValue: { sum: worth('flow.missing', 'goods.short'), part: 'stock', needs: [COSTS] },
   damagedValue: { sum: worth('flow.damaged', 'goods.written_off'), part: 'stock', needs: [COSTS] },
   foundValue: { sum: worth('flow.found'), part: 'stock', needs: [COSTS] },
+  /** Units missing or damaged whose cost isn't known: the money above leaves them out. */
+  unvalued: { sum: `coalesce(sum(t.quantity) FILTER (WHERE t.kind IN ('flow.missing', 'goods.short', 'flow.damaged', 'goods.written_off') AND p.cost_price IS NULL), 0)::float8`, part: 'stock', needs: [COSTS] },
   /** More material used than the recipes say; below zero is less. */
   extraMaterials: { sum: worth('material.difference'), part: 'stock', needs: [COSTS] },
   counts: { sum: of('count', 'handover', 'handover.recounted', 'handover.settled'), part: 'stock' },

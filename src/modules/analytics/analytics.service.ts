@@ -61,7 +61,9 @@ export class AnalyticsService {
     const before: Range = q.against === 'year' ? { from: addMonths(from, -12), to: addMonths(to, -12) } : { from: addDays(from, -length), to: addDays(from, -1) };
     const by: Unit = q.by && !(q.by === 'day' && length > 400) ? q.by : (length <= 45 ? 'day' : length <= 200 ? 'week' : 'month');
     const branches = q.branchId ? (scope === 'all' || scope.includes(q.branchId) ? [q.branchId] : []) : scope === 'all' ? null : scope;
-    return { tenantId, currency: s.currency as string, timezone: s.timezone as string, today: s.today as string, period: { from, to }, before, by, branches };
+    // A business that wasn't on Atlas yet didn't sell nothing: with such a past, nothing is called up or down.
+    const [{ since }] = await this.db.query(`SELECT min(day)::text AS since FROM day_totals WHERE tenant_id = $1`, [tenantId]);
+    return { since: since as string | null, comparable: !!since && since <= before.from, tenantId, currency: s.currency as string, timezone: s.timezone as string, today: s.today as string, period: { from, to }, before, by, branches };
   }
 
   // ================================================================ figures
@@ -73,7 +75,7 @@ export class AnalyticsService {
       this.sum(c.tenantId, keys, { ...c.period, branches: c.branches }), this.sum(c.tenantId, keys, { ...c.before, branches: c.branches }),
       this.series(c.tenantId, keys, { ...c.period, branches: c.branches }, c.by), this.series(c.tenantId, keys, { ...c.before, branches: c.branches }, c.by),
     ]);
-    return { period: c.period, against: c.before, by: c.by, parts: partsOf(access), now, before, rows, was };
+    return { period: c.period, against: c.before, since: c.since, comparable: c.comparable, by: c.by, parts: partsOf(access), now, before, rows, was };
   }
 
   async sum(tenantId: string, keys: readonly MeasureKey[], w: Where): Promise<Figures> {
