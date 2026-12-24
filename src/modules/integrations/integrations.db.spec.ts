@@ -9,6 +9,7 @@ import { openTestDb } from '../../common/testing/test-db';
 import { AuditLog } from '../../common/audit/audit-log.entity';
 import { User } from '../auth/entities/user.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { Integration, IntegrationCheck, IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationsService } from './integrations.service';
 import { AiService, FilesService, MessagingService } from './senders.service';
@@ -34,7 +35,7 @@ describe('Integrations (real database, providers faked)', () => {
   };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin]);
+    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin, PlatformRole]);
     env = { NODE_ENV: 'test', INTEGRATIONS_KEY: 'a-long-random-master-key-for-tests' };
     const config = { get: (k: string) => env[k] } as unknown as ConfigService;
     const real = new AuditService(db.getRepository(AuditLog));

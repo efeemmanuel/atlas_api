@@ -8,6 +8,7 @@ import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { ListSupportQuery, PlatformSupportQuery } from './dto/support.dto';
 import { SupportKind, SupportMessage, SupportRead, SupportRequest } from './support.entity';
 import { SupportService } from './support.service';
@@ -23,7 +24,7 @@ describe('Support (real database)', () => {
   const ask = { subject: 'Shipment page is empty', kind: SupportKind.PROBLEM, message: 'It shows nothing since morning.' };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_support', [SupportRequest, SupportMessage, SupportRead, TenantSequence, Tenant, User, PlatformAdmin]);
+    db = await openTestDb('atlas_test_support', [SupportRequest, SupportMessage, SupportRead, TenantSequence, Tenant, User, PlatformAdmin, PlatformRole]);
     const tenant = (name: string) => db.getRepository(Tenant).save({ name, slug: randomUUID(), country: 'NG' });
     const [eze, chi] = [await tenant('Eze Foods'), await tenant('Chi Foods')];
     const user = async (tenantId: string, fullName: string, email: string): Promise<AuthUser> => ({ userId: (await db.getRepository(User).save({ tenantId, fullName, email, passwordHash: 'x' })).id, tenantId, email });

@@ -27,6 +27,7 @@ import { SettingsService } from '../settings/settings.service';
 import { CreateTenantDto, ListTenantsQuery } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
 import { PlatformAdmin } from './entities/platform-admin.entity';
+import { PlatformRole } from './entities/platform-role.entity';
 import { PlatformSession } from './entities/platform-session.entity';
 import { SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -55,7 +56,7 @@ describe('Platform admin', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
@@ -275,14 +276,14 @@ describe('Platform admin', () => {
     await db.getRepository(PlatformAdmin).update(efe.userId, { active: true });
 
     const guard = (platformRoute: boolean, u: AuthUser) => {
-      const g = new JwtAuthGuard({ getAllAndOverride: (k: string) => k === 'isPlatform' && platformRoute } as any);
+      const g = new JwtAuthGuard({ getAllAndOverride: (k: string) => ({ isPlatform: platformRoute, platformCan: [] } as Record<string, unknown>)[k] } as any);
       jest.spyOn(Object.getPrototypeOf(JwtAuthGuard.prototype), 'canActivate').mockResolvedValueOnce(true);
       return g.canActivate({ switchToHttp: () => ({ getRequest: () => ({ user: u }) }), getHandler: () => 0, getClass: () => 0 } as any);
     };
     await expect(guard(true, { userId: user.id, tenantId: t.id, email: '' })).rejects.toThrow(ForbiddenException);
     await expect(guard(false, efe)).rejects.toThrow(ForbiddenException);
     await expect(guard(true, efe)).resolves.toBe(true);
-    await expect(guard(false, { ...efe, tenantId: t.id })).resolves.toBe(true);
+    await expect(guard(false, await strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, { sub: efe.userId, platform: true }))).resolves.toBe(true);
   });
 
   it('sign-in help: unlock, a reset link by email, resend and cancel invitations', async () => {

@@ -19,6 +19,7 @@ import { Request } from 'express';
 import { Repository } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { platformAccess } from '../platform/platform-access';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
 
@@ -55,14 +56,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   private async platformAdmin(id: string, picked: unknown): Promise<AuthUser> {
-    const admin = await this.admins.findOne({ where: { id, active: true } });
-    if (!admin) throw new UnauthorizedException();
+    const found = await platformAccess(this.admins.manager, id);
+    if (!found) throw new UnauthorizedException();
     let tenantId = '';
     if (picked) {
       // A suspended business can still be entered: that is when it often needs looking at.
       if (!isUUID(picked) || !(await this.tenants.exists({ where: { id: picked as string } }))) throw new UnauthorizedException();
       tenantId = picked as string;
     }
-    return { userId: admin.id, tenantId, email: admin.email, platform: true };
+    return { userId: id, tenantId, email: found.admin.email, platform: true, platformCan: found.can };
   }
 }

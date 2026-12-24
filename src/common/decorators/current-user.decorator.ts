@@ -11,8 +11,10 @@ export interface AuthUser {
   userId: string;
   tenantId: string;
   email: string;
-  /** A platform admin working inside this business. userId is then their platform admin id, and they may do everything. */
+  /** One of the people who run Atlas. userId is then their platform admin id. */
   platform?: true;
+  /** What their platform roles allow (keys from platform-permissions.ts). */
+  platformCan?: string[];
 }
 
 export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionContext): AuthUser => {

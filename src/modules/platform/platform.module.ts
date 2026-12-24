@@ -10,6 +10,7 @@ import { EmployeesModule } from '../employees/employees.module';
 import { SettingsModule } from '../settings/settings.module';
 import { Plan } from './entities/plan.entity';
 import { PlatformAdmin } from './entities/platform-admin.entity';
+import { PlatformRole } from './entities/platform-role.entity';
 import { PlatformSession } from './entities/platform-session.entity';
 import { SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -17,10 +18,12 @@ import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
 import { PlatformTenantsService } from './platform-tenants.service';
 import { PlatformController } from './platform.controller';
+import { PlatformTeamController } from './platform-team.controller';
+import { PlatformTeamService } from './platform-team.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PlatformAdmin, PlatformSession, SectorPack, Plan, TenantSetup]),
+    TypeOrmModule.forFeature([PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -34,7 +37,7 @@ import { PlatformController } from './platform.controller';
     AccessModule,
     EmployeesModule,
   ],
-  controllers: [PlatformController],
-  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService],
+  controllers: [PlatformController, PlatformTeamController],
+  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService],
 })
 export class PlatformModule {}

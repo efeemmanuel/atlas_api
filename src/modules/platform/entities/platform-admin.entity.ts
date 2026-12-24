@@ -1,6 +1,6 @@
 /**
  * PlatformAdmin = a person who runs Atlas itself. Not a tenant's user: a separate table, sign-in and session.
- * Made only from the server (npm run platform:admin), never from a public page.
+ * The first is made on the server (npm run platform:admin), the rest on the Team screen; never from a public page.
  */
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
@@ -16,6 +16,10 @@ export class PlatformAdmin extends BaseEntity {
 
   @Column({ name: 'password_hash', length: 100, select: false })
   passwordHash: string;
+
+  /** PlatformRole ids. No role = may only sign in. */
+  @Column({ name: 'role_ids', type: 'uuid', array: true, default: () => "'{}'" })
+  roleIds: string[];
 
   /** Authenticator app key, encrypted. In use once totpConfirmedAt is set. */
   @Column({ name: 'totp_secret', type: 'varchar', length: 200, nullable: true, select: false })

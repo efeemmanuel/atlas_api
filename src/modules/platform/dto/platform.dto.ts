@@ -226,6 +226,9 @@ export class PeopleQuery extends PageDto {
 }
 
 export class ActivityQuery extends PageDto {
+  @ApiPropertyOptional({ description: 'What one platform admin did' }) @IsOptional() @IsUUID()
+  adminId?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   tenantId?: string;
 }

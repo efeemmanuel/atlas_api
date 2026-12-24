@@ -15,7 +15,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Platform } from '../../common/decorators/platform.decorator';
+import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { ListAlertsQuery } from '../alerts/dto/alert.dto';
@@ -63,23 +63,23 @@ export class SupportController {
 export class PlatformSupportController {
   constructor(private readonly support: SupportService) {}
 
-  @Get()
+  @PlatformCan('support.view') @Get()
   list(@Query() q: PlatformSupportQuery) {
     return this.support.listAll(q);
   }
-  @Get('summary')
+  @PlatformCan('support.view') @Get('summary')
   summary() {
     return this.support.summary();
   }
-  @Get(':id')
+  @PlatformCan('support.view') @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.support.getForAtlas(id);
   }
-  @Post(':id/messages')
+  @PlatformCan('support.reply') @Post(':id/messages')
   reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SupportMessageDto) {
     return this.support.replyAsAtlas(user, id, dto.message);
   }
-  @Post(':id/solve') @HttpCode(HttpStatus.OK)
+  @PlatformCan('support.reply') @Post(':id/solve') @HttpCode(HttpStatus.OK)
   solve(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.support.solveAsAtlas(user, id);
   }

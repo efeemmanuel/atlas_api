@@ -11,12 +11,15 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { IsNull, LessThan, Repository } from 'typeorm';
+import { ArrayContains, IsNull, LessThan, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { LOCK_MINUTES, MAX_FAILED_LOGINS } from '../auth/auth.service';
 import { PlatformLoginDto, PlatformSetUpDto } from './dto/platform.dto';
 import { PlatformAdmin } from './entities/platform-admin.entity';
+import { PlatformRole } from './entities/platform-role.entity';
 import { PlatformSession } from './entities/platform-session.entity';
+import { platformAccess } from './platform-access';
+import { STARTER_ROLES, SUPER_ADMIN } from './platform-permissions';
 import { PlatformErrors } from './platform.errors';
 import { matchTotp, newTotpSecret, seal, unseal } from './totp';
 
@@ -90,25 +93,58 @@ export class PlatformAuthService {
   }
 
   async me(id: string) {
-    const { email, fullName } = await this.admins.findOneByOrFail({ id });
-    return { id, email, fullName };
+    const { admin, roles, isSuper, can } = (await platformAccess(this.admins.manager, id))!;
+    return { id, email: admin.email, fullName: admin.fullName, roles: roles.map((r) => r.name), isSuper, can };
   }
 
-  /** For the server command: makes the account, or resets one whose password or phone was lost. Returns the temporary password. */
+  /** The starter roles, the first time; and Super admin for everyone who ran Atlas before there were roles. */
+  async ensureRoles(): Promise<PlatformRole> {
+    return this.admins.manager.transaction(async (m) => {
+      await m.query("SELECT pg_advisory_xact_lock(hashtext('platform_roles'))"); // two servers starting at once
+      const found = await m.findOneBy(PlatformRole, { isSystem: true });
+      if (found) return found;
+      const [top] = await m.save(PlatformRole, [
+        { name: SUPER_ADMIN, description: 'Full access to everything on Atlas.', isSystem: true, permissions: [] },
+        ...STARTER_ROLES.map((r) => ({ ...r, isSystem: false })),
+      ].map((r) => m.create(PlatformRole, r)));
+      await m.query("UPDATE platform_admins SET role_ids = ARRAY[$1::uuid] WHERE role_ids = '{}'", [top.id]);
+      return top;
+    });
+  }
+
+  /** A new account with a temporary password. */
+  async make(email: string, fullName: string, roleIds: string[]) {
+    const password = this.temporary();
+    const admin = await this.admins.save(this.admins.create({ email, fullName, roleIds, ...(await this.fresh(password)) }));
+    return { admin, password };
+  }
+
+  /** A new temporary password, and the authenticator app from the start. Signs them out. */
+  async resetSignIn(id: string) {
+    const password = this.temporary();
+    await this.admins.update(id, await this.fresh(password));
+    await this.signOutEverywhere(id);
+    return password;
+  }
+
+  /**
+   * For the server command: makes a Super admin, or resets an account whose password or phone was lost and turns it on.
+   * If no working Super admin is left, the reset account becomes one. Returns the temporary password.
+   */
   async createOrReset(emailRaw: string, fullName?: string) {
     const email = emailRaw.trim().toLowerCase();
-    const password = `${randomBytes(12).toString('base64url')}a7`;
+    const top = await this.ensureRoles();
     const existing = await this.admins.findOne({ where: { email } });
-    const fresh = { passwordHash: await this.hash(password), totpSecret: null, totpConfirmedAt: null, totpLastStep: 0, active: true, failedLoginCount: 0, lockedUntil: null };
-    if (existing) {
-      await this.admins.update(existing.id, { ...fresh, ...(fullName && { fullName }) });
-      await this.signOutEverywhere(existing.id);
-      await this.record(existing.id, 'platform.admin_reset');
-    } else {
-      const made = await this.admins.save(this.admins.create({ email, fullName: fullName ?? email, ...fresh }));
-      await this.record(made.id, 'platform.admin_created');
+    if (!existing) {
+      const { admin, password } = await this.make(email, fullName ?? email, [top.id]);
+      await this.record(admin.id, 'platform.admin_created');
+      return { email, password, reset: false };
     }
-    return { email, password, reset: !!existing };
+    const password = await this.resetSignIn(existing.id);
+    const hasSuper = await this.admins.exists({ where: { active: true, roleIds: ArrayContains([top.id]) } });
+    await this.admins.update(existing.id, { active: true, ...(fullName && { fullName }), ...(!hasSuper && { roleIds: [top.id] }) });
+    await this.record(existing.id, 'platform.admin_reset');
+    return { email, password, reset: true };
   }
 
   // ================================================================= helpers
@@ -162,10 +198,17 @@ export class PlatformAuthService {
     return { accessToken: await this.jwt.signAsync({ sub: adminId, platform: true }), refreshToken, tokenType: 'Bearer' as const };
   }
 
-  private async signOutEverywhere(adminId: string) {
+  async signOutEverywhere(adminId: string) {
     await this.sessions.update({ adminId, revokedAt: IsNull() }, { revokedAt: new Date() });
   }
 
+  private temporary() {
+    return `${randomBytes(12).toString('base64url')}a7`;
+  }
+  /** What an account starts from, new or reset. */
+  private async fresh(password: string) {
+    return { passwordHash: await this.hash(password), totpSecret: null, totpConfirmedAt: null, totpLastStep: 0, failedLoginCount: 0, lockedUntil: null };
+  }
   private hash(plain: string) {
     return bcrypt.hash(plain, Number(this.config.get('BCRYPT_ROUNDS') ?? 12));
   }

@@ -253,8 +253,8 @@ export class PlatformTenantsService {
 
   /** What platform admins did, newest first: on these screens and inside businesses. */
   async activity(q: ActivityQuery) {
-    const params = [q.tenantId ?? null];
-    const from = `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ($1::uuid IS NULL OR a.tenant_id = $1)`;
+    const params = [q.tenantId ?? null, q.adminId ?? null];
+    const from = `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ($1::uuid IS NULL OR a.tenant_id = $1) AND ($2::uuid IS NULL OR p.id = $2)`;
     const data = await this.db.query(
       `SELECT a.id, a.created_at AS at, a.action, a.entity_type AS "entityType", a.details, a.tenant_id AS "tenantId", t.name AS tenant, p.full_name AS admin
          ${from} ORDER BY a.created_at DESC, a.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,

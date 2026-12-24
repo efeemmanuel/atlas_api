@@ -13,7 +13,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, ParseUU
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
-import { Platform } from '../../common/decorators/platform.decorator';
+import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
   ActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
@@ -54,22 +54,22 @@ export class PlatformController {
   refresh(@Body() dto: PlatformTokenDto, @Ip() ip: string) {
     return this.auth.refresh(dto.refreshToken, ip);
   }
-  @Post('logout') @HttpCode(HttpStatus.OK)
+  @PlatformCan() @Post('logout') @HttpCode(HttpStatus.OK)
   logout(@CurrentUser() user: AuthUser, @Body() dto: PlatformTokenDto, @Ip() ip: string) {
     return this.auth.logout(user.userId, dto.refreshToken, ip);
   }
-  @Get('me')
+  @PlatformCan() @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.userId);
   }
 
   // ----------------------------------------------------------------- overview
 
-  @Get('overview')
+  @PlatformCan('businesses.view') @Get('overview')
   overview() {
     return this.tenants.overview();
   }
-  @Get('activity')
+  @PlatformCan('activity.view') @Get('activity')
   @ApiOperation({ summary: 'Everything platform admins did, on these screens and inside businesses' })
   activity(@Query() q: ActivityQuery) {
     return this.tenants.activity(q);
@@ -77,118 +77,118 @@ export class PlatformController {
 
   // ---------------------------------------------------------- packs and plans
 
-  @Get('countries')
+  @PlatformCan() @Get('countries')
   countries() {
     return COUNTRIES;
   }
-  @Get('features')
+  @PlatformCan('businesses.view', 'packs.view', 'plans.view') @Get('features')
   features() {
     return this.catalog.features();
   }
-  @Post('preview') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.setup', 'businesses.create') @Post('preview') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'The features a choice of packs, plan and changes would give, before saving' })
   preview(@Body() dto: SetupDto) {
     return this.catalog.preview(dto);
   }
 
-  @Get('packs')
+  @PlatformCan('packs.view', 'businesses.view') @Get('packs')
   packs() {
     return this.catalog.listPacks();
   }
-  @Post('packs')
+  @PlatformCan('packs.manage') @Post('packs')
   createPack(@CurrentUser() user: AuthUser, @Body() dto: CreatePackDto) {
     return this.catalog.createPack(user, dto);
   }
-  @Put('packs/order')
+  @PlatformCan('packs.manage') @Put('packs/order')
   orderPacks(@CurrentUser() user: AuthUser, @Body() dto: OrderDto) {
     return this.catalog.reorder(user, 'packs', dto.ids);
   }
-  @Patch('packs/:id')
+  @PlatformCan('packs.manage') @Patch('packs/:id')
   updatePack(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: UpdatePackDto) {
     return this.catalog.updatePack(user, id, dto);
   }
-  @Delete('packs/:id')
+  @PlatformCan('packs.manage') @Delete('packs/:id')
   deletePack(@CurrentUser() user: AuthUser, @Id() id: string) {
     return this.catalog.deletePack(user, id);
   }
 
-  @Get('plans')
+  @PlatformCan('plans.view', 'businesses.view') @Get('plans')
   plans() {
     return this.catalog.listPlans();
   }
-  @Post('plans')
+  @PlatformCan('plans.manage') @Post('plans')
   createPlan(@CurrentUser() user: AuthUser, @Body() dto: CreatePlanDto) {
     return this.catalog.createPlan(user, dto);
   }
-  @Put('plans/order')
+  @PlatformCan('plans.manage') @Put('plans/order')
   orderPlans(@CurrentUser() user: AuthUser, @Body() dto: OrderDto) {
     return this.catalog.reorder(user, 'plans', dto.ids);
   }
-  @Patch('plans/:id')
+  @PlatformCan('plans.manage') @Patch('plans/:id')
   updatePlan(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: UpdatePlanDto) {
     return this.catalog.updatePlan(user, id, dto);
   }
-  @Delete('plans/:id')
+  @PlatformCan('plans.manage') @Delete('plans/:id')
   deletePlan(@CurrentUser() user: AuthUser, @Id() id: string) {
     return this.catalog.deletePlan(user, id);
   }
 
   // --------------------------------------------------------------- businesses
 
-  @Get('tenants')
+  @PlatformCan('businesses.view') @Get('tenants')
   list(@Query() q: ListTenantsQuery) {
     return this.tenants.list(q);
   }
-  @Post('tenants')
+  @PlatformCan('businesses.create') @Post('tenants')
   @ApiOperation({ summary: 'Bring in a business and invite its first administrator' })
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTenantDto) {
     return this.tenants.create(user, dto);
   }
-  @Get('tenants/:id')
+  @PlatformCan('businesses.view') @Get('tenants/:id')
   get(@Id() id: string) {
     return this.tenants.get(id);
   }
-  @Put('tenants/:id/setup')
+  @PlatformCan('businesses.setup') @Put('tenants/:id/setup')
   @ApiOperation({ summary: 'Its packs, plan, own features and own limits (the whole set)' })
   changeSetup(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SetupDto) {
     return this.tenants.changeSetup(user, id, dto);
   }
-  @Post('tenants/:id/enter') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.enter') @Post('tenants/:id/enter') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Records the visit. Calls to business routes then carry the x-atlas-tenant header.' })
   enter(@CurrentUser() user: AuthUser, @Id() id: string) {
     return this.tenants.enter(user, id);
   }
-  @Post('tenants/:id/suspend') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.suspend') @Post('tenants/:id/suspend') @HttpCode(HttpStatus.OK)
   suspend(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SuspendDto) {
     return this.tenants.suspend(user, id, dto.reason);
   }
-  @Post('tenants/:id/reactivate') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.suspend') @Post('tenants/:id/reactivate') @HttpCode(HttpStatus.OK)
   reactivate(@CurrentUser() user: AuthUser, @Id() id: string) {
     return this.tenants.reactivate(user, id);
   }
 
-  @Post('tenants/:id/admins')
+  @PlatformCan('businesses.people') @Post('tenants/:id/admins')
   @ApiOperation({ summary: 'Invite an administrator for this business' })
   inviteAdmin(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: FirstAdminDto) {
     return this.tenants.inviteAdmin(user, id, dto);
   }
-  @Get('tenants/:id/people')
+  @PlatformCan('businesses.view') @Get('tenants/:id/people')
   people(@Id() id: string, @Query() q: PeopleQuery) {
     return this.tenants.people(id, q);
   }
-  @Post('tenants/:id/people/:personId/reset-password') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.people') @Post('tenants/:id/people/:personId/reset-password') @HttpCode(HttpStatus.OK)
   resetPassword(@CurrentUser() user: AuthUser, @Id() id: string, @Id('personId') personId: string) {
     return this.tenants.sendPasswordReset(user, id, personId);
   }
-  @Post('tenants/:id/people/:personId/unlock') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.people') @Post('tenants/:id/people/:personId/unlock') @HttpCode(HttpStatus.OK)
   unlock(@CurrentUser() user: AuthUser, @Id() id: string, @Id('personId') personId: string) {
     return this.tenants.unlock(user, id, personId);
   }
-  @Post('tenants/:id/invitations/:invitationId/resend') @HttpCode(HttpStatus.OK)
+  @PlatformCan('businesses.people') @Post('tenants/:id/invitations/:invitationId/resend') @HttpCode(HttpStatus.OK)
   resend(@CurrentUser() user: AuthUser, @Id() id: string, @Id('invitationId') invitationId: string) {
     return this.tenants.resendInvitation(user, id, invitationId);
   }
-  @Delete('tenants/:id/invitations/:invitationId')
+  @PlatformCan('businesses.people') @Delete('tenants/:id/invitations/:invitationId')
   revoke(@CurrentUser() user: AuthUser, @Id() id: string, @Id('invitationId') invitationId: string) {
     return this.tenants.revokeInvitation(user, id, invitationId);
   }

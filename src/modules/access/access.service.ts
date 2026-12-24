@@ -8,7 +8,7 @@
  *   4. For each permission, merge the branches from every assignment that gives it.
  *      If any of them covers all branches, the person has it for all branches.
  *
- * No role = no permissions = refused everywhere (except a platform admin, who may do everything).
+ * No role = no permissions = refused everywhere (except a platform admin, whose platform roles decide).
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -19,6 +19,7 @@ import { Tenant } from '../auth/entities/tenant.entity';
 import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { platformAccess } from '../platform/platform-access';
 import { SettingsService } from '../settings/settings.service';
 import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
@@ -54,15 +55,22 @@ export class AccessService implements OnModuleInit {
 
   // ======================================================== permission checks
 
-  private isPlatformAdmin(userId: string) {
-    return this.platformAdmins.exists({ where: { id: userId, active: true } });
+  /**
+   * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
+   * Support there speaks as Atlas, so it follows their platform permission to answer.
+   */
+  private async platformKeys(userId: string): Promise<string[]> {
+    const can = (await platformAccess(this.platformAdmins.manager, userId))?.can ?? [];
+    if (!can.includes('businesses.enter')) return [];
+    const keys = can.includes('businesses.work') ? PERMISSION_KEYS : PERMISSION_KEYS.filter((k) => k.endsWith('.view'));
+    return can.includes('support.reply') ? keys : keys.filter((k) => !k.startsWith('support.'));
   }
 
   /** Every permission this person has, with the branches it applies to. */
   async getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
     const assignments = await this.assignments.find({ where: { tenantId, userId } });
-    // Roles belong to people of the business. A platform admin has none and may do everything.
-    if (assignments.length === 0) return (await this.isPlatformAdmin(userId)) ? new Map(PERMISSION_KEYS.map((k) => [k, 'all'])) : new Map();
+    // Roles belong to people of the business. A platform admin has none here; their platform roles decide.
+    if (assignments.length === 0) return new Map((await this.platformKeys(userId)).map((k) => [k, 'all']));
     const roles = await this.roles.find({ where: { tenantId, id: In(assignments.map((a) => a.roleId)) } });
     const roleById = new Map(roles.map((r) => [r.id, r]));
 

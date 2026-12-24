@@ -56,7 +56,7 @@ const tunde = { userId: 'u-tunde', tenantId: T, email: 'tunde@chifoods.com' };
 describe('AccessService', () => {
   let roles: FakeRepo, assignments: FakeRepo, users: FakeRepo, branches: FakeRepo, tenants: FakeRepo;
   let service: AccessService;
-  const admins = { exists: async ({ where }: any) => where.id === 'p-efe' && where.active };
+  const admins = { manager: { findOne: async (_: unknown, { where }: any) => (where.id === 'p-efe' && where.active ? { id: 'p-efe', roleIds: ['super'] } : null), findBy: async () => [{ isSystem: true, permissions: [] }] } };
 
   beforeEach(async () => {
     [roles, assignments, users, branches, tenants] = [new FakeRepo(), new FakeRepo(), new FakeRepo(), new FakeRepo(), new FakeRepo()];

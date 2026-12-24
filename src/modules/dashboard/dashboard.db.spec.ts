@@ -4,6 +4,7 @@
  * for the branches the user may see.
  */
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { DataSource } from 'typeorm';
 import { parseXlsx } from '../../common/bulk/spreadsheet';
 import { openTestDb } from '../../common/testing/test-db';
@@ -33,7 +34,7 @@ describe('Dashboard and reports (real database)', () => {
   let musa: Driver;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_dashboard', [TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, User, PlatformAdmin]);
+    db = await openTestDb('atlas_test_dashboard', [TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, User, PlatformAdmin, PlatformRole]);
     dashboard = new DashboardService(db);
     reports = new ReportsService(db, dashboard);
 
