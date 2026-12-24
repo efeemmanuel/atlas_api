@@ -20,7 +20,8 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { Shipment, ShipmentStatus } from '../shipments/shipment.entity';
-import { VehiclePosition, VehicleTrail } from './position.entity';
+import { ShipmentArrival, VehiclePosition, VehicleTrail } from './position.entity';
+import { snapToRoad } from './snap';
 
 export const SILENT_MINUTES = 15;
 export const STOPPED_MINUTES = 30;
@@ -52,12 +53,15 @@ export class TrackingService {
   async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver') {
     const now = new Date();
     const { tenantId, id: shipmentId, vehicleId } = shipment;
-    const { latitude, longitude } = at;
+    // Close to the planned road: shown on it. The phone's own reading is kept beside it.
+    const road = (await manager.findOne(ShipmentArrival, { where: { shipmentId }, select: { shipmentId: true, route: true } }))?.route;
+    const snap = snapToRoad(road, [at.latitude, at.longitude], at.accuracy);
+    const [latitude, longitude] = snap.point;
     const before = await manager.findOneBy(VehiclePosition, { shipmentId });
     const resting = before?.restSince && kmBetween(before.restLatitude!, before.restLongitude!, latitude, longitude) * 1000 < REST_METRES;
     const moved = before ? kmBetween(before.latitude, before.longitude, latitude, longitude) * 1000 : 0;
     // The phone knows its direction only while it moves; else work it out from the last two places.
-    const heading = at.heading ?? (moved >= TURN_METRES ? bearing(before!.latitude, before!.longitude, latitude, longitude) : (before?.heading ?? null));
+    const heading = at.heading ?? (snap.snapped && moved >= TURN_METRES ? snap.bearing : null) ?? (moved >= TURN_METRES ? bearing(before!.latitude, before!.longitude, latitude, longitude) : (before?.heading ?? null));
     await manager.upsert(
       VehiclePosition,
       {
@@ -73,6 +77,9 @@ export class TrackingService {
         restLatitude: resting ? before.restLatitude : latitude,
         restLongitude: resting ? before.restLongitude : longitude,
         restSince: resting ? before.restSince : now,
+        rawLatitude: at.latitude,
+        rawLongitude: at.longitude,
+        snapped: snap.snapped,
       },
       ['shipmentId'],
     );
