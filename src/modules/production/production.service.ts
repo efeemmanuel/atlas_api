@@ -3,7 +3,8 @@
  *
  *  - Posted at once: one `production` movement through StockService adds the stock.
  *  - Batch rules are the same as goods receipts (StockService.checkIncomingLine / resolveIncomingBatch).
- *  - Void needs a reason and writes one `reversal` movement; refused if the stock has already left.
+ *  - A product with a recipe takes its materials out of stock at the same moment (`consumption`), see RecipesService.
+ *  - Void needs a reason and writes `reversal` movements; refused if the stock has already left.
  *  - Branch scope comes from the location. Every post and void goes to the audit log.
  */
 import { Injectable } from '@nestjs/common';
@@ -14,12 +15,14 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
-import { MovementType, StockMovement } from '../inventory/entities/stock.entity';
+import { Batch, MovementType, StockMovement } from '../inventory/entities/stock.entity';
 import { StockService, today } from '../inventory/stock.service';
 import { LocationsService } from '../locations/locations.service';
 import { CreateProductionDto, ListProductionQuery } from './dto/production.dto';
-import { ProductionReceipt, ProductionStatus } from './production-receipt.entity';
+import { ProductionReceipt, ProductionStatus, UsedMaterial } from './production-receipt.entity';
 import { ProductionErrors } from './production.errors';
+import { Recipe } from './recipe.entity';
+import { MaterialPlan, RecipesService } from './recipes.service';
 
 const SOURCE = 'production_receipt';
 
@@ -32,6 +35,7 @@ export class ProductionService {
     private readonly locations: LocationsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
+    private readonly recipes: RecipesService,
   ) {}
 
   async list(tenantId: string, q: ListProductionQuery, scope: BranchScope = 'all') {
@@ -51,13 +55,17 @@ export class ProductionService {
     return this.find(this.records.manager, tenantId, id, scope);
   }
 
-  async create(user: AuthUser, dto: CreateProductionDto, scope: BranchScope = 'all') {
-    const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
-    const producedAt = dto.producedAt ?? today();
-    if (producedAt > today()) throw ProductionErrors.dateInFuture();
-    const product = await this.stock.checkIncomingLine(user.tenantId, dto);
+  /** With the names of what went into it. */
+  async view(tenantId: string, id: string, scope: BranchScope = 'all') {
+    const r = await this.get(tenantId, id, scope);
+    const goods = r.materials.length ? await this.records.manager.find(Product, { where: { tenantId, id: In(r.materials.map((x) => x.productId)) } }) : [];
+    const recipe = r.recipeId ? await this.records.manager.findOneBy(Recipe, { id: r.recipeId, tenantId }) : null;
+    return { ...r, recipeVersion: recipe?.version ?? null, materials: r.materials.map((x) => ({ ...x, name: goods.find((p) => p.id === x.productId)?.name ?? '', unitCode: goods.find((p) => p.id === x.productId)?.unitCode ?? '' })) };
+  }
 
-    const record = await this.dataSource.transaction((manager) => this.postIn(manager, user, dto, location, product, producedAt));
+  async create(user: AuthUser, dto: CreateProductionDto, scope: BranchScope = 'all') {
+    const ready = await this.prepare(user, dto, scope);
+    const record = await this.dataSource.transaction((manager) => this.postIn(manager, user, dto, ready, true));
     await this.record(user, 'production.posted', record.id, { number: record.number, quantity: record.quantity, batch: record.batchNumber });
     return record;
   }
@@ -66,43 +74,81 @@ export class ProductionService {
    * Checks and posts inside the caller's transaction. Chain of custody calls this once the
    * maker's and checker's counts agree.
    */
-  async createIn(manager: EntityManager, user: AuthUser, dto: CreateProductionDto, scope: BranchScope = 'all') {
-    const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
-    const producedAt = dto.producedAt ?? today();
-    if (producedAt > today()) throw ProductionErrors.dateInFuture();
-    const product = await this.stock.checkIncomingLine(user.tenantId, dto);
-    return this.postIn(manager, user, dto, location, product, producedAt);
+  async createIn(manager: EntityManager, user: AuthUser, dto: CreateProductionDto & { recipeId?: string | null }, scope: BranchScope = 'all') {
+    return this.postIn(manager, user, dto, await this.prepare(user, dto, scope), false);
   }
 
-  private async postIn(manager: EntityManager, user: AuthUser, dto: CreateProductionDto, location: { id: string; branchId: string }, product: Product, producedAt: string) {
-    {
-      const batch = await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto);
-      const saved = await manager.save(
-        manager.create(ProductionReceipt, {
-          tenantId: user.tenantId,
-          number: await this.sequences.next(user.tenantId, 'PRD', manager),
-          locationId: location.id,
-          branchId: location.branchId,
-          productId: product.id,
-          quantity: dto.quantity,
-          batchId: batch?.id ?? null,
-          batchNumber: batch?.batchNumber ?? null,
-          manufacturedAt: dto.manufacturedAt ?? null,
-          expiresAt: batch?.expiresAt ?? dto.expiresAt ?? null,
-          producedAt,
-          shift: dto.shift || null,
-          productionLine: dto.productionLine || null,
-          note: dto.note || null,
-          createdBy: user.userId,
-        }),
-      );
-      // Produced today: the actual time. An earlier date: midday that day (keeps batch traces in order).
-      const occurredAt = producedAt === today() ? new Date() : new Date(`${producedAt}T12:00:00Z`);
-      await this.stock.apply(manager, user, [
-        { productId: product.id, locationId: location.id, batchId: saved.batchId, quantity: dto.quantity, type: MovementType.PRODUCTION, sourceType: SOURCE, sourceId: saved.id, occurredAt },
-      ]);
-      return saved;
+  /** Before a count starts: the materials typed with it are sound. Returns the recipe it follows, which stays the same until the goods are counted. */
+  async checkMaterials(user: AuthUser, dto: CreateProductionDto, scope: BranchScope): Promise<string | null> {
+    if (dto.materialsLocationId) await this.locations.assertActiveLocation(user.tenantId, dto.materialsLocationId, scope);
+    const plan = await this.recipes.plan(this.records.manager, user.tenantId, dto.productId, dto.quantity);
+    if (plan) await this.recipes.used(this.records.manager, user.tenantId, plan, dto.materials, true);
+    return plan?.recipe.id ?? null;
+  }
+
+  private async prepare(user: AuthUser, dto: CreateProductionDto, scope: BranchScope) {
+    const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
+    const from = dto.materialsLocationId && dto.materialsLocationId !== dto.locationId ? await this.locations.assertActiveLocation(user.tenantId, dto.materialsLocationId, scope) : location;
+    const producedAt = dto.producedAt ?? today();
+    if (producedAt > today()) throw ProductionErrors.dateInFuture();
+    return { location, from, producedAt, product: await this.stock.checkIncomingLine(user.tenantId, dto) };
+  }
+
+  private async postIn(
+    manager: EntityManager,
+    user: AuthUser,
+    dto: CreateProductionDto & { recipeId?: string | null },
+    { location, from, producedAt, product }: { location: { id: string; branchId: string }; from: { id: string; name: string }; producedAt: string; product: Product },
+    strict: boolean,
+  ) {
+    // A count that started without a recipe goes on without one.
+    const plan = dto.recipeId === null ? null : await this.recipes.plan(manager, user.tenantId, product.id, dto.quantity, dto.recipeId);
+    const used = plan && (await this.recipes.used(manager, user.tenantId, plan, dto.materials, strict));
+    const materials = used ? await this.hold(manager, user, used.lines, from) : [];
+    const batch = await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto);
+    const saved = await manager.save(
+      manager.create(ProductionReceipt, {
+        tenantId: user.tenantId,
+        number: await this.sequences.next(user.tenantId, 'PRD', manager),
+        locationId: location.id,
+        branchId: location.branchId,
+        productId: product.id,
+        quantity: dto.quantity,
+        batchId: batch?.id ?? null,
+        batchNumber: batch?.batchNumber ?? null,
+        manufacturedAt: dto.manufacturedAt ?? null,
+        expiresAt: batch?.expiresAt ?? dto.expiresAt ?? null,
+        producedAt,
+        shift: dto.shift || null,
+        productionLine: dto.productionLine || null,
+        note: dto.note || null,
+        recipeId: used?.recipe.id ?? null,
+        materials,
+        materialsLocationId: used ? from.id : null,
+        createdBy: user.userId,
+      }),
+    );
+    // Produced today: the actual time. An earlier date: midday that day (keeps batch traces in order).
+    const occurredAt = producedAt === today() ? new Date() : new Date(`${producedAt}T12:00:00Z`);
+    const source = { sourceType: SOURCE, sourceId: saved.id, occurredAt };
+    await this.stock.apply(manager, user, [
+      ...materials.flatMap((x) => x.batches.map((b) => ({ productId: x.productId, locationId: from.id, batchId: b.batchId, quantity: -b.quantity, consumeReserved: b.quantity, type: MovementType.CONSUMPTION, ...source }))),
+      { productId: product.id, locationId: location.id, batchId: saved.batchId, quantity: dto.quantity, type: MovementType.PRODUCTION, ...source },
+    ]);
+    await this.recipes.noteDifference(manager, saved);
+    return saved;
+  }
+
+  /** Picks the batches the materials come from, first expiry first, always in the same order so two runs can't block each other. */
+  private async hold(manager: EntityManager, user: AuthUser, lines: MaterialPlan['lines'], from: { id: string; name: string }): Promise<UsedMaterial[]> {
+    const out = new Map<string, UsedMaterial>();
+    for (const l of [...lines].sort((a, b) => a.productId.localeCompare(b.productId))) {
+      const held = l.used > 0 ? await this.stock.reserveFirstExpiry(manager, user, l.productId, from.id, l.used, { onShort: ({ available, needed }) => ProductionErrors.materialShort(l.name, l.unitCode, from.name, available, needed) }) : [];
+      const ids = held.map((h) => h.batchId).filter((x): x is string => !!x);
+      const batches = ids.length ? await manager.find(Batch, { where: { tenantId: user.tenantId, id: In(ids) } }) : [];
+      out.set(l.productId, { productId: l.productId, expected: l.expected, used: l.used, off: l.off, reason: l.reason, batches: held.map((h) => ({ ...h, batchNumber: batches.find((b) => b.id === h.batchId)?.batchNumber ?? null })) });
     }
+    return lines.map((l) => out.get(l.productId)!);
   }
 
   async void(user: AuthUser, id: string, reason: string | undefined, scope: BranchScope = 'all') {
@@ -110,7 +156,7 @@ export class ProductionService {
     const record = await this.dataSource.transaction(async (manager) => {
       const r = await this.find(manager, user.tenantId, id, scope, true);
       if (r.status === ProductionStatus.VOIDED) throw ProductionErrors.alreadyVoided(r.number);
-      const movements = await manager.find(StockMovement, { where: { tenantId: user.tenantId, sourceType: SOURCE, sourceId: id, type: MovementType.PRODUCTION } });
+      const movements = await manager.find(StockMovement, { where: { tenantId: user.tenantId, sourceType: SOURCE, sourceId: id, type: In([MovementType.PRODUCTION, MovementType.CONSUMPTION]) } });
       await this.stock.apply(
         manager,
         user,

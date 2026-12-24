@@ -11,6 +11,17 @@ export enum ProductionStatus {
   VOIDED = 'voided',
 }
 
+export interface UsedMaterial {
+  productId: string;
+  /** What the recipe says for this quantity. */
+  expected: number;
+  used: number;
+  /** Further from the recipe than it allows. */
+  off: boolean;
+  reason: string | null;
+  batches: { batchId: string | null; batchNumber: string | null; quantity: number }[];
+}
+
 @Entity('production_receipts')
 @Index(['tenantId', 'number'], { unique: true })
 export class ProductionReceipt extends TenantBaseEntity {
@@ -57,6 +68,16 @@ export class ProductionReceipt extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 1000, nullable: true })
   note: string | null;
+
+  /** The recipe it followed; null for a product that had none. */
+  @Column({ name: 'recipe_id', type: 'uuid', nullable: true })
+  recipeId: string | null;
+
+  @Column({ type: 'jsonb', default: [] })
+  materials: UsedMaterial[];
+
+  @Column({ name: 'materials_location_id', type: 'uuid', nullable: true })
+  materialsLocationId: string | null;
 
   @Column({ type: 'enum', enum: ProductionStatus, default: ProductionStatus.POSTED })
   status: ProductionStatus;

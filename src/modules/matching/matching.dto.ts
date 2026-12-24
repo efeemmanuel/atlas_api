@@ -24,7 +24,7 @@ export class ListMatchingQuery extends MatchingScope {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 20;
 }
 
-export const KINDS = ['in', 'found', 'arrived', 'warehouses', 'road', 'delivered', 'damaged', 'missing', 'sent'] as const;
+export const KINDS = ['in', 'found', 'arrived', 'warehouses', 'road', 'delivered', 'used', 'damaged', 'missing', 'sent'] as const;
 export class MatchingRecordsQuery extends MatchingScope {
   @ApiProperty({ enum: KINDS, description: 'Which part of the sum' }) @IsIn(KINDS) kind: (typeof KINDS)[number];
   @ApiPropertyOptional({ enum: STAGES }) @IsOptional() @IsIn(STAGES) stage?: Stage;

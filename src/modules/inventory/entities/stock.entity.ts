@@ -23,6 +23,8 @@ export enum MovementType {
   OPENING = 'opening',
   RECEIPT = 'receipt',
   PRODUCTION = 'production',
+  /** Used up to make something else. */
+  CONSUMPTION = 'consumption',
   ISSUE = 'issue',
   TRANSFER_OUT = 'transfer_out',
   TRANSFER_IN = 'transfer_in',

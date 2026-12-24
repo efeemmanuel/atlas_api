@@ -57,7 +57,7 @@ export class ProductionController {
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One production record' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.production.get(user.tenantId, id, await this.scope(user, VIEW));
+    return this.production.view(user.tenantId, id, await this.scope(user, VIEW));
   }
 
   @Post(':id/void')
@@ -70,6 +70,6 @@ export class ProductionController {
     await this.settings.assertSomebodyElseVoids(user, [(await this.production.get(user.tenantId, id, scope)).createdBy]);
     const voided = await this.production.void(user, id, dto.reason, scope);
     await this.jobs.add('protection.voided', { tenantId: user.tenantId, by: user.userId, number: voided.number, reason: dto.reason ?? '', href: `/production/${id}` }, { tenantId: user.tenantId });
-    return voided;
+    return this.production.view(user.tenantId, id, scope);
   }
 }

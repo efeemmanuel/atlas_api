@@ -337,7 +337,7 @@ export class HandoversService {
 
     switch (h.stage) {
       case Stage.PRODUCTION: {
-        const receipt = await this.production.createIn(manager, makerUser, { ...(h.payload as unknown as CreateProductionDto), quantity: agreed('main') });
+        const receipt = await this.production.createIn(manager, makerUser, { ...(h.payload as unknown as CreateProductionDto & { recipeId?: string | null }), quantity: agreed('main') });
         h.resultId = receipt.id;
         h.goods = [...new Set([...h.goods, receipt.id, ...(receipt.batchId ? [receipt.batchId] : [])])];
         break;
@@ -374,7 +374,9 @@ export class HandoversService {
         // The maker's count is the quantity (whatever was put in production.quantity is ignored).
         const counted = dto.lines.find((l) => l.key === 'main')?.quantity ?? 0;
         await this.stock.checkIncomingLine(t, { ...dto.production, quantity: counted });
-        const { quantity: _q, ...payload } = dto.production;
+        const recipeId = await this.production.checkMaterials(user, { ...dto.production, quantity: counted }, scope);
+        const { quantity: _q, ...rest } = dto.production;
+        const payload = { ...rest, recipeId };
         return {
           sourceId: null,
           branchId: location.branchId,
@@ -554,9 +556,12 @@ export class HandoversService {
   private view(user: AuthUser, h: Handover) {
     const confirmed = h.status === HandoverStatus.CONFIRMED;
     const { picks: _picks, goods: _goods, ...rest } = h;
+    // What was used gives away how much was made, so only the maker sees it before the counts agree.
+    const { materials, ...payload } = h.payload ?? {};
     const hidden = this.hidesChecker(user, h);
     return {
       ...rest,
+      payload: h.payload && { ...payload, ...((confirmed || h.makerId === user.userId) && materials ? { materials } : {}) },
       ...(hidden && { checkerId: null, pickedId: null }),
       /** Atlas picked who checks. */
       picked: !!h.pickedId,

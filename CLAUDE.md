@@ -48,6 +48,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   Taking goods out of stock by hand asks `SettingsService.assertMayAdjustAlone`, voiding asks `assertSomebodyElseVoids`; anything new that lowers stock must ask too. Who may act: `access/holders.ts` (`outsidersOf` leaves out
   the branch's own people, `ownersOf` are the last resort). `orders/discounts.service.ts` decides about prices below `products.price`; `partners/phones.service.ts` keeps codes on the old number for 24 hours after a change.
   Loosening a rule, or doing without a code, tells the owners. Never say beforehand that a surprise count is coming.
+- Recipes (`modules/production/recipes.service.ts`): versions, approved by somebody else (an owner may approve their own); one in use and one waiting per product. Production takes the materials out of stock (`consumption`, the
+  batch that expires first goes first) in the same transaction as the goods made. Use outside the recipe's allowance needs a reason and is told; with loss reports on, extra use is refused. A handover keeps the recipe it
+  started with, and `materials` is hidden from the second counter. Recipes are trade secrets: no export, and who only records production gets amounts for one run (`GET /recipes/needs/:productId`).
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.

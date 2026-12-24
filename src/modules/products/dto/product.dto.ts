@@ -23,6 +23,10 @@ export class CreateProductDto {
   @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   description?: string;
 
+  @ApiPropertyOptional({ enum: ['goods', 'material'], default: 'goods', description: 'material: raw material or packaging' })
+  @IsOptional() @IsIn(['goods', 'material'])
+  kind?: 'goods' | 'material';
+
   @ApiPropertyOptional()
   @IsOptional() @IsUUID('all', { message: 'categoryId must be a valid ID.' })
   categoryId?: string;
@@ -73,6 +77,9 @@ export class ListProductsQuery {
 
   @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder', 'no_price'], description: 'batch-tracked, has expiry dates, no reorder level set, or no price set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder', 'no_price'])
   trait?: 'batch' | 'expiry' | 'no_reorder' | 'no_price';
+
+  @ApiPropertyOptional({ enum: ['goods', 'material'] }) @IsOptional() @IsIn(['goods', 'material'])
+  kind?: 'goods' | 'material';
 
   @ApiPropertyOptional({ enum: ['name', 'newest', 'sku'] }) @IsOptional() @IsIn(['name', 'newest', 'sku'])
   sort?: 'name' | 'newest' | 'sku';
