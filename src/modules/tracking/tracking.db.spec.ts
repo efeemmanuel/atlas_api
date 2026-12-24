@@ -6,7 +6,7 @@ import { Location } from '../locations/entities/location.entity';
 import { LocationsService } from '../locations/locations.service';
 import { Shipment } from '../shipments/shipment.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { VehiclePosition } from './position.entity';
+import { VehiclePosition, VehicleTrail } from './position.entity';
 import { MapAccess, TrackingService } from './tracking.service';
 
 jest.setTimeout(60_000);
@@ -28,7 +28,7 @@ describe('Command centre (real database)', () => {
   const find = async (id: string, access = ALL, branchId?: string) => (await tracking.map(T, access, branchId)).items.find((i) => i.id === id);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_tracking', [VehiclePosition, Vehicle, Driver, Shipment, Location]);
+    db = await openTestDb('atlas_test_tracking', [VehiclePosition, VehicleTrail, Vehicle, Driver, Shipment, Location]);
     tracking = new TrackingService(db);
     musa = await db.getRepository(Driver).save({ tenantId: T, branchId: LAG, code: 'DRV-1', fullName: 'Musa Bello', phone: '+2348031112222', licenceNumber: 'ABC123', licenceExpiresAt: day(300) });
   });
@@ -60,6 +60,48 @@ describe('Command centre (real database)', () => {
     expect(far.destination.name).toBe('Abuja Depot');
     expect(far.kmLeft).toBeGreaterThan(500);
     expect((await find(c.id))!.shipment).toMatchObject({ destination: { name: '1 Old Road' }, kmLeft: null, minutesLeft: null });
+  });
+
+  it('says when a vehicle has stood still for long, and forgets it once it moves', async () => {
+    const v = await vehicle();
+    const s = await shipment({ vehicleId: v.id });
+    await tracking.record(db.manager, s, { latitude: 6.5, longitude: 3.4 });
+    expect(await find(v.id)).toMatchObject({ state: 'on_road', stoppedSince: null });
+    const since = new Date(Date.now() - 45 * 60_000);
+    await db.getRepository(VehiclePosition).update({ shipmentId: s.id }, { restSince: since });
+    await tracking.record(db.manager, s, { latitude: 6.5005, longitude: 3.4 }); // 55 m: still the same stop
+    expect(await find(v.id)).toMatchObject({ state: 'stopped', stoppedSince: since });
+    await tracking.record(db.manager, s, { latitude: 6.52, longitude: 3.4 });
+    expect(await find(v.id)).toMatchObject({ state: 'on_road', stoppedSince: null });
+  });
+
+  it("keeps a trail of the day in the business's own time, without repeats, for 30 days", async () => {
+    const trail = db.getRepository(VehicleTrail);
+    const v = await vehicle({ registrationNumber: 'TRL-1' });
+    const s = await shipment({ vehicleId: v.id });
+    const at = (iso: string, latitude: number) => trail.insert({ tenantId: T, vehicleId: v.id, shipmentId: s.id, latitude, longitude: 3.4, seenAt: new Date(iso) });
+    const on = (n: number, time: string) => `${day(n)}T${time}Z`;
+    await at(on(-2, '22:59:00'), 6.1); // 23:59 in Lagos, the day before
+    await at(on(-2, '23:30:00'), 6.2); // 00:30 in Lagos
+    await at(on(-1, '08:00:05'), 6.3);
+    await at(on(-1, '08:00:40'), 6.4); // the same minute
+    await at(on(-1, '23:10:00'), 6.5); // 00:10 in Lagos, the day after
+    await at(on(-40, '08:00:00'), 6.6);
+    const get = (scope: 'all' | string[], branchId?: string) => tracking.trail(T, scope, day(-1), 'Africa/Lagos', branchId);
+    const mine = (await get('all')).items.find((i) => i.id === v.id)!;
+    expect(mine).toMatchObject({ registrationNumber: 'TRL-1', type: 'truck' });
+    expect(mine.points.map((p) => p[1])).toEqual([6.2, 6.3]);
+    expect((await get([ABJ])).items).toEqual([]);
+    expect((await get([ABJ], LAG)).items).toEqual([]);
+    expect((await tracking.trail(OTHER, 'all', day(-1), 'Africa/Lagos')).items).toEqual([]);
+
+    const count = () => trail.countBy({ shipmentId: s.id });
+    await tracking.record(db.manager, s, { latitude: 7, longitude: 3.4 });
+    expect(await count()).toBe(6); // the new one in, the one from 40 days ago out
+    await tracking.record(db.manager, s, { latitude: 7.0001, longitude: 3.4 });
+    expect(await count()).toBe(6); // hasn't moved
+    await tracking.record(db.manager, s, { latitude: 7.01, longitude: 3.4 });
+    expect(await count()).toBe(7);
   });
 
   it('keeps the last place after the delivery', async () => {

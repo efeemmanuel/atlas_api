@@ -78,7 +78,7 @@ export class OrganisationSettings {
   @Column({ name: 'logo_url', type: 'varchar', length: 500, nullable: true })
   logoUrl: string | null;
 
-  /** Appearance (set by an admin for everyone in the business): glass | clean | midnight | command. */
+  /** Appearance (set by an admin for everyone in the business): glass | clean | midnight | command | tower. */
   @Column({ length: 20, default: 'glass' })
   theme: string;
 

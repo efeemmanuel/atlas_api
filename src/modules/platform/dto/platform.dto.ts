@@ -7,6 +7,7 @@ import {
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
 import { MODULE_KEYS } from '../../settings/catalog';
+import { THEMES } from '../../settings/dto/settings.dto';
 import { CatalogStatus } from '../entities/sector-pack.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -163,7 +164,7 @@ export class FirstAdminDto {
 }
 
 class BrandingDto {
-  @ApiPropertyOptional({ enum: ['glass', 'clean', 'midnight', 'command'] }) @IsOptional() @IsIn(['glass', 'clean', 'midnight', 'command'])
+  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn([...THEMES])
   theme?: string;
 
   @ApiPropertyOptional({ example: '#7c3aed' }) @IsOptional() @IsHexColor() @Length(7, 7)

@@ -1,11 +1,12 @@
 /**
  * Command centre (signed in, under /api/v1). Needs the "Fleet and drivers" module on.
  *   GET /fleet-map?branchId=   vehicles.view   every vehicle in your branches, where it was last seen and what it carries
+ *   GET /fleet-map/trail?day=&branchId=   vehicles.view   where they went on one day (kept for 30 days)
  * Shipment and driver details are left out for people who can't see shipments or drivers.
  */
 import { Controller, Get, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsUUID } from 'class-validator';
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
@@ -16,6 +17,11 @@ import { TrackingService } from './tracking.service';
 export class FleetMapQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
+}
+
+export class TrailQuery extends FleetMapQuery {
+  @ApiProperty({ example: '2026-12-24' }) @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Day must look like 2026-12-24.' }) @IsISO8601({ strict: true }, { message: 'Day must be a real date.' })
+  day: string;
 }
 
 @ApiTags('Command centre')
@@ -39,5 +45,13 @@ export class TrackingController {
       this.settings.isModuleEnabled(user.tenantId, 'shipments'),
     ]);
     return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null }, query.branchId);
+  }
+
+  @Get('trail')
+  @RequirePermission('vehicles.view')
+  @ApiOperation({ summary: 'Where the vehicles went on one day, for the replay' })
+  async trail(@CurrentUser() user: AuthUser, @Query() query: TrailQuery) {
+    const [scope, organisation] = await Promise.all([this.access.requireScope(user, 'vehicles.view'), this.settings.getOrganisation(user.tenantId)]);
+    return this.tracking.trail(user.tenantId, scope, query.day, organisation.timezone, query.branchId);
   }
 }

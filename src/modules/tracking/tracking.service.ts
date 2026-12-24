@@ -2,9 +2,11 @@
  * TrackingService: where every vehicle is, for the command centre.
  *
  *   record   saves the last place a shipment was seen (called from the driver's delivery link)
+ *   trail    where the vehicles went on one day, for the replay
  *   map      one row per vehicle, plus goods on the road with a transport company, each with one state:
  *              failed    the delivery failed and the goods are still on the vehicle
  *              late      on the road and past its delivery date
+ *              stopped   on the road, and in the same place for STOPPED_MINUTES
  *              silent    on the road, and no position for SILENT_MINUTES
  *              on_road   on the road and seen lately
  *              loading   given to a shipment that hasn't left
@@ -14,18 +16,24 @@
  * The arrival time is a rough guess: straight-line distance, plus a third for the road, at ROAD_KMH.
  */
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { Shipment, ShipmentStatus } from '../shipments/shipment.entity';
-import { VehiclePosition } from './position.entity';
+import { VehiclePosition, VehicleTrail } from './position.entity';
 
 export const SILENT_MINUTES = 15;
+export const STOPPED_MINUTES = 30;
+/** Phones wander a little while standing still. */
+const REST_METRES = 150;
+const TRAIL_METRES = 50;
+const TRAIL_MINUTES = 5;
+export const TRAIL_DAYS = 30;
 const ROAD_KMH = 40;
 const ROAD_FACTOR = 1.33;
 /** The goods are on the vehicle and away from the warehouse. */
 export const ON_ROAD = [ShipmentStatus.DISPATCHED, ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED];
 
-export type MapState = 'failed' | 'late' | 'silent' | 'on_road' | 'loading' | 'free' | 'off';
+export type MapState = 'failed' | 'late' | 'stopped' | 'silent' | 'on_road' | 'loading' | 'free' | 'off';
 
 /** What the caller may see besides the vehicles: null = not at all. */
 export interface MapAccess {
@@ -39,19 +47,51 @@ export class TrackingService {
   constructor(private readonly dataSource: DataSource) {}
 
   async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number }) {
+    const now = new Date();
+    const { tenantId, id: shipmentId, vehicleId } = shipment;
+    const { latitude, longitude } = at;
+    const before = await manager.findOneBy(VehiclePosition, { shipmentId });
+    const resting = before?.restSince && kmBetween(before.restLatitude!, before.restLongitude!, latitude, longitude) * 1000 < REST_METRES;
     await manager.upsert(
       VehiclePosition,
       {
-        tenantId: shipment.tenantId,
-        shipmentId: shipment.id,
-        vehicleId: shipment.vehicleId,
-        latitude: at.latitude,
-        longitude: at.longitude,
+        tenantId,
+        shipmentId,
+        vehicleId,
+        latitude,
+        longitude,
         accuracyM: at.accuracy == null ? null : Math.round(at.accuracy),
-        seenAt: new Date(),
+        seenAt: now,
+        restLatitude: resting ? before.restLatitude : latitude,
+        restLongitude: resting ? before.restLongitude : longitude,
+        restSince: resting ? before.restSince : now,
       },
       ['shipmentId'],
     );
+
+    const last = await manager.findOne(VehicleTrail, { where: { shipmentId }, order: { seenAt: 'DESC' } });
+    if (last && now.getTime() - last.seenAt.getTime() < TRAIL_MINUTES * 60_000 && kmBetween(last.latitude, last.longitude, latitude, longitude) * 1000 < TRAIL_METRES) return;
+    await manager.insert(VehicleTrail, { tenantId, shipmentId, vehicleId, latitude, longitude, seenAt: now });
+    await manager.delete(VehicleTrail, { tenantId, seenAt: LessThan(new Date(now.getTime() - TRAIL_DAYS * 86_400_000)) });
+  }
+
+  /** Where each vehicle went on one day (the business's own day), at most one point a minute. Times are epoch seconds, to keep it small. */
+  async trail(tenantId: string, scope: BranchScope, day: string, timezone: string, branchId?: string) {
+    const rows: { id: string; registration: string; type: string; lat: number; lng: number; at: number }[] = await this.dataSource.query(
+      `SELECT DISTINCT ON (v.registration_number, v.id, date_trunc('minute', t.seen_at))
+              v.id, v.registration_number AS registration, v.type, t.latitude::float AS lat, t.longitude::float AS lng, extract(epoch FROM t.seen_at)::int AS at
+         FROM vehicle_trail t JOIN vehicles v ON v.id = t.vehicle_id AND v.tenant_id = $1
+        WHERE t.tenant_id = $1 AND ($2::uuid[] IS NULL OR v.branch_id = ANY($2))
+          AND t.seen_at >= ($3::date::timestamp AT TIME ZONE $4) AND t.seen_at < (($3::date + 1)::timestamp AT TIME ZONE $4)
+        ORDER BY v.registration_number, v.id, date_trunc('minute', t.seen_at), t.seen_at`,
+      [tenantId, branches(scope, branchId), day, timezone],
+    );
+    const vehicles = new Map<string, { id: string; registrationNumber: string; type: string; points: [at: number, latitude: number, longitude: number][] }>();
+    for (const r of rows) {
+      if (!vehicles.has(r.id)) vehicles.set(r.id, { id: r.id, registrationNumber: r.registration, type: r.type, points: [] });
+      vehicles.get(r.id)!.points.push([r.at, r.lat, r.lng]);
+    }
+    return { day, items: [...vehicles.values()] };
   }
 
   async map(tenantId: string, access: MapAccess, branchId?: string) {
@@ -75,7 +115,7 @@ export class TrackingService {
               coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat",
               coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
               d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
-              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt"
+              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.rest_since AS "restSince"
          FROM carried c
          LEFT JOIN vehicles v ON v.id = c.vehicle_id
          LEFT JOIN shipments s ON s.id = c.shipment_id
@@ -88,7 +128,7 @@ export class TrackingService {
          ) p ON true`,
       [tenantId, branches(access.vehicles, branchId), access.shipments !== null, branches(access.shipments ?? [], branchId), new Date().toISOString().slice(0, 10)],
     );
-    return { silentAfterMinutes: SILENT_MINUTES, items: rows.map((r) => toItem(r, access)) };
+    return { silentAfterMinutes: SILENT_MINUTES, stoppedAfterMinutes: STOPPED_MINUTES, items: rows.map((r) => toItem(r, access)) };
   }
 }
 
@@ -106,6 +146,8 @@ function toItem(r: any, access: MapAccess) {
     branchId: r.branchId,
     state,
     vehicle: r.vehicleId ? { id: r.vehicleId, registrationNumber: r.registration, type: r.type } : null,
+    /** Since when it has been standing still; null while it moves or when nothing was heard lately. */
+    stoppedSince: state === 'stopped' ? new Date(r.restSince) : null,
     position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, seenAt: seen } : null,
     driver: seesDriver ? { id: r.driverId, fullName: r.driver, phone: r.driverPhone } : null,
     shipment: seesShipment
@@ -128,7 +170,10 @@ function toItem(r: any, access: MapAccess) {
 function stateOf(r: any, onRoad: boolean, minutes: number | null): MapState {
   if (r.status === ShipmentStatus.DELIVERY_FAILED) return 'failed';
   if (onRoad && r.late) return 'late';
-  if (onRoad) return minutes === null || minutes > SILENT_MINUTES ? 'silent' : 'on_road';
+  if (onRoad) {
+    if (minutes === null || minutes > SILENT_MINUTES) return 'silent';
+    return r.restSince && Date.now() - new Date(r.restSince).getTime() >= STOPPED_MINUTES * 60_000 ? 'stopped' : 'on_road';
+  }
   if (r.vehicleStatus === 'in_maintenance' || r.availability === 'unavailable') return 'off';
   return r.shipmentId ? 'loading' : 'free';
 }

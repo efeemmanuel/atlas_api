@@ -32,11 +32,11 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Shipment loading needs a maker and a checker' }) @IsOptional() @IsBoolean() checkShipmentLoading?: boolean;
 }
 
-export const THEMES = ['glass', 'clean', 'midnight', 'command'] as const;
+export const THEMES = ['glass', 'clean', 'midnight', 'command', 'tower'] as const;
 
 class OrganisationFields {
   @ApiPropertyOptional({ enum: THEMES, description: 'Look and feel for everyone in the business' })
-  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight or command.' })
+  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight, command or tower.' })
   theme?: string;
 
   @ApiPropertyOptional({ description: 'Show 3D illustrations' }) @IsOptional() @IsBoolean()
