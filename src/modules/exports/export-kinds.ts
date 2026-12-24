@@ -13,9 +13,10 @@ import { ListProductsQuery } from '../products/dto/product.dto';
 import { ListShipmentsQuery } from '../shipments/dto/shipment.dto';
 import { ListTransfersQuery } from '../transfers/dto/transfer.dto';
 import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
-import { TrendsQueryDto } from '../dashboard/dashboard.controller';
+import { MeasureKey } from '../analytics/measures';
+import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'analytics'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'routes', 'plans', 'analytics', 'analytics-list', 'analytics-trips'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -46,6 +47,13 @@ const words = (v: unknown) => (typeof v === 'string' ? v.replace(/_/g, ' ').repl
 const status = (heading = 'Status', key = 'status') => text(heading, (r) => words(r[key]));
 const yes = (heading: string, key: string) => text(heading, (r) => (r[key] ? 'Yes' : 'No'));
 const place = (a: Row | null) => (a ? [a.line1, a.line2, a.city, a.state].filter(Boolean).join(', ') : '');
+
+/** Only those the person may see end up in the file. */
+const FIGURES = ([
+  ['Orders', 'orders'], ['Cancelled orders', 'cancelled'], ['Units sold', 'units'], ['Order value', 'orderValue'], ['Discounts', 'discounts'], ['Invoiced', 'invoiced'], ['Paid', 'paid'], ['Cost of goods', 'goodsCost'], ['Profit on goods', 'profit'],
+  ['Delivered', 'delivered'], ['Late', 'late'], ['Failed deliveries', 'failed'], ['Delivery costs', 'deliveryCosts'], ['Vehicle service', 'service'],
+  ['Made', 'made'], ['Bought', 'bought'], ['Missing', 'missing'], ['Worth of missing', 'missingValue'], ['Lost, cost unknown', 'unvalued'], ['Damaged', 'damaged'], ['Worth of damaged', 'damagedValue'], ['Found', 'found'], ['Worth of found', 'foundValue'], ['Material above the recipe', 'extraMaterials'], ['Counts by two people', 'counts'], ['Counted differently', 'countsDiffered'],
+] satisfies [string, MeasureKey][]).map(([heading, key]) => secret(heading, key));
 
 const partner: Pick<ExportKind, 'area' | 'query' | 'names' | 'columns'> = {
   area: 'partners', query: ListPartnersQuery, names: { branches: ['branchId'] },
@@ -112,7 +120,15 @@ export const KINDS: Record<ExportName, ExportKind> = {
     columns: [text('Group', 'label'), number('Cost', 'total'), number('Shipments', 'shipments'), number('Units delivered', 'unitsDelivered'), number('Cost per unit', 'costPerUnit')],
   },
   analytics: {
-    title: 'Analytics', area: 'analytics', module: 'reports', query: TrendsQueryDto,
-    columns: [day('Date', 'date'), secret('Orders', 'orders'), secret('Order value', 'orderValue'), secret('Delivered', 'delivered'), secret('On time', 'onTime'), secret('Late', 'late'), secret('Delivery costs', 'costs')],
+    title: 'Analytics', area: 'analytics', module: 'reports', query: AnalyticsQuery,
+    columns: [day('From', 'date'), ...FIGURES],
+  },
+  'analytics-list': {
+    title: 'Analytics side by side', area: 'analytics', module: 'reports', query: RankQuery,
+    columns: [text('Name', 'name'), ...FIGURES],
+  },
+  'analytics-trips': {
+    title: 'Analytics of trips', area: 'analytics', module: 'reports', query: TripsQuery,
+    columns: [text('Name', 'name'), number('Trips', 'trips'), number('Delivered', 'delivered'), number('On time', 'onTime'), number('Late', 'late'), number('Failed', 'failed'), number('Usual minutes', 'minutes'), number('Km', 'km'), number('Km an hour', 'kmh'), secret('Best hour to leave', 'bestHour'), secret('Slowest hour to leave', 'worstHour'), secret('Delivery costs', 'deliveryCosts'), secret('Service', 'service'), secret('Short on arrival', 'missing'), secret('Worth of what was short', 'missingValue')],
   },
 };

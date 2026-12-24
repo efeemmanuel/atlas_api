@@ -13,7 +13,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
 import { hidePrivate } from '../access/private-details';
 import { CostsService } from '../costs/costs.service';
-import { analyticsParts, DashboardService } from '../dashboard/dashboard.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { DriversService } from '../drivers/drivers.service';
 import { EmployeesService } from '../employees/employees.service';
 import { ReceiptsService } from '../inventory/receipts.service';
@@ -66,7 +66,7 @@ export class ExportsService {
     private readonly vehicles: VehiclesService,
     private readonly employees: EmployeesService,
     private readonly costs: CostsService,
-    private readonly dashboard: DashboardService,
+    private readonly analytics: AnalyticsService,
     private readonly invoices: InvoicesService,
     private readonly routes: RoutesService,
     private readonly plans: RunsService,
@@ -120,7 +120,9 @@ export class ExportsService {
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');
         return this.invoices.list(t, q, scope);
-      case 'analytics': return all((await this.dashboard.trends(t, scope, q, analyticsParts(access))).rows);
+      case 'analytics': return all((await this.analytics.figures(access, await this.analytics.context(t, scope, q))).rows);
+      case 'analytics-list': return this.analytics.rank(access, await this.analytics.context(t, scope, q), q);
+      case 'analytics-trips': return all(await this.analytics.trips(access, await this.analytics.context(t, scope, q), q.of));
     }
   }
 

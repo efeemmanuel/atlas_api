@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 11;
+export const PERMISSIONS_VERSION = 12;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -184,6 +184,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'analytics.sales', area: 'Dashboard, analytics and reports', name: 'See orders in analytics', description: 'Orders over time and by branch. Order value also needs "See prices and totals".', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
   { key: 'analytics.deliveries', area: 'Dashboard, analytics and reports', name: 'See deliveries in analytics', description: 'Deliveries over time, and who is on time or late: branches, drivers and transport companies.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
   { key: 'analytics.costs', area: 'Dashboard, analytics and reports', name: 'See costs in analytics', description: 'What deliveries cost over time, and the cost of each one.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.stock', area: 'Dashboard, analytics and reports', name: 'See stock and losses in analytics', description: 'What was made, bought, damaged and went missing, where and why. What that is worth also needs "See cost prices".', module: 'reports', since: 12, from: ['chain.view', 'analytics.view'], needs: ['analytics.view'] },
   { key: 'analytics.export', area: 'Dashboard, analytics and reports', name: 'Save analytics to a file', description: 'Download the figures as an Excel or CSV file: only the parts this role can see. Each download is recorded.', module: 'reports', since: 3, needs: ['analytics.view'] },
   { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
   { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
@@ -220,7 +221,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
 const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
-  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
+  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock)$/.test(key) ? 'see' : 'change';
 
 /** What a role saved at an older version should hold now. */
 export function upgradePermissions(held: string[], version: number): string[] {
