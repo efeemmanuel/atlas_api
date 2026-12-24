@@ -55,7 +55,7 @@ export const InventoryErrors = {
   voidWouldGoNegative: (number: string, short: number) =>
     new UnprocessableEntityException({
       code: 'VOID_WOULD_GO_NEGATIVE',
-      message: `Can't void ${number}: ${qty(short)} of its units have already left the location.`,
+      message: `Can't void ${number}: ${qty(short)} of its units have already left the warehouse.`,
     }),
 
   receivedInFuture: () => new BadRequestException({ code: 'RECEIVED_DATE_INVALID', message: "The received date can't be in the future." }),

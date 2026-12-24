@@ -128,7 +128,7 @@ describe('Inventory (real database)', () => {
   it('refuses voiding a receipt whose stock has already left, and voids one that hasnt', async () => {
     const r = await receive(abuja, [{ productId: rice.id, quantity: 30 }]);
     await adjustments.create(ada, { locationId: abuja.id, type: AdjustmentType.LOSS, reasonId: await reason('Theft or loss'), lines: [{ productId: rice.id, quantity: 10 }] });
-    await expectError(receipts.void(ada, r.id, 'wrong'), 'VOID_WOULD_GO_NEGATIVE', `Can't void ${r.number}: 10 of its units have already left the location.`);
+    await expectError(receipts.void(ada, r.id, 'wrong'), 'VOID_WOULD_GO_NEGATIVE', `Can't void ${r.number}: 10 of its units have already left the warehouse.`);
 
     const ok = await receive(abuja, [{ productId: rice.id, quantity: 5 }]);
     expect((await receipts.void(ada, ok.id, 'Typed twice')).status).toBe('voided');
@@ -181,7 +181,7 @@ describe('Inventory (real database)', () => {
     const trace = await queries.trace(T, soon.id, [LAG_BRANCH]);
     expect(trace.steps.map((s) => [s.type, s.quantity, s.locationName])).toEqual([
       ['receipt', 10, 'Lagos Main Warehouse'],
-      ['receipt', 5, 'Another location'],
+      ['receipt', 5, 'Another warehouse'],
     ]);
     expect((await queries.stock(T, { page: 1, limit: 200 }, [LAG_BRANCH])).data.every((r) => r.locationName !== 'Abuja Warehouse')).toBe(true);
   });

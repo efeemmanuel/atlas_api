@@ -9,6 +9,7 @@
  * Link holders (no login; the token is the key; rate-limited):
  *   GET  /delivery-links/:token
  *   POST /delivery-links/:token/confirm-loading   driver only
+ *   POST /delivery-links/:token/position          driver only, while the goods are on the road
  *   POST /delivery-links/:token/send-code
  *   POST /delivery-links/:token/receive
  */
@@ -20,7 +21,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, ReceiveDto } from './dto/pod.dto';
+import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { PodService } from './pod.service';
 
 @ApiTags('Proof of delivery')
@@ -73,6 +74,15 @@ export class DeliveryLinksController {
   @ApiOperation({ summary: 'Driver confirms loaded quantities' })
   confirmLoading(@Param('token') token: string, @Body() dto: ConfirmLoadingDto) {
     return this.pod.confirmLoading(token, dto);
+  }
+
+  /** Sent every half minute. The limit is per internet address, which many phones on one network share. */
+  @Post('position')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  @ApiOperation({ summary: "Where the driver's phone is, for the command centre" })
+  position(@Param('token') token: string, @Body() dto: PositionDto) {
+    return this.pod.position(token, dto);
   }
 
   @Post('send-code')

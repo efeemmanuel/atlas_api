@@ -13,11 +13,11 @@ export class CreateLocationDto {
 
   @ApiProperty({ example: 'LAG-WH1', description: '2 to 20 letters, numbers or dashes. Saved in uppercase.' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @Matches(/^[A-Z0-9-]{2,20}$/, { message: 'Location code must be 2 to 20 letters, numbers or dashes, e.g. LAG-WH1.' })
+  @Matches(/^[A-Z0-9-]{2,20}$/, { message: 'Code must be 2 to 20 letters, numbers or dashes, e.g. LAG-WH1.' })
   code: string;
 
   @ApiProperty({ example: 'Lagos Main Warehouse' })
-  @IsString() @IsNotEmpty({ message: 'Location name is required.' }) @MaxLength(150) @Transform(trim)
+  @IsString() @IsNotEmpty({ message: 'Name is required.' }) @MaxLength(150) @Transform(trim)
   name: string;
 
   @ApiProperty({ enum: LocationType })

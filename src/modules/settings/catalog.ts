@@ -15,7 +15,7 @@ export interface ModuleDef {
 export const MODULES: ModuleDef[] = [
   { key: 'branches', name: 'Branch management', requires: [] },
   { key: 'products', name: 'Products', requires: [] },
-  { key: 'locations', name: 'Locations', requires: [] },
+  { key: 'locations', name: 'Warehouses', requires: [] },
   { key: 'inventory', name: 'Inventory', requires: ['products', 'locations'] },
   { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
@@ -27,7 +27,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
   { key: 'reports', name: 'Reports', requires: [] },
-  { key: 'alerts', name: 'Alerts', requires: [] },
+  { key: 'alerts', name: 'Notifications', requires: [] },
   { key: 'ai_orders', name: 'AI order capture', requires: ['orders'] },
   { key: 'ai_paperwork', name: 'AI paperwork reading', requires: [] },
 ];

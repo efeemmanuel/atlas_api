@@ -14,7 +14,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, IsNull, Not, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
@@ -42,22 +42,23 @@ export class LocationsService {
   // ================================================================== reads
 
   async list(tenantId: string, query: ListLocationsQuery, scope: BranchScope = 'all') {
-    // A branch filter outside the scope simply returns nothing.
-    const branchIds = scope === 'all' ? undefined : query.branchId ? scope.filter((id) => id === query.branchId) : scope;
-    const base: FindOptionsWhere<Location> = {
-      tenantId,
-      ...(branchIds ? { branchId: In(branchIds) } : query.branchId ? { branchId: query.branchId } : {}),
-      ...(query.type && { type: query.type }),
-      ...(query.status && { status: query.status }),
-    };
-    const term = query.q && ILike(`%${escapeLike(query.q)}%`);
     const [data, total] = await this.locations.findAndCount({
-      where: term ? [{ ...base, code: term }, { ...base, name: term }] : base,
+      where: this.filter(tenantId, query, scope),
       order: { name: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
     return { data, total, page: query.page, limit: query.limit };
+  }
+
+  /** For the map: those with a pin (1,000 at most), and how many have none. */
+  async map(tenantId: string, query: ListLocationsQuery, scope: BranchScope = 'all') {
+    const where = this.filter(tenantId, query, scope);
+    const [data, withoutPin] = await Promise.all([
+      this.locations.find({ where: where.map((w) => ({ ...w, latitude: Not(IsNull()), longitude: Not(IsNull()) })), order: { name: 'ASC' }, take: 1000 }),
+      this.locations.count({ where: where.flatMap((w) => [{ ...w, latitude: IsNull() }, { ...w, latitude: Not(IsNull()), longitude: IsNull() }]) }),
+    ]);
+    return { data, withoutPin };
   }
 
   async get(tenantId: string, id: string, scope: BranchScope = 'all'): Promise<Location> {
@@ -138,6 +139,19 @@ export class LocationsService {
   }
 
   // ================================================================ helpers
+
+  private filter(tenantId: string, query: ListLocationsQuery, scope: BranchScope): FindOptionsWhere<Location>[] {
+    // A branch filter outside the scope simply returns nothing.
+    const branchIds = scope === 'all' ? undefined : query.branchId ? scope.filter((id) => id === query.branchId) : scope;
+    const base: FindOptionsWhere<Location> = {
+      tenantId,
+      ...(branchIds ? { branchId: In(branchIds) } : query.branchId ? { branchId: query.branchId } : {}),
+      ...(query.type && { type: query.type }),
+      ...(query.status && { status: query.status }),
+    };
+    const term = query.q && ILike(`%${escapeLike(query.q)}%`);
+    return term ? [{ ...base, code: term }, { ...base, name: term }] : [base];
+  }
 
   /** The branch must be in the caller's scope (else "not found") and active. */
   private async assertBranchUsable(tenantId: string, branchId: string, scope: BranchScope) {

@@ -1,6 +1,7 @@
 /**
  * Location routes (signed in, under /api/v1). Every route needs the Locations module switched on.
  *   GET   /locations?branchId=&type=&status=&q=   locations.view    only branches in your scope
+ *   GET   /locations/map (same filters)           locations.view    pins for a map
  *   POST  /locations                              locations.manage  in a branch in your scope
  *   GET   /locations/:id                          locations.view
  *   PATCH /locations/:id                          locations.manage
@@ -45,6 +46,13 @@ export class LocationsController {
   @ApiOperation({ summary: 'List locations in your branches' })
   async list(@CurrentUser() user: AuthUser, @Query() query: ListLocationsQuery) {
     return this.locations.list(user.tenantId, query, await this.scope(user, 'locations.view'));
+  }
+
+  @Get('map')
+  @RequirePermission('locations.view')
+  @ApiOperation({ summary: 'The same list for a map: those with a pin, and how many have none' })
+  async map(@CurrentUser() user: AuthUser, @Query() query: ListLocationsQuery) {
+    return this.locations.map(user.tenantId, query, await this.scope(user, 'locations.view'));
   }
 
   @Post()

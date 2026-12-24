@@ -102,7 +102,7 @@ export class DashboardService {
       transfers: link('/transfers?status=dispatched', transfers),
       costs: link('/delivery-costs/report?', costs),
       onTime: link('/reports/on-time?', onTime),
-      alerts: link('/alerts?', alerts),
+      alerts: link('/notifications?', alerts),
       handovers: link('/handovers?mine=true', handovers),
       activity,
     };

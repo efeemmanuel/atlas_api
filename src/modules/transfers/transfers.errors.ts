@@ -5,7 +5,7 @@ import { qty } from '../inventory/inventory.errors';
 export const TransferErrors = {
   notFound: () => new NotFoundException({ code: 'TRANSFER_NOT_FOUND', message: 'Transfer not found.' }),
 
-  sameLocation: () => new BadRequestException({ code: 'TRANSFER_SAME_LOCATION', message: 'Source and destination must be different locations.' }),
+  sameLocation: () => new BadRequestException({ code: 'TRANSFER_SAME_LOCATION', message: 'Source and destination must be different warehouses.' }),
 
   notDraft: (number: string, status: string) =>
     new ConflictException({ code: 'TRANSFER_NOT_DRAFT', message: `${number} is ${status} and can't be edited.` }),

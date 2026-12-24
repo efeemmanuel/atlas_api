@@ -55,9 +55,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'products.setup', area: 'Products', name: 'Manage categories and units', description: 'Add and change product categories and units of measure.', module: 'products', from: ['products.create', 'products.edit'] },
   { key: 'products.import', area: 'Products', name: 'Import products', description: 'Add many products at once from a spreadsheet.', module: 'products', from: ['products.create'] },
 
-  { key: 'locations.view', area: 'Locations', name: 'View locations', description: 'See warehouses, shops and factory floors.', module: 'locations' },
-  { key: 'locations.manage', area: 'Locations', name: 'Add and edit locations', description: 'Create warehouses, shops and factory floors, and change their details.', module: 'locations' },
-  { key: 'locations.deactivate', area: 'Locations', name: 'Open and close locations', description: 'Deactivate a location, or bring it back.', module: 'locations', from: ['locations.manage'] },
+  { key: 'locations.view', area: 'Warehouses', name: 'View warehouses', description: 'See warehouses, shops and factory floors.', module: 'locations' },
+  { key: 'locations.manage', area: 'Warehouses', name: 'Add and edit warehouses', description: 'Create warehouses, shops and factory floors, and change their details.', module: 'locations' },
+  { key: 'locations.deactivate', area: 'Warehouses', name: 'Open and close warehouses', description: 'Deactivate a warehouse, or bring it back.', module: 'locations', from: ['locations.manage'] },
 
   { key: 'partners.view', area: 'Customers and suppliers', name: 'View customers and suppliers', description: 'See customers, suppliers and their addresses.', module: null },
   { key: 'partners.create', area: 'Customers and suppliers', name: 'Add customers and suppliers', description: 'Create new customers and suppliers.', module: null },
@@ -82,10 +82,10 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', module: 'shipments', from: ['pod.record'] },
 
-  { key: 'transfers.view', area: 'Transfers', name: 'View transfers', description: 'See stock moving between locations.', module: 'transfers' },
-  { key: 'transfers.create', area: 'Transfers', name: 'Create and edit transfers', description: 'Plan stock moves between locations.', module: 'transfers' },
+  { key: 'transfers.view', area: 'Transfers', name: 'View transfers', description: 'See stock moving between warehouses.', module: 'transfers' },
+  { key: 'transfers.create', area: 'Transfers', name: 'Create and edit transfers', description: 'Plan stock moves between warehouses.', module: 'transfers' },
   { key: 'transfers.confirm', area: 'Transfers', name: 'Confirm transfers', description: 'Approve a transfer so it can be sent.', module: 'transfers', from: ['transfers.create'] },
-  { key: 'transfers.dispatch', area: 'Transfers', name: 'Send transfers out', description: 'Record stock leaving for another location.', module: 'transfers' },
+  { key: 'transfers.dispatch', area: 'Transfers', name: 'Send transfers out', description: 'Record stock leaving for another warehouse.', module: 'transfers' },
   { key: 'transfers.receive', area: 'Transfers', name: 'Receive transfers', description: 'Record what arrived, and any shortage or damage.', module: 'transfers' },
   { key: 'transfers.cancel', area: 'Transfers', name: 'Cancel transfers', description: 'Stop a transfer that will not go ahead.', module: 'transfers', from: ['transfers.create'] },
 
@@ -128,9 +128,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
   { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
 
-  { key: 'alerts.view', area: 'Alerts', name: 'View alerts', description: 'See what needs attention.', module: 'alerts' },
-  { key: 'alerts.acknowledge', area: 'Alerts', name: 'Handle alerts', description: 'Take on an alert and close it when it is sorted out.', module: 'alerts' },
-  { key: 'alerts.configure', area: 'Alerts', name: 'Change alert rules', description: 'Choose what raises an alert and when.', module: 'alerts' },
+  { key: 'alerts.view', area: 'Notifications', name: 'View notifications', description: 'See what needs attention, on the bell and the Notifications page.', module: 'alerts' },
+  { key: 'alerts.acknowledge', area: 'Notifications', name: 'Handle notifications', description: 'Take one on and close it when it is sorted out.', module: 'alerts' },
+  { key: 'alerts.configure', area: 'Notifications', name: 'Change notification rules', description: 'Choose what raises a notification and when.', module: 'alerts' },
 
   { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'] },
   { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
@@ -138,6 +138,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'tasks.view', area: 'Tasks', name: "View everyone's tasks", description: 'See the tasks of everyone in your branches. Your own are always shown.', module: null },
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
   { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
+
+  { key: 'support.use', area: 'Support', name: 'Contact Atlas support', description: 'Send Atlas a question or a problem, and read the replies to your own requests.', module: null },
+  { key: 'support.all', area: 'Support', name: "See everyone's support requests", description: 'Read and reply to every request this business has sent to Atlas.', module: null },
 ];
 
 export const PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);

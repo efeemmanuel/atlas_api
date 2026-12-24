@@ -247,7 +247,7 @@ export class StockQueriesService {
     };
   }
 
-  /** Every movement of a batch in time order. Steps outside the caller's branches show as "Another location". */
+  /** Every movement of a batch in time order. Steps outside the caller's branches show as "Another warehouse". */
   async trace(tenantId: string, batchId: string, scope: BranchScope = 'all') {
     const batch = await this.batches.findOne({ where: { id: batchId, tenantId } });
     if (!batch) throw InventoryErrors.batchNotFound();
@@ -276,7 +276,7 @@ export class StockQueriesService {
               sourceId: r.source_id,
               reasonCode: r.reason_code,
             }
-          : { occurredAt: r.occurred_at, type: r.type, quantity: Number(r.quantity), locationId: null, locationCode: null, locationName: 'Another location', sourceType: null, sourceId: null, reasonCode: null },
+          : { occurredAt: r.occurred_at, type: r.type, quantity: Number(r.quantity), locationId: null, locationCode: null, locationName: 'Another warehouse', sourceType: null, sourceId: null, reasonCode: null },
       ),
     };
   }

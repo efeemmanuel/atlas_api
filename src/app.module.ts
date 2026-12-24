@@ -25,6 +25,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
 import { CostsModule } from './modules/costs/costs.module';
+import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { CustodyModule } from './modules/custody/custody.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -38,6 +39,7 @@ import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
+import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
   imports: [
@@ -82,6 +84,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     OrdersModule,
     ShipmentsModule,
     PodModule,
+    TrackingModule,
     CostsModule,
     AlertsModule,
     CustodyModule,
@@ -91,6 +94,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     SearchModule,
     TasksModule,
     SyncModule,
+    SupportModule,
     PlatformModule,
   ],
   controllers: [HealthController],
