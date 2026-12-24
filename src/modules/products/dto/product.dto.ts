@@ -67,6 +67,13 @@ export class PriceDto {
   @ApiProperty() @IsUUID() id: string;
   @ApiProperty({ nullable: true, description: 'null = no price' }) @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter a price, with at most 2 decimals.' }) @Min(0, { message: "A price can't be below zero." }) @Max(99_999_999_999) price: number | null;
 }
+export class CostDto {
+  @ApiProperty() @IsUUID() id: string;
+  @ApiProperty({ nullable: true, description: 'null = not known' }) @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 4 }, { message: 'Enter what one unit cost.' }) @Min(0, { message: "A cost can't be below zero." }) @Max(99_999_999_999) cost: number | null;
+}
+export class SetCostsDto {
+  @ApiProperty({ type: [CostDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ArrayUnique((x: CostDto) => x?.id) @ValidateNested({ each: true }) @Type(() => CostDto) costs: CostDto[];
+}
 export class SetPricesDto {
   @ApiProperty({ type: [PriceDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ArrayUnique((x: PriceDto) => x?.id) @ValidateNested({ each: true }) @Type(() => PriceDto) prices: PriceDto[];
 }
@@ -75,8 +82,8 @@ export class ListProductsQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20)
   unitCode?: string;
 
-  @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder', 'no_price'], description: 'batch-tracked, has expiry dates, no reorder level set, or no price set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder', 'no_price'])
-  trait?: 'batch' | 'expiry' | 'no_reorder' | 'no_price';
+  @ApiPropertyOptional({ enum: ['batch', 'expiry', 'no_reorder', 'no_price', 'no_cost'], description: 'batch-tracked, has expiry dates, no reorder level, no price or no cost price set' }) @IsOptional() @IsIn(['batch', 'expiry', 'no_reorder', 'no_price', 'no_cost'])
+  trait?: 'batch' | 'expiry' | 'no_reorder' | 'no_price' | 'no_cost';
 
   @ApiPropertyOptional({ enum: ['goods', 'material'] }) @IsOptional() @IsIn(['goods', 'material'])
   kind?: 'goods' | 'material';

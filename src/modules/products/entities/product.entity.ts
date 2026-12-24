@@ -93,6 +93,10 @@ export class Product extends TenantBaseEntity {
   @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: numeric })
   price: number | null;
 
+  /** What one unit cost the business, on average over what is in stock (inventory/cost-prices.ts), or typed in. Null: not known. */
+  @Column({ name: 'cost_price', type: 'numeric', precision: 16, scale: 4, nullable: true, transformer: numeric })
+  costPrice: number | null;
+
   /** 'material': bought or made to go into something else (flour, cartons, labels). */
   @Column({ type: 'varchar', length: 10, default: 'goods' })
   kind: 'goods' | 'material';

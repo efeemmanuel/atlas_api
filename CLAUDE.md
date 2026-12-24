@@ -9,7 +9,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Errors are built-in Nest exceptions with `{ code, message }`; one `<module>.errors.ts` per module.
 - Plain, short replies. Never fewer checks: `npx tsc --noEmit -p tsconfig.json`, the changed module's
   specs, then the full `npx jest` once before pushing. Say honestly what was and wasn't tested.
-- Work on a branch, never push to `main`. No Claude/AI attribution in commits or PRs.
+- Branches: `dev` is the test line, `main` is production only. Start every feature or fix branch from the latest `dev` and open pull requests against `dev`.
+  Never push, merge or open a pull request to `main`: `dev` moves there only when the owner says it is ready for production. No Claude/AI attribution in commits or PRs.
 - Test data uses human names only. Never commit `.env` or secrets (only `.env.example`).
 - The database uses `synchronize` for now (no migrations yet). Move to migrations before any shared or
   live server.
@@ -51,6 +52,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Recipes (`modules/production/recipes.service.ts`): versions, approved by somebody else (an owner may approve their own); one in use and one waiting per product. Production takes the materials out of stock (`consumption`, the
   batch that expires first goes first) in the same transaction as the goods made. Use outside the recipe's allowance needs a reason and is told; with loss reports on, extra use is refused. A handover keeps the recipe it
   started with, and `materials` is hidden from the second counter. Recipes are trade secrets: no export, and who only records production gets amounts for one run (`GET /recipes/needs/:productId`).
+- `modules/invoices` (module `invoices`) is what customers owe the business; `modules/billing` is what businesses owe Atlas. An invoice takes prices from the order (locked, so nothing is invoiced twice), keeps what the goods cost
+  (`unit_cost`), and is only cancelled; a payment covers the oldest invoices first and is only reversed (owners are told, also when the bank account changes). `toInvoice` finds what was delivered and never invoiced.
+- Cost prices (`inventory/cost-prices.ts`): `products.cost_price` is a moving average, changed in the same transaction that brings goods in or takes a receipt back. Anything new that brings in stock at a cost calls `cameInAt`.
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.

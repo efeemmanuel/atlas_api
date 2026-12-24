@@ -8,8 +8,8 @@
 import { StreamableFile } from '@nestjs/common';
 import type { BranchScope } from './access.service';
 
-export type Secret = 'customers' | 'staff' | 'numbers' | 'prices' | 'servicing';
-export const SECRETS: Secret[] = ['customers', 'staff', 'numbers', 'prices', 'servicing'];
+export type Secret = 'customers' | 'staff' | 'numbers' | 'prices' | 'costs' | 'servicing';
+export const SECRETS: Secret[] = ['customers', 'staff', 'numbers', 'prices', 'costs', 'servicing'];
 export const secretPermission = (s: Secret) => `private.${s}`;
 /** Where the person may see each kind; a kind that is missing is hidden everywhere. */
 export type Sees = Map<Secret, BranchScope>;
@@ -30,6 +30,7 @@ const FIELDS: Record<string, Secret | 'contact'> = {
   sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
   oldphone: 'customers', newphone: 'customers',
+  unitcost: 'costs', costprice: 'costs',
   unitprice: 'prices', listprice: 'prices', price: 'prices', discountamount: 'prices', linetotal: 'prices', subtotal: 'prices', openvalue: 'prices', ordervalue: 'prices',
 };
 const plain = (k: string) => k.replace(/_/g, '').toLowerCase();
@@ -67,7 +68,7 @@ export function hidePrivate(data: unknown, path: string, sees: Sees, userId: str
         const where = s && sees.get(s);
         if (s && !(where === 'all' || (where && (!at || where.includes(at))))) {
           // The list's own `total` is a count and never gets here; money goes away instead of showing as 0.
-          return [k, s === 'prices' || s === 'servicing' ? null : maskText(String(x))];
+          return [k, s === 'prices' || s === 'costs' || s === 'servicing' ? null : maskText(String(x))];
         }
         return [k, typeof x === 'object' ? walk(x, staff || STAFF_PARENT.test(k), at) : x];
       }),

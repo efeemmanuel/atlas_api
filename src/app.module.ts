@@ -29,6 +29,7 @@ import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
 import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { InvoicesModule } from './modules/invoices/invoices.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { ProtectionModule } from './modules/protection/protection.module';
@@ -95,6 +96,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     VehiclesModule,
     InventoryModule,
     ProductionModule,
+    InvoicesModule,
     TransfersModule,
     OrdersModule,
     ShipmentsModule,

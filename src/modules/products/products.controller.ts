@@ -32,7 +32,7 @@ import {
   CreateUnitDto,
   ListProductsQuery,
   UpdateCategoryDto,
-  SetPricesDto, UpdateProductDto,
+  SetCostsDto, SetPricesDto, UpdateProductDto,
   UpdateUnitDto,
 } from './dto/product.dto';
 import { ProductsService } from './products.service';
@@ -82,6 +82,13 @@ export class ProductsController {
     // Theft protection tells the owners, when prices are fixed.
     if (changed.length) await this.jobs.add('protection.prices_changed', { tenantId: user.tenantId, by: user.userId, changed }, { tenantId: user.tenantId });
     return { changed: changed.length };
+  }
+
+  @Put('products/costs')
+  @RequirePermission('products.prices', 'private.costs')
+  @ApiOperation({ summary: 'Set what products cost the business. Goods received at a known cost change it afterwards' })
+  costs(@CurrentUser() user: AuthUser, @Body() dto: SetCostsDto) {
+    return this.products.setCosts(user, dto.costs);
   }
 
   @Get('products/:id')

@@ -25,6 +25,7 @@ interface Kind {
 }
 
 const KINDS: Kind[] = [
+  { type: 'invoice', table: 'sales_invoices', permission: 'invoices.view', module: 'invoices', title: 'number', note: "bill_to->>'name'", also: ["bill_to->>'name'"], branches: ['branch_id'] },
   { type: 'order', table: 'orders', permission: 'orders.view', module: 'orders', title: 'number', note: 'status::text', also: ['customer_reference'], branches: ['branch_id'] },
   { type: 'shipment', table: 'shipments', permission: 'shipments.view', module: 'shipments', title: 'number', note: 'status::text', also: ['receiver_name', 'provider_reference'], branches: ['branch_id'] },
   { type: 'transfer', table: 'transfers', permission: 'transfers.view', module: 'transfers', title: 'number', note: 'status::text', branches: ['source_branch_id', 'destination_branch_id'] },
