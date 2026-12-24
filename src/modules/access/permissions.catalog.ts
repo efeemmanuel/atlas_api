@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 12;
+export const PERMISSIONS_VERSION = 13;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -193,6 +193,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'alerts.acknowledge', area: 'Notifications', name: 'Handle notifications', description: 'Take one on and close it when it is sorted out.', module: 'alerts' },
   { key: 'alerts.configure', area: 'Notifications', name: 'Change notification rules', description: 'Choose what raises a notification and when.', module: 'alerts' },
 
+  { key: 'ai.ask', area: 'AI', name: 'Ask Atlas', description: 'Ask questions about the business in plain words. Answers hold only what this role may see anyway. With an AI connected, the question and the figures behind the answer go to it.', module: 'assistant', since: 13, from: ['analytics.view'] },
+  { key: 'warnings.view', area: 'AI', name: 'See early warnings', description: 'What Atlas noticed in the records: losses that keep happening, rising costs, money never charged. Only the ones whose figures this role may see.', module: 'assistant', since: 13, from: ['analytics.view'] },
+  { key: 'warnings.manage', area: 'AI', name: 'Close early warnings', description: 'Write what was found and close a warning, or let Atlas look again.', module: 'assistant', since: 13, from: ['analytics.view', 'losses.approve'], needs: ['warnings.view'] },
   { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'], needs: ['private.prices'] },
   { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
 
@@ -221,7 +224,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
 const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
-  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock)$/.test(key) ? 'see' : 'change';
+  /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock|ask)$/.test(key) ? 'see' : 'change';
 
 /** What a role saved at an older version should hold now. */
 export function upgradePermissions(held: string[], version: number): string[] {

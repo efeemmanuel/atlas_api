@@ -26,6 +26,14 @@ export class SaveRouteDto extends PlanRouteDto {
   @ApiProperty() @IsUUID() driverId: string;
   @ApiProperty() @IsUUID() vehicleId: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim) note?: string;
+  @ApiPropertyOptional({ description: 'Accepted as Atlas suggested it' }) @IsOptional() @IsBoolean() suggested?: boolean;
+}
+export class SuggestRoutesDto {
+  @ApiProperty() @IsDay() day: string;
+  @ApiProperty({ example: '08:00' }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Enter a time like 08:00.' }) time: string;
+  @ApiProperty({ description: 'The warehouse the routes leave from' }) @IsUUID() startLocationId: string;
+  @ApiPropertyOptional({ default: 15 }) @IsOptional() @IsInt() @Min(0) @Max(240) stopMinutes?: number;
+  @ApiPropertyOptional({ default: 8, description: 'The longest a vehicle may be out' }) @IsOptional() @IsInt() @Min(1) @Max(14) hours?: number;
 }
 export class ListRoutesQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;

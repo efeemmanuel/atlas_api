@@ -23,19 +23,24 @@ import { measureOf } from '../vehicles/capacity';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { bestOrder, leg, Place, Speeds } from './planner';
 import { Route, RouteStop } from './route.entity';
-import { ListRoutesQuery, PlanRouteDto, PreviewRouteDto, SaveRouteDto, WaitingQuery } from './routes.dto';
+import { ListRoutesQuery, PlanRouteDto, PreviewRouteDto, SaveRouteDto, SuggestRoutesDto, WaitingQuery } from './routes.dto';
 import { RouteErrors } from './routes.errors';
+import { Carrier, groupLoads, Load } from './suggest';
 
 const WAITING = ['draft', 'assigned', 'ready'];
 /** Stops closer together than this are one stop. */
 const SAME_KM = 0.05;
 const MOST_WAITING = 200;
+const MOST_CREWS = 60;
+const MOST_STOPS = 25;
+/** What a small vehicle is trusted with while nobody filled in its capacity, in kg. */
+const SMALL: Record<string, number> = { motorbike: 50, car: 300 };
 const DRIVER_AND_VEHICLE = `LEFT JOIN drivers d ON d.id = r.driver_id AND d.tenant_id = r.tenant_id LEFT JOIN vehicles v ON v.id = r.vehicle_id AND v.tenant_id = r.tenant_id`;
 const PROGRESS = `LEFT JOIN LATERAL (SELECT count(*)::int AS shipments, count(*) FILTER (WHERE s.status = 'delivered')::int AS delivered, count(*) FILTER (WHERE s.status = 'delivery_failed')::int AS failed,
     count(*) FILTER (WHERE s.status IN ('delivered','returned'))::int AS finished, min(s.dispatched_at) AS left_at, max(s.delivered_at) AS last_at FROM shipments s WHERE s.route_id = r.id AND s.tenant_id = r.tenant_id) p ON true`;
 const STATUS = `CASE WHEN r.cancelled_at IS NOT NULL OR p.shipments = 0 THEN 'cancelled' WHEN p.finished = p.shipments THEN 'done' WHEN p.left_at IS NOT NULL THEN 'on_road' ELSE 'planned' END`;
 const ROW = `r.id, r.number, r.day::text AS day, r.leaves_at AS "leavesAt", r.back_at AS "backAt", r.branch_id AS "branchId", r.km::float8 AS km, r.minutes, r.traffic_minutes AS "trafficMinutes", r.source,
-  r.driver_id AS "driverId", d.full_name AS driver, r.vehicle_id AS "vehicleId", v.registration_number AS vehicle, v.type AS "vehicleType", l.name AS "start", p.shipments, p.delivered, p.failed, p.finished, p.left_at AS "leftAt", ${STATUS} AS status`;
+  r.suggested, r.driver_id AS "driverId", d.full_name AS driver, r.vehicle_id AS "vehicleId", v.registration_number AS vehicle, v.type AS "vehicleType", l.name AS "start", p.shipments, p.delivered, p.failed, p.finished, p.left_at AS "leftAt", ${STATUS} AS status`;
 /** What a stop shows, for the form and the page. */
 const CARGO = `s.id, s.number, s.status::text AS status, s.source_type::text AS "sourceType", s.provision::text AS provision, s.branch_id AS "branchId", s.route_id AS "routeId", s.expected_delivery_to::text AS "dueBy", s.driver_id AS "driverId", s.transfer_id AS "transferId",
   s.dispatched_at AS "dispatchedAt", (SELECT a.arrives_at FROM shipment_arrivals a WHERE a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')) AS "expectedAt", s.delivered_at AS "deliveredAt", s.origin_location_id AS "originId", o.name AS origin, o.latitude::float8 AS "originLat", o.longitude::float8 AS "originLng", s.pickup_address AS pickup,
@@ -171,7 +176,96 @@ export class RoutesService {
     };
   }
 
-  private async plan(tenantId: string, dto: PlanRouteDto, cargo: Cargo[], start: Start, vehicleType: string | null) {
+  /**
+   * Which waiting deliveries to put together for a day, on which vehicle and with which driver. Every suggestion says why, and what isn't in one says why not.
+   * Saves nothing: each becomes a route only when a person accepts it, and then all the usual checks count. TomTom is asked then too, not for every suggestion.
+   */
+  async suggest(tenantId: string, dto: SuggestRoutesDto, scope: BranchScope, sees: Sees) {
+    const { today } = await this.clock(tenantId);
+    if (dto.day < today) throw RouteErrors.inPast();
+    const start = await this.start(tenantId, dto.startLocationId, scope), stopMinutes = dto.stopMinutes ?? 15;
+    const [{ data: waiting }, crews] = await Promise.all([this.waiting(tenantId, { branchId: start.branchId }, scope), this.freeCrews(tenantId, start.branchId, dto.day, dto.day > today)]);
+
+    const left: { id: string; number: string; receiver: string; dueBy: string | null; why: string }[] = [];
+    const leave = (c: Cargo, why: string) => { left.push({ id: c.id, number: c.number, receiver: c.receiver, dueBy: c.dueBy, why }); return false; };
+    const cargo = waiting.filter((c) => {
+      if (c.routeId) return false;
+      if (c.driverId) return leave(c, 'Already given to a driver.');
+      if (c.dueBy && c.dueBy > dto.day) return leave(c, 'Due on a later day.');
+      if (c.sourceType !== 'direct' && c.originId && c.originId !== start.id) return leave(c, `Leaves from ${c.origin}.`);
+      if (placesOf(c, start).some((p) => p.lat === null)) return leave(c, 'Its address is not on the map yet.');
+      return true;
+    });
+    const loads = cargo.map((c): Load => {
+      const places = placesOf(c, start), at = (p: (typeof places)[0]): Point => [p.lat!, p.lng!];
+      return { id: c.id, from: at(places[0]), to: at(places[places.length - 1]), kg: c.kg, m3: c.m3, stops: places.length, dueBy: c.dueBy };
+    });
+    const carriers = crews.vehicles.map((v): Carrier => {
+      const m = v.capacity ? measureOf(v.unit) : null;
+      return { id: v.id, kg: m?.kind === 'kg' ? v.capacity! * m.times : m ? null : SMALL[v.type] ?? null, m3: m?.kind === 'm³' ? v.capacity! * m.times : null };
+    });
+    // No more trips than there are people to drive them.
+    const most = Math.min(carriers.length, crews.drivers.length);
+    const usable = most < carriers.length ? [...carriers].sort((a, b) => (b.kg ?? (b.m3 === null ? -1 : b.m3 * 250)) - (a.kg ?? (a.m3 === null ? -1 : a.m3 * 250))).slice(0, most) : carriers;
+    const speeds = loads.length ? await this.speeds(tenantId, [[start.lat, start.lng], ...loads.flatMap((l) => [l.from, l.to])], dto.day, dto.time) : undefined;
+    const hours = dto.hours ?? 8;
+    const trips = groupLoads([start.lat, start.lng], loads, usable, { minutes: hours * 60, stopMinutes, mostStops: MOST_STOPS }, speeds);
+
+    const drivers = [...crews.drivers], routes: any[] = [];
+    // Vehicles with a usual driver choose first, so nobody else takes that driver.
+    const made = trips.filter((t) => t.carrier).map((t) => ({ ...t, usual: crews.usual.find((u) => u.vehicle === t.carrier && drivers.some((d) => d.id === u.driver)) })).sort((a, b) => (b.usual?.trips ?? 0) - (a.usual?.trips ?? 0));
+    for (const t of made) {
+      const u = drivers.findIndex((d) => d.id === t.usual?.driver);
+      const [driver] = drivers.splice(Math.max(0, u), 1);
+      const vehicle = crews.vehicles.find((v) => v.id === t.carrier)!, on = cargo.filter((c) => t.loads.includes(c.id));
+      const plan = await this.plan(tenantId, { day: dto.day, time: dto.time, startLocationId: start.id, stopMinutes, shipmentIds: t.loads }, on, start, vehicle.type, false);
+      const stops = plan.stops.map((s) => ({ ...s, ...words(s, on.find((c) => c.id === s.shipmentId)!) }));
+      const load = loadOf(plan.stops, on, { capacity: vehicle.capacity, unit: vehicle.unit });
+      // Each one taken there and back by itself.
+      const alone = loads.filter((l) => t.loads.includes(l.id)).map((l) => [leg([start.lat, start.lng], l.from, speeds), leg(l.from, l.to, speeds), leg(l.to, [start.lat, start.lng], speeds)]).flat();
+      const apart = { km: alone.reduce((s, l) => s + l.km, 0), minutes: alone.reduce((s, l) => s + l.minutes, 0) };
+      const saves = { km: Math.max(0, Math.round(apart.km - plan.km)), minutes: Math.max(0, Math.round(apart.minutes - plan.minutes)) };
+      const costs = sees.costs ? await this.costs(tenantId, vehicle.id, plan.km, []) : null;
+      const num = (n: number) => new Intl.NumberFormat('en-NG', { maximumFractionDigits: 1 }).format(n);
+      const why = [
+        t.loads.length > 1 ? `${t.loads.length} deliveries in one trip of ${num(plan.km)} km. One by one they would take ${num(apart.km)} km.` : 'No other delivery is close enough, or fits with it, to save driving.',
+        ...(sees.vehicles ? [load.capacity !== null ? `Carries ${num(load.load)} of the ${num(load.capacity)} ${load.unit} this vehicle takes: the smallest free one that fits.`
+          : SMALL[vehicle.type] ? `Its capacity isn't filled in, so Atlas trusts it with ${SMALL[vehicle.type]} kg at most.` : `Its capacity isn't filled in, so check that ${num(load.load)} kg fits.`] : []),
+        ...(load.unknown ? [`${load.unknown === 1 ? 'One product has' : `${load.unknown} products have`} no ${load.unit === 'kg' ? 'weight' : 'size'} filled in, so the load can be more.`] : []),
+        ...(sees.drivers ? [u >= 0 ? `${driver.name} drove this vehicle ${t.usual!.trips} times in the last 90 days.` : `${driver.name} is free that day.`] : []),
+        ...(on.some((c) => c.dueBy && c.dueBy < dto.day) ? [`${on.filter((c) => c.dueBy && c.dueBy < dto.day).length} of them should have been there already.`] : []),
+      ];
+      routes.push({
+        shipmentIds: t.loads, ...shown({ driverId: driver.id, driver: driver.name, vehicleId: vehicle.id, vehicle: vehicle.name }, sees), vehicleType: sees.vehicles ? vehicle.type : null,
+        stops, leavesAt: plan.leavesAt, backAt: plan.backAt, km: plan.km, minutes: plan.minutes, source: plan.source, load, why, saves: { ...saves, money: costs?.perKm ? Math.round(costs.perKm * saves.km) : null },
+      });
+    }
+    routes.sort((a, b) => b.shipmentIds.length - a.shipmentIds.length || b.saves.km - a.saves.km);
+    for (const t of trips.filter((x) => !x.carrier)) for (const id of t.loads) {
+      const c = cargo.find((x) => x.id === id)!;
+      const carries = carriers.some((v) => (v.kg === null || c.kg <= v.kg) && (v.m3 === null || c.m3 <= v.m3));
+      leave(c, !crews.vehicles.length ? 'No vehicle is free that day.' : !crews.drivers.length ? 'No driver is free that day.' : t.minutes > hours * 60 ? `Takes longer than ${hours} hours there and back.` : !carries ? 'Too heavy or too big for every free vehicle.' : 'No vehicle and driver left for it.');
+    }
+    const money = routes.map((r) => r.saves.money).filter((x): x is number => x !== null);
+    return {
+      start, routes, left, free: { vehicles: crews.vehicles.length, drivers: crews.drivers.length },
+      saves: { km: routes.reduce((t, r) => t + r.saves.km, 0), minutes: routes.reduce((t, r) => t + r.saves.minutes, 0), money: money.length ? money.reduce((t, x) => t + x, 0) : null },
+    };
+  }
+
+  /** Vehicles and drivers of the branch that could take a route that day, and who usually drives what. The same rules as when somebody gives them a shipment. */
+  private async freeCrews(tenantId: string, branchId: string, day: string, later: boolean) {
+    const NOT_BUSY = (who: string) => `NOT EXISTS (SELECT 1 FROM shipments s LEFT JOIN routes r ON r.id = s.route_id WHERE s.tenant_id = $1 AND s.${who} = x.id AND s.status::text IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND (s.route_id IS NULL OR r.day = $3::date))`;
+    const [vehicles, drivers, usual]: [{ id: string; name: string; type: string; capacity: number | null; unit: string | null }[], { id: string; name: string }[], { vehicle: string; driver: string; trips: number }[]] = await Promise.all([
+      this.db.query(`SELECT x.id, x.registration_number AS name, x.type::text AS type, x.capacity::float8 AS capacity, x.capacity_unit AS unit FROM vehicles x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND ${NOT_BUSY('vehicle_id')} ORDER BY x.registration_number LIMIT ${MOST_CREWS}`, [tenantId, branchId, day]),
+      this.db.query(`SELECT x.id, x.full_name AS name FROM drivers x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND x.licence_expires_at >= $3::date AND x.availability::text <> 'off_duty' AND ($4 OR x.availability::text <> 'on_trip') AND ${NOT_BUSY('driver_id')} ORDER BY x.full_name LIMIT ${MOST_CREWS}`, [tenantId, branchId, day, later]),
+      this.db.query(`SELECT vehicle_id AS vehicle, driver_id AS driver, count(*)::int AS trips FROM trip_facts WHERE tenant_id = $1 AND vehicle_id IS NOT NULL AND driver_id IS NOT NULL AND day > current_date - 90 GROUP BY 1, 2 HAVING count(*) >= 3 ORDER BY 3 DESC`, [tenantId]),
+    ]);
+    const ok = await Promise.all(vehicles.map((v) => this.vehicles.assertAssignable(tenantId, v.id, day, later).then(() => true, () => false)));
+    return { vehicles: vehicles.filter((_, i) => ok[i]), drivers, usual };
+  }
+
+  private async plan(tenantId: string, dto: PlanRouteDto, cargo: Cargo[], start: Start, vehicleType: string | null, askTraffic = true) {
     const [{ at }]: { at: Date }[] = await this.db.query(`SELECT ($1::date + $2::time) AT TIME ZONE timezone AS at FROM organisation_settings WHERE tenant_id = $3`, [dto.day, dto.time, tenantId]);
     const all = cargo.flatMap((c) => placesOf(c, start));
     const known = all.filter((p): p is Place => p.lat !== null && p.lng !== null);
@@ -199,7 +293,7 @@ export class RoutesService {
     const mine = total(sums), other = total(sum(dto.order ? best : known));
     const difference = { km: Math.round(Math.abs(mine.km - other.km) * 10) / 10, minutes: Math.round(Math.abs(mine.minutes - other.minutes)) };
 
-    const way = mapped.length ? await this.traffic.along([from, ...mapped.map((p): Point => [p.lat, p.lng]), ...(end ? [end] : [])], vehicleType, at) : null;
+    const way = mapped.length && askTraffic ? await this.traffic.along([from, ...mapped.map((p): Point => [p.lat, p.lng]), ...(end ? [end] : [])], vehicleType, at) : null;
     const legs = way?.legs ?? sums.map((l) => ({ ...l, trafficMinutes: 0 }));
     const learned = mine.km > 0 && sums.reduce((t, l) => t + l.known * l.km, 0) / mine.km >= 0.5;
     const all_ = total(legs);
@@ -281,7 +375,7 @@ export class RoutesService {
       await this.cargo(m, tenantId, dto.shipmentIds, scope, id);
       const route = await m.save(Route, m.create(Route, {
         ...(was?.route ?? { tenantId, number: await this.sequences.next(tenantId, 'RTE', m), createdBy: user.userId }),
-        ...planned, branchId: start.branchId, day: dto.day, startLocationId: start.id, comesBack: dto.comesBack !== false, stopMinutes: dto.stopMinutes ?? 15, driverId: dto.driverId, vehicleId: dto.vehicleId, note: dto.note || null,
+        ...planned, branchId: start.branchId, day: dto.day, startLocationId: start.id, comesBack: dto.comesBack !== false, stopMinutes: dto.stopMinutes ?? 15, driverId: dto.driverId, vehicleId: dto.vehicleId, note: dto.note || null, suggested: !id && !!dto.suggested,
       }));
       for (const s of was?.aboard ?? []) if (!dto.shipmentIds.includes(s.id)) await this.shipments.takeOffRoute(m, user, s, `Taken off ${route.number}`);
       const drops = plan.stops.filter((s) => s.kind === 'drop').map((s) => s.shipmentId);

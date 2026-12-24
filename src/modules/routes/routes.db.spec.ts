@@ -248,6 +248,28 @@ describe('Routes (real database)', () => {
     expect((await routes.preview(T, form([a]), 'all', { ...SEES, costs: false })).costs).toBeNull();
   });
 
+  it('suggests which deliveries go together, with the reasons, and one accepted becomes a route', async () => {
+    const [a, b, big, later, lost] = [await north(9), await north(10), await north(-9, {}, 2500), await north(5, { expectedDeliveryTo: tomorrow }), await north(5, { destinationAddress: { line1: 'Somewhere' } })];
+    const q = { day: today, time: '08:00', startLocationId: IKEJA };
+    const r = await routes.suggest(T, q, 'all', SEES);
+    expect(r.routes.map((x) => [[...x.shipmentIds].sort(), x.vehicleId])).toEqual([[[a, b].sort(), truck], [[big], van]]);
+    expect(new Set(r.routes.map((x) => x.driverId)).size).toBe(2);
+    expect(r.routes[0].why[0]).toMatch(/^2 deliveries in one trip of/);
+    expect(r.routes[0].saves.km).toBeGreaterThan(20);
+    expect(r.routes[1].load).toMatchObject({ load: 2500, capacity: 3000, over: false });
+    expect(r.left.map((l) => [l.id, l.why]).sort()).toEqual([[later, 'Due on a later day.'], [lost, 'Its address is not on the map yet.']].sort());
+    expect(await repo(Route).count()).toBe(0);
+    const blind = await routes.suggest(T, q, 'all', { drivers: false, vehicles: false, costs: false });
+    expect([blind.routes[0].driver, blind.routes[0].driverId, blind.routes[0].vehicle, JSON.stringify(blind.routes[0].why)]).toEqual([null, null, null, expect.not.stringMatching(/Musa|Emeka|KJA/)]);
+
+    const { id } = await routes.create(user, { ...q, shipmentIds: r.routes[0].shipmentIds, driverId: r.routes[0].driverId, vehicleId: truck, suggested: true }, 'all');
+    expect(await repo(Route).findOneBy({ id })).toMatchObject({ suggested: true, createdBy: user.userId });
+    const next = await routes.suggest(T, q, 'all', SEES);
+    expect([next.free, next.routes.map((x) => x.vehicleId)]).toEqual([{ vehicles: 1, drivers: 1 }, [van]]); // that crew has a route now
+    expect((await routes.suggest(T, q, [LEKKI], SEES)).routes).toEqual([]);
+    expect((await routes.suggest(T, { ...q, day: tomorrow }, 'all', SEES)).free).toEqual({ vehicles: 2, drivers: 2 });
+  });
+
   it('stays inside the business, the branches and what a person may see', async () => {
     const a = await north(5);
     const { id } = await routes.create(user, form([a]), 'all');

@@ -99,7 +99,7 @@ export class SettingsService {
 
   /** Every module with its on/off state, what it needs, and what needs it. */
   async listModules(tenantId: string) {
-    const enabled = await this.enabledKeys(tenantId);
+    const enabled = await this.enabledModules(tenantId);
     return MODULES.map((m) => ({
       key: m.key,
       name: m.name,
@@ -186,7 +186,7 @@ export class SettingsService {
 
   /** Used by ModuleGuard on routes marked @RequireModule(). */
   async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
-    return (await this.enabledKeys(tenantId)).has(key);
+    return (await this.enabledModules(tenantId)).has(key);
   }
 
   /** Where one person alone may not change stock: counts go through Stock counts (when on), and with loss reports on everything else is reported first. */
@@ -202,7 +202,8 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
-  private enabledKeys(tenantId: string): Promise<Set<string>> {
+  /** The features a business has, by key. */
+  enabledModules(tenantId: string): Promise<Set<string>> {
     return oncePerRequest(`features:${tenantId}`, async () => new Set((await this.tenantModules.find({ where: { tenantId, enabled: true } })).map((r) => r.moduleKey)));
   }
 
