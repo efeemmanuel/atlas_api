@@ -23,5 +23,5 @@ export const PROVIDERS: Record<string, ProviderDef> = {
   cloudinary: { kind: IntegrationKind.STORAGE, label: 'Cloudinary', settings: ['cloudName'], optionalSettings: ['folder'], secrets: ['apiKey', 'apiSecret'] },
   anthropic: { kind: IntegrationKind.AI, label: 'Anthropic (Claude)', settings: ['model'], secrets: ['apiKey'], example: { model: 'claude-sonnet-5-6' } },
   openai: { kind: IntegrationKind.AI, label: 'OpenAI', settings: ['model'], secrets: ['apiKey'], example: { model: 'gpt-5' } },
-  gemini: { kind: IntegrationKind.AI, label: 'Google Gemini', settings: ['model'], secrets: ['apiKey'], example: { model: 'gemini-2.5-flash' } },
+  gemini: { kind: IntegrationKind.AI, label: 'Google Gemini', settings: ['model'], secrets: ['apiKey'], example: { model: 'gemini-3.5-flash-lite' } },
 };
