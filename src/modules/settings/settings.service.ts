@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry } from './catalog';
-import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
+import { THEMES, UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
@@ -57,6 +57,7 @@ export class SettingsService {
   async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
     const current = await this.getOrganisation(user.tenantId);
 
+    if (dto.theme && dto.theme !== current.theme && !(await this.themesFor(user.tenantId)).includes(dto.theme)) throw SettingsErrors.themeNotInPlan();
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
     if (dto.timezone && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
 
@@ -113,6 +114,7 @@ export class SettingsService {
     const [row] = await this.dataSource.query(
       `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
               l.name AS plan,
+              CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' ELSE to_jsonb(l.themes) END AS themes,
               CASE WHEN s.limits ? 'maxUsers' THEN (s.limits->>'maxUsers')::int ELSE l.max_users END AS "maxUsers",
               CASE WHEN s.limits ? 'maxBranches' THEN (s.limits->>'maxBranches')::int ELSE l.max_branches END AS "maxBranches",
               (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.status <> 'deactivated')::int
@@ -122,7 +124,18 @@ export class SettingsService {
         WHERE t.id = $1`,
       [tenantId],
     );
-    return { packs: (row?.packs ?? []) as string[], plan: (row?.plan ?? null) as string | null, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { packs: (row?.packs ?? []) as string[], plan: (row?.plan ?? null) as string | null, themes: (row?.themes ?? null) as string[] | null, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+  }
+
+  /** The themes this business can choose from. */
+  async themesFor(tenantId: string): Promise<string[]> {
+    const { themes } = await this.getPlan(tenantId);
+    return THEMES.filter((t) => !themes || themes.includes(t));
+  }
+
+  /** What to show: its choice, or the first theme it still has if its plan no longer allows that one. The choice is kept for when it does. */
+  shownTheme(chosen: string, allowed: string[]) {
+    return allowed.includes(chosen) || !allowed.length ? chosen : allowed[0];
   }
 
   /** Refuses one more person (an open invitation holds a place) or one more active branch than the business may have. */

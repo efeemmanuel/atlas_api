@@ -1,4 +1,4 @@
-/** A plan: what a tenant pays, which features it may have, and how many users and branches. */
+/** A plan: what a tenant pays, which features and themes it may have, and how many users and branches. */
 import { Column, Entity, ValueTransformer } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { CatalogStatus } from './sector-pack.entity';
@@ -25,6 +25,10 @@ export class Plan extends BaseEntity {
   /** Features it allows. Null = every feature. */
   @Column({ type: 'text', array: true, nullable: true })
   features: string[] | null;
+
+  /** Themes a business on it can choose from. Null = every theme, also ones added later. */
+  @Column({ type: 'text', array: true, nullable: true })
+  themes: string[] | null;
 
   /** Null = no limit. */
   @Column({ name: 'max_users', type: 'int', nullable: true })

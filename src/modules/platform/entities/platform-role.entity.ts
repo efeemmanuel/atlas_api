@@ -17,4 +17,8 @@ export class PlatformRole extends BaseEntity {
   /** Keys from platform-permissions.ts. Empty for Super admin. */
   @Column({ type: 'jsonb', default: [] })
   permissions: string[];
+
+  /** Which version of the list it was saved with (0 = before versions). Older ones are brought up to date when the API starts. */
+  @Column({ name: 'permissions_version', type: 'int', default: 0 })
+  permissionsVersion: number;
 }

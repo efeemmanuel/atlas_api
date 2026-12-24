@@ -125,12 +125,14 @@ export class PlatformCatalogService implements OnModuleInit {
     const changes = sent(dto);
     const differs = (k: 'price' | 'currency' | 'period' | 'maxUsers' | 'maxBranches') => changes[k] !== undefined && changes[k] !== plan[k];
     const featuresDiffer = changes.features !== undefined && !(changes.features && plan.features ? sameSet(changes.features, plan.features) : changes.features === plan.features);
-    const matters = featuresDiffer || (['price', 'currency', 'period', 'maxUsers', 'maxBranches'] as const).some(differs);
+    const themesDiffer = changes.themes !== undefined && !(changes.themes && plan.themes ? sameSet(changes.themes, plan.themes) : changes.themes === plan.themes);
+    const matters = featuresDiffer || themesDiffer || (['price', 'currency', 'period', 'maxUsers', 'maxBranches'] as const).some(differs);
     await this.db.transaction(async (m) => {
       const users = matters ? await m.find(TenantSetup, { where: { planId: id }, lock: { mode: 'pessimistic_write' } }) : [];
       if (users.length && applyTo === 'new') {
         if (differs('currency') || differs('period')) throw PlatformErrors.copyInstead();
-        // Their price and limits stay too.
+        // Their price, limits and themes stay too.
+        if (themesDiffer) for (const s of users) if (!('themes' in s.limits)) s.limits = { ...s.limits, themes: plan.themes };
         for (const s of users) for (const k of ['price', 'maxUsers', 'maxBranches'] as const) if (differs(k) && !(k in s.limits)) s.limits = { ...s.limits, [k]: plan[k] };
       }
       await this.carryOver(m, users, applyTo, user.userId, () => m.update(Plan, id, changes).then(() => undefined));

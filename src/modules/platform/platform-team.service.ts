@@ -14,7 +14,7 @@ import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
 import { allowed, platformAccess, PlatformAccess } from './platform-access';
 import { PlatformAuthService } from './platform-auth.service';
-import { PLATFORM_KEYS, PLATFORM_PERMISSIONS, withNeeds } from './platform-permissions';
+import { PLATFORM_KEYS, PLATFORM_PERMISSIONS, PLATFORM_PERMISSIONS_VERSION, withNeeds } from './platform-permissions';
 import { PlatformErrors } from './platform.errors';
 
 @Injectable()
@@ -119,7 +119,7 @@ export class PlatformTeamService implements OnModuleInit {
 
   async createRole(user: AuthUser, dto: CreatePlatformRoleDto) {
     const permissions = await this.tickable(user, dto.permissions);
-    const saved = await this.saveRole(this.db.getRepository(PlatformRole).create({ name: dto.name, description: dto.description || null, permissions }));
+    const saved = await this.saveRole(this.db.getRepository(PlatformRole).create({ name: dto.name, description: dto.description || null, permissions, permissionsVersion: PLATFORM_PERMISSIONS_VERSION }));
     await this.record(user, 'platform.role_created', saved.id, { name: saved.name, permissions }, 'platform_role');
     return this.role(saved.id);
   }

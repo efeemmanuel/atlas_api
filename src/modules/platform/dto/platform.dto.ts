@@ -2,7 +2,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayUnique, IsArray, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
@@ -105,6 +105,10 @@ export class CreatePlanDto {
   @ApiPropertyOptional({ nullable: true, description: 'Null = every feature' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODULE_KEYS, { each: true })
   features?: string[] | null;
 
+  @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  themes?: string[] | null;
+
   @ApiPropertyOptional({ nullable: true, description: 'Null = no limit' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
 
@@ -128,6 +132,10 @@ export class OrderDto {
 // ------------------------------------------------------------------ tenants
 
 export class OwnLimitsDto {
+  @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  themes?: string[] | null;
+
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
 

@@ -9,6 +9,8 @@ export interface OwnLimits {
   maxUsers?: number | null;
   maxBranches?: number | null;
   price?: number;
+  /** Themes, for this business only. Null = every theme. */
+  themes?: string[] | null;
 }
 
 @Entity('tenant_setups')

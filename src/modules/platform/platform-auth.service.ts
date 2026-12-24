@@ -19,7 +19,7 @@ import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
 import { PlatformSession } from './entities/platform-session.entity';
 import { platformAccess } from './platform-access';
-import { STARTER_ROLES, SUPER_ADMIN } from './platform-permissions';
+import { PLATFORM_PERMISSIONS_VERSION, STARTER_ROLES, SUPER_ADMIN, upgradePlatform } from './platform-permissions';
 import { PlatformErrors } from './platform.errors';
 import { matchTotp, newTotpSecret, seal, unseal } from './totp';
 
@@ -97,16 +97,21 @@ export class PlatformAuthService {
     return { id, email: admin.email, fullName: admin.fullName, roles: roles.map((r) => r.name), isSuper, can };
   }
 
-  /** The starter roles, the first time; and Super admin for everyone who ran Atlas before there were roles. */
+  /** The starter roles, the first time; new permissions for roles from before them; and Super admin for everyone who ran Atlas before there were roles. */
   async ensureRoles(): Promise<PlatformRole> {
     return this.admins.manager.transaction(async (m) => {
       await m.query("SELECT pg_advisory_xact_lock(hashtext('platform_roles'))"); // two servers starting at once
       const found = await m.findOneBy(PlatformRole, { isSystem: true });
-      if (found) return found;
+      if (found) {
+        for (const r of await m.findBy(PlatformRole, { isSystem: false, permissionsVersion: LessThan(PLATFORM_PERMISSIONS_VERSION) })) {
+          await m.update(PlatformRole, r.id, { permissions: upgradePlatform(r.permissions, r.permissionsVersion), permissionsVersion: PLATFORM_PERMISSIONS_VERSION });
+        }
+        return found;
+      }
       const [top] = await m.save(PlatformRole, [
         { name: SUPER_ADMIN, description: 'Full access to everything on Atlas.', isSystem: true, permissions: [] },
         ...STARTER_ROLES.map((r) => ({ ...r, isSystem: false })),
-      ].map((r) => m.create(PlatformRole, r)));
+      ].map((r) => m.create(PlatformRole, { ...r, permissionsVersion: PLATFORM_PERMISSIONS_VERSION })));
       await m.query("UPDATE platform_admins SET role_ids = ARRAY[$1::uuid] WHERE role_ids = '{}'", [top.id]);
       return top;
     });

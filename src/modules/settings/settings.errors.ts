@@ -5,6 +5,8 @@ export const SettingsErrors = {
   limitReached: (kind: 'users' | 'branches', max: number) =>
     new ForbiddenException({ code: 'LIMIT_REACHED', message: `Your plan allows ${max} ${kind === 'users' ? (max === 1 ? 'person' : 'people') : max === 1 ? 'branch' : 'branches'}. Ask Atlas support for more.` }),
 
+  themeNotInPlan: () => new ForbiddenException({ code: 'THEME_NOT_IN_PLAN', message: 'This theme is not in your plan. Ask Atlas support to add it.' }),
+
   moduleDisabled: (module: string) =>
     new ForbiddenException({ code: 'MODULE_DISABLED', message: `The ${module} module is switched off for this business.` }),
 

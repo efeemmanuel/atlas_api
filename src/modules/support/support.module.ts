@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { SequencesModule } from '../../common/sequences/sequences.module';
 import { AccessModule } from '../access/access.module';
 import { AlertsModule } from '../alerts/alerts.module';
+import { BillingModule } from '../billing/billing.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { SettingsModule } from '../settings/settings.module';
 import { SupportMessage, SupportRead, SupportRequest } from './support.entity';
@@ -11,7 +12,7 @@ import { NotificationsController, PlatformSupportController, SupportController }
 import { SupportService } from './support.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([SupportRequest, SupportMessage, SupportRead]), AccessModule, AlertsModule, IntegrationsModule, SequencesModule, SettingsModule],
+  imports: [TypeOrmModule.forFeature([SupportRequest, SupportMessage, SupportRead]), AccessModule, AlertsModule, BillingModule, IntegrationsModule, SequencesModule, SettingsModule],
   controllers: [SupportController, PlatformSupportController, NotificationsController],
   providers: [SupportService],
 })

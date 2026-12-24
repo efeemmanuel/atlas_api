@@ -209,6 +209,32 @@ describe('Platform admin', () => {
       expect(await tenants.get(t.id)).toMatchObject({ use: { maxBranches: 2, maxUsers: 5 } });
     });
 
+    it('themes come with the plan, or are given to one business; a look it loses comes back with the plan', async () => {
+      const plan = await catalog.createPlan(efe, { name: 'Starter', price: 20000, themes: ['glass', 'clean'] });
+      const packIds = [(await pack('Distributor')).id];
+      expect(await code(bringIn({ setup: { packIds, planId: plan.id }, branding: { theme: 'tower' } }))).toBe('THEME_NOT_IN_PLAN');
+      const t = await bringIn({ setup: { packIds, planId: plan.id }, branding: { theme: 'clean' } });
+      const as = { ...efe, tenantId: t.id };
+      const look = async () => {
+        const allowed = await settings.themesFor(t.id);
+        return settings.shownTheme((await settings.getOrganisation(t.id)).theme, allowed);
+      };
+      expect(await settings.themesFor(t.id)).toEqual(['glass', 'clean']);
+      expect(await code(settings.updateOrganisation(as, { theme: 'tower' }))).toBe('THEME_NOT_IN_PLAN');
+
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { themes: ['tower', 'glass'] } });
+      await settings.updateOrganisation(as, { theme: 'tower' });
+      expect(await look()).toBe('tower');
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id });
+      expect(await look()).toBe('glass');
+      await settings.updateOrganisation(as, { theme: 'tower', animations: false }); // saving the rest of the page still works
+      await catalog.updatePlan(efe, plan.id, { themes: null, applyTo: 'all' });
+      expect(await look()).toBe('tower');
+
+      await catalog.updatePlan(efe, plan.id, { themes: ['glass'], applyTo: 'new' });
+      expect(await look()).toBe('tower'); // it keeps what it had
+    });
+
     it('one in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {
       const p = await catalog.createPack(efe, { name: 'Haulage', features: ['fleet'] });
       const t = await bringIn({ setup: { packIds: [p.id] } });

@@ -130,6 +130,7 @@ export class PlatformTenantsService {
     if (await this.db.getRepository(User).exists({ where: { email: dto.admin.email } })) throw EmployeeErrors.emailTaken(dto.admin.email);
     if (dto.admin.phone) this.settings.normalisePhone(dto.admin.phone, dto.country);
     await this.checkSetup(dto.setup);
+    await this.checkTheme(dto);
 
     const tenant = await this.save(user, dto);
     await this.audit.record({ tenantId: tenant.id, actorUserId: user.userId, action: 'platform.tenant_created', entityType: 'tenant', entityId: tenant.id, details: { name: tenant.name } });
@@ -281,6 +282,13 @@ export class PlatformTenantsService {
   private async setupOf(m: EntityManager, tenantId: string, lock = false): Promise<TenantSetup> {
     const found = await m.findOne(TenantSetup, { where: { tenantId }, ...(lock && { lock: { mode: 'pessimistic_write' as const } }) });
     return found ?? m.create(TenantSetup, { tenantId, packIds: [], planId: null, features: {}, limits: {} });
+  }
+
+  private async checkTheme(dto: CreateTenantDto) {
+    if (!dto.branding?.theme) return;
+    const plan = dto.setup.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.setup.planId }) : null;
+    const themes = dto.setup.limits?.themes !== undefined ? dto.setup.limits.themes : plan?.themes;
+    if (themes && !themes.includes(dto.branding.theme)) throw PlatformErrors.themeNotInPlan();
   }
 
   /** Packs and plan must exist; a retired one may stay but can't be newly given. */

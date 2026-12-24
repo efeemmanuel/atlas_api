@@ -17,6 +17,7 @@ import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { SupportController, PlatformSupportController } from '../support/support.controller';
 import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
+import { PlatformBillingController } from '../billing/billing.controller';
 import { PlatformSession } from './entities/platform-session.entity';
 import { platformAccess } from './platform-access';
 import { PlatformAuthService } from './platform-auth.service';
@@ -67,6 +68,17 @@ describe('Platform team and roles', () => {
     await team.deleteRole(ada, roles.Viewer);
     await team.onModuleInit();
     expect((await team.roles()).map((r) => r.name)).not.toContain('Viewer'); // a deleted one stays deleted
+  });
+
+  it('roles from before billing get it once, if they looked after plans', async () => {
+    const repo = db.getRepository(PlatformRole);
+    const [old, other] = await repo.save([{ name: 'Accounts', permissions: ['plans.view', 'plans.manage'], permissionsVersion: 0 }, { name: 'Helpers', permissions: ['support.view'], permissionsVersion: 0 }].map((r) => repo.create(r)));
+    await team.onModuleInit();
+    expect((await team.role(old.id)).permissions).toEqual(['plans.view', 'plans.manage', 'billing.view', 'billing.record', 'billing.manage']);
+    expect((await team.role(other.id)).permissions).toEqual(['support.view']);
+    await team.updateRole(ada, old.id, { permissions: ['plans.manage'] });
+    await team.onModuleInit();
+    expect((await team.role(old.id)).permissions).toEqual(['plans.view', 'plans.manage']); // taken away stays taken away
   });
 
   it('several roles add up, and a change applies at once', async () => {
@@ -151,7 +163,7 @@ describe('Platform team and roles', () => {
     };
 
     it('every platform route says what it needs, with a real permission', () => {
-      for (const c of [PlatformController, PlatformTeamController, PlatformSupportController]) {
+      for (const c of [PlatformController, PlatformTeamController, PlatformSupportController, PlatformBillingController]) {
         for (const h of Object.getOwnPropertyNames(c.prototype).filter((x) => x !== 'constructor')) {
           const fn = (c.prototype as any)[h];
           if (Reflect.getMetadata(IS_PUBLIC_KEY, fn)) continue;

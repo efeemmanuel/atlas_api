@@ -37,7 +37,7 @@ export class SettingsController {
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, modules] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId)]);
+    const [o, modules, themes] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -45,7 +45,9 @@ export class SettingsController {
       country: o.country,
       currency: o.currency,
       timezone: o.timezone,
-      theme: o.theme,
+      theme: this.settings.shownTheme(o.theme, themes),
+      /** Themes its plan allows. */
+      themes,
       show3d: o.show3d,
       animations: o.animations,
       /** Keys of the modules switched on, so the app can hide the rest. */

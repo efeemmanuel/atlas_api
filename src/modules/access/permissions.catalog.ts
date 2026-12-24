@@ -20,7 +20,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 1;
+export const PERMISSIONS_VERSION = 2;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -138,6 +138,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'tasks.view', area: 'Tasks', name: "View everyone's tasks", description: 'See the tasks of everyone in your branches. Your own are always shown.', module: null },
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
   { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
+
+  { key: 'billing.view', area: 'Atlas bills', name: 'View Atlas bills', description: 'See what this business pays for Atlas, its invoices, and get told when one is due.', module: null, from: ['settings.manage'], since: 2 },
+  { key: 'billing.pay', area: 'Atlas bills', name: 'Tell Atlas about a payment', description: 'Say an Atlas invoice was paid, with the date and reference.', module: null, from: ['settings.manage'], since: 2 },
 
   { key: 'support.use', area: 'Support', name: 'Contact Atlas support', description: 'Send Atlas a question or a problem, and read the replies to your own requests.', module: null },
   { key: 'support.all', area: 'Support', name: "See everyone's support requests", description: 'Read and reply to every request this business has sent to Atlas.', module: null },

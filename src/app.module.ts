@@ -25,6 +25,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
 import { CostsModule } from './modules/costs/costs.module';
+import { BillingModule } from './modules/billing/billing.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { CustodyModule } from './modules/custody/custody.module';
@@ -95,6 +96,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     TasksModule,
     SyncModule,
     SupportModule,
+    BillingModule,
     PlatformModule,
   ],
   controllers: [HealthController],

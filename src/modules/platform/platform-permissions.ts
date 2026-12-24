@@ -4,8 +4,13 @@
  *
  * The first five roles are made from STARTER_ROLES once; after that they are ordinary roles to edit or delete.
  * Super admin is the exception: it always holds everything.
+ *
+ * When you add one, raise PLATFORM_PERMISSIONS_VERSION and give it `since`; with `from`, roles that held that one get it too, once.
  */
-export interface PlatformPermission { key: string; area: string; name: string; description: string }
+export interface PlatformPermission { key: string; area: string; name: string; description: string; since?: number; from?: string }
+
+/** Roles remember the version they were last brought up to. */
+export const PLATFORM_PERMISSIONS_VERSION = 1;
 
 export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'businesses.view', area: 'Businesses', name: 'View businesses', description: 'See every business, how it is doing, its plan and its people. Also the Overview.' },
@@ -21,6 +26,10 @@ export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
 
   { key: 'plans.view', area: 'Plans', name: 'View plans', description: 'See the plans, their prices and limits.' },
   { key: 'plans.manage', area: 'Plans', name: 'Manage plans', description: 'Make, change, order, retire and delete plans, and set prices.' },
+
+  { key: 'billing.view', area: 'Billing', name: 'View billing', description: 'See every invoice, what is owed, what came in, and get the bell when a business says it has paid.', since: 1, from: 'plans.manage' },
+  { key: 'billing.record', area: 'Billing', name: 'Record payments', description: 'Mark money as received, and undo a payment recorded by mistake.', since: 1, from: 'plans.manage' },
+  { key: 'billing.manage', area: 'Billing', name: 'Manage invoices and billing settings', description: 'Start and stop billing a business, make, change, send and cancel invoices, and set the bank account, tax and reminders.', since: 1, from: 'plans.manage' },
 
   { key: 'support.view', area: 'Support', name: 'View support requests', description: 'Read what businesses ask Atlas, and get the bell when one comes in.' },
   { key: 'support.reply', area: 'Support', name: 'Answer support requests', description: 'Reply as Atlas and mark requests as solved.' },
@@ -41,9 +50,15 @@ export function withNeeds(keys: string[]): string[] {
   return PLATFORM_KEYS.filter((k) => all.has(k));
 }
 
+/** What a role saved at an older version should hold now. */
+export function upgradePlatform(held: string[], version: number) {
+  const added = PLATFORM_PERMISSIONS.filter((p) => (p.since ?? 0) > version && p.from && held.includes(p.from)).map((p) => p.key);
+  return withNeeds([...held, ...added]);
+}
+
 export const SUPER_ADMIN = 'Super admin';
 export const STARTER_ROLES: { name: string; description: string; permissions: string[] }[] = [
-  { name: 'Finance', description: 'Plans and prices, and suspending businesses that have not paid.', permissions: ['businesses.view', 'businesses.setup', 'businesses.suspend', 'plans.view', 'plans.manage', 'packs.view'] },
+  { name: 'Finance', description: 'Plans, invoices and payments, and suspending businesses that have not paid.', permissions: ['businesses.view', 'businesses.setup', 'businesses.suspend', 'packs.view', 'plans.view', 'plans.manage', 'billing.view', 'billing.record', 'billing.manage'] },
   { name: 'Support', description: 'Answers businesses, helps people sign in and looks inside without changing anything.', permissions: ['businesses.view', 'businesses.people', 'businesses.enter', 'support.view', 'support.reply'] },
   { name: 'Onboarding', description: 'Brings businesses in and sets them up.', permissions: ['businesses.view', 'businesses.create', 'businesses.setup', 'businesses.people', 'businesses.enter', 'businesses.work', 'packs.view', 'plans.view', 'support.view'] },
   { name: 'Viewer', description: 'Sees the platform screens and changes nothing.', permissions: PLATFORM_KEYS.filter((k) => k.endsWith('.view')) },
