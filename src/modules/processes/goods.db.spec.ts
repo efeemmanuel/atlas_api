@@ -45,6 +45,8 @@ import { Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, P
 import { PlansService } from './plans.service';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
+import { AnalyticsService } from '../analytics/analytics.service';
+import { WatchService } from './watch.service';
 import { MatchingScope } from '../matching/matching.dto';
 import { MatchingService, Sum } from '../matching/matching.service';
 
@@ -383,5 +385,121 @@ describe('Goods of a process (real database)', () => {
     r = await both(r, 417);
     r = await goods.close(ada, r.id, null);
     expect((await runs.get(ngozi, r.id, 'all')).counting!.flow).toMatchObject([{ expected: 731, came: 729, out: 312, left: 417 }]);
+  });
+
+  describe('what the past says', () => {
+    let watch: WatchService, week: string, runNo = 0;
+    const DAY = 86_400_000;
+    const at = (days: number) => new Date(Date.now() + days * DAY);
+    const plain = (days: number) => at(days).toISOString().slice(0, 10);
+    /** A closed process of long ago: opened, in after `inDays`, counted a day later, closed. */
+    const closed = async (began: Date, o: { inDays?: number; came?: number; missing?: number; short?: number; branchId?: string; process?: string } = {}) => {
+      const { inDays = 2, came = 100, missing = 0, short = 0, branchId = LAG, process = week } = o, r = (e: any) => db.getRepository<any>(e), t = (d: number) => new Date(+began + d * DAY);
+      const run = await r(ProcessRun).save({ tenantId: T, number: `OLD-${++runNo}`, processId: process, versionId: randomUUID(), branchId, title: 'Rice', status: 'done', hasGoods: true, begunAt: began, finishedAt: t(inDays + 1), goods: [], startedBy: tunde.userId });
+      const [a, b] = await r(ProcessRunStep).save([['Goods come in', 0, inDays], ['Count', inDays, inDays + 1]].map(([name, from, to], position) => ({ tenantId: T, runId: run.id, position, name, status: 'done', startedAt: t(from as number), doneAt: t(to as number) })));
+      const line = (expected: number, counted: number) => [{ productId: rice.id, name: rice.name, unit: 'CTN', batched: false, expires: false, expected, counted }];
+      const base = { tenantId: T, runId: run.id, status: 'approved', locationId: branchId === LAG ? lagos.id : abuja.id, branchId };
+      await r(ProcessCount).save([{ ...base, stepId: a.id, kind: 'in', lines: line(came + short, came), countedAt: t(inDays - 0.25), approvedAt: t(inDays) }, { ...base, stepId: b.id, kind: 'count', lines: line(came, came - missing), countedAt: t(inDays + 0.75), approvedAt: t(inDays + 1), ...(missing && { rounds: [{ lines: [], by: null, at: '', sentBackBy: '', why: 'Again' }] }) }]);
+      return run;
+    };
+    const goodsOut = (product: Product, perDay: number, days: number) => db.getRepository(DayTotal).save(Array.from({ length: days }, (_, i) => ({ tenantId: T, source: 'test', day: plain(-1 - i), kind: 'stock.issue', branchId: LAG, productId: product.id, count: 1, quantity: -perDay, amount: 0 })) as any);
+    const says = (x: { says: { key: string }[] }) => x.says.map((y) => y.key.split(':')[0]);
+
+    beforeAll(async () => {
+      const access: any = { getAccess: async (_t: string, u: string) => held.get(u) };
+      watch = new WatchService(db, runs, access, { isModuleEnabled: async () => true } as any, new AnalyticsService(db));
+      const p = await (runs as any).processes.create(ada, { name: 'Weekly rice', steps: [{ name: 'Goods come in', goods: 'in' }, { name: 'Count', goods: 'count' }] });
+      await (runs as any).processes.decide(tunde, p.id, p.versions[0].id, true, null);
+      week = p.id;
+    });
+    const fresh = async (planned = 100, more: object = {}) => { const d = await draft(planned, { processId: week, ...more }); return runs.begin(ada, d.id, 'all'); };
+
+    it('says nothing it cannot know: no past, no times', async () => {
+      const r = await fresh();
+      const x = await watch.of(ada, r.id, 'all');
+      expect(x.finish).toEqual({ at: null, unknown: ['Goods come in', 'Count'], past: 0 });
+      expect(says(x)).toEqual([]);
+      await runs.cancel(ada, r.id, 'Only a test', 'all');
+    });
+
+    it('when it should finish, which step takes long, and what is waiting', async () => {
+      for (const d of [-40, -33, -26]) await closed(at(d), { missing: 1 });
+      const r = await fresh(100, { dueOn: plain(1) });
+      let x = await watch.of(ada, r.id, 'all');
+      expect(+x.finish!.at!).toBeCloseTo(+at(3), -5); // two days to come in, one to count
+      expect(x).toMatchObject({ finish: { unknown: [], past: 3 }, steps: [{ usual: 2 * 1440, times: 3 }, { usual: 1440, times: 3 }] });
+      expect(x.says[0]).toMatchObject({ key: 'late', tone: 'warn', text: expect.stringMatching(/, 2 days late\.$/) });
+      // Four days at a step that takes two; the rest still takes its day.
+      await db.query(`UPDATE process_run_steps SET started_at = now() - interval '4 days' WHERE run_id = $1 AND position = 0`, [r.id]);
+      await db.query(`UPDATE process_runs SET due_on = NULL WHERE id = $1`, [r.id]);
+      x = await watch.of(ada, r.id, 'all');
+      expect(+x.finish!.at!).toBeCloseTo(+at(1), -5);
+      expect(x.says).toEqual([expect.objectContaining({ key: expect.stringMatching(/^slow/), why: '4 days so far. It usually takes 2 days, going by the last 3.' })]); // Ada could still count these goods
+      expect((await watch.of(halima, r.id, 'all')).says.at(-1)).toMatchObject({ key: 'watch', why: expect.stringContaining('3 of the last 3 counts') });
+      await count(r, 100);
+      await db.query(`UPDATE process_counts SET counted_at = now() - interval '5 hours' WHERE run_id = $1`, [r.id]);
+      expect(says(await watch.of(ada, r.id, 'all'))).toContain('approve');
+    });
+
+    it('compares what is missing with what usually is, and never tells whoever only counts', async () => {
+      const r = await fresh();
+      let y = await both(await runs.get(ada, r.id, 'all'), 100);
+      y = await both(y, 90, { gapReason: 'Not there', payer: 'business' });
+      const x = await watch.of(halima, r.id, 'all');
+      expect(x.loss).toEqual({ came: 100, missing: 10, share: 0.1, usual: 0.01, past: 3 });
+      expect(x.says[0]).toMatchObject({ key: 'loss', tone: 'bad', text: 'More is missing than usual: 10% of what came in.', why: 'In the last 3 of these it was 1%.' });
+      expect(x.next).toBeNull(); // Halima may not see stock
+      const ngozi = { ...bisi, userId: randomUUID() };
+      held.set(ngozi.userId, new Map(['processes.view', 'processes.count', 'inventory.view'].map((k) => [k, 'all' as const])));
+      expect(await watch.of(ngozi, r.id, 'all')).toMatchObject({ loss: null, next: null, says: [] });
+      await expect(watch.of(ada, r.id, [ABJ])).rejects.toMatchObject(code('RUN_NOT_FOUND'));
+    });
+
+    it('when to start the next batch, and how much', async () => {
+      const beans = await db.getRepository(Product).save({ tenantId: T, sku: 'BEANS', name: 'Beans 5kg', unitCode: 'CTN' } as any) as any as Product;
+      let r = await runs.begin(ada, (await draft(300, { processId: week }, beans)).id, 'all');
+      r = await both(r, 300);
+      held.get(halima.userId)!.set('inventory.view', [LAG]);
+      const next = async () => (await watch.of(halima, r.id, 'all')).next![0];
+      expect(await next()).toMatchObject({ free: 300, coming: 0, perWeek: null, startBy: null });
+      // 10 a day for 28 days: 70 a week, so 300 lasts 30 days.
+      await goodsOut(beans, 10, 28);
+      const n = await next(), today = (await new AnalyticsService(db).context(T, 'all', {})).today;
+      const plus = (d: number) => new Date(Date.parse(today) + d * DAY).toISOString().slice(0, 10);
+      const takes = Math.ceil(n.takesDays!);
+      expect(n).toMatchObject({ perWeek: 70, runsOutOn: plus(30), startBy: plus(30 - takes - 2), quantity: 280, lastsDays: 28 });
+      expect((await watch.of(halima, r.id, 'all')).says.at(-1)).toMatchObject({ key: `next:${beans.id}`, tone: 'info', text: expect.stringContaining('Start the next batch of Beans 5kg by') });
+      // One that is already drafted counts as on its way.
+      await draft(70, { processId: week }, beans);
+      expect(await next()).toMatchObject({ coming: 70, runsOutOn: plus(37) });
+    });
+
+    it('adds closed processes up for analytics, by branch and by day', async () => {
+      const long = new Date('2025-03-10T10:00:00Z');
+      await closed(long, { missing: 5, short: 3 });
+      await closed(long, { inDays: 4, missing: 0 });
+      await closed(long, { inDays: 6, came: 200, missing: 1 });
+      await closed(long, { inDays: 1, branchId: ABJ, missing: 50 });
+      const c = (branches: string[] | null, from = '2025-03-01', to = '2025-03-31') => ({ since: '2025-01-01', comparable: true, tenantId: T, currency: 'NGN', timezone: 'Africa/Lagos', today: to, period: { from, to }, before: { from: '2025-02-01', to: '2025-02-28' }, by: 'day' as const, branches });
+      const x = await watch.summary(c([LAG]), true);
+      expect(x.now).toMatchObject({ closed: 3, days: 5, counts: 6, recounted: 2, approveHours: 6, came: 400, missing: 6, short: 3, share: 0.015 });
+      expect(x.before).toMatchObject({ closed: 0, days: null, share: null });
+      expect(x.templates).toMatchObject([{ id: week, closed: 3, missing: 6 }]);
+      expect(x.steps).toMatchObject([{ step: 'Goods come in', times: 3, minutes: 4 * 1440, planned: null }, { step: 'Count', minutes: 1440 }]);
+      expect(x.places).toEqual([{ id: lagos.id, name: 'Lagos Main', counts: 3, short: 2, missing: 6 }]);
+      expect((await watch.summary(c(null), true)).now).toMatchObject({ closed: 4, missing: 56 });
+      expect((await watch.summary({ ...c(null), tenantId: OTHER }, true)).now).toMatchObject({ closed: 0, came: 0 });
+      // The last day counts whole, the day after doesn't.
+      expect((await watch.summary(c([LAG], '2025-03-01', '2025-03-13'), true)).now.closed).toBe(1);
+      // Only the branches where every right holds.
+      const may = (more: [string, any][]) => { const u = { ...bisi, userId: randomUUID() }; held.set(u.userId, new Map([['analytics.view', 'all'], ['analytics.stock', 'all'], ['processes.view', [LAG, ABJ]], ...more] as any)); return u; };
+      const q = { from: '2025-03-01', to: '2025-03-31' } as any;
+      expect((await watch.figures(may([]), q)).now.closed).toBe(4);
+      expect((await watch.figures(may([]), q, [ABJ])).now.closed).toBe(1);
+      expect((await watch.figures(may([['analytics.view', [LAG]], ['processes.view', [ABJ]]]), q)).now.closed).toBe(0);
+      const without = await watch.summary(c([LAG]), false);
+      expect(without.places).toBeNull();
+      expect(JSON.stringify(without)).not.toMatch(/missing|came|share/);
+    });
   });
 });
