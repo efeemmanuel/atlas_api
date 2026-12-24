@@ -150,7 +150,7 @@ export class PlatformController {
   get(@Id() id: string) {
     return this.tenants.get(id);
   }
-  @PlatformCan('businesses.view') @Get('tenants/:id/insights')
+  @PlatformCan('businesses.analytics') @Get('tenants/:id/insights')
   @ApiOperation({ summary: 'How it is doing: figures over time against the period before, health, features in use, branches and people' })
   insightsOf(@Id() id: string, @Query() q: InsightsQuery) {
     return this.insights.get(id, q);

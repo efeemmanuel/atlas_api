@@ -153,6 +153,20 @@ describe('Platform team and roles', () => {
     const works = await keys(await join('Onboarding'));
     expect(works).toContain('orders.create');
     expect(works.filter((k) => k.startsWith('support.'))).toEqual([]); // can't speak for Atlas
+    expect([...looks, ...works]).not.toContain('analytics.view');
+  });
+
+  it('analytics is a permission of its own: seeing or entering a business does not give it', async () => {
+    for (const r of STARTER_ROLES) expect(r.permissions).not.toContain('businesses.analytics');
+    const role = await team.createRole(ada, { name: 'Analyst', permissions: ['businesses.analytics', 'businesses.enter'] });
+    expect(role.permissions).toEqual(['businesses.view', 'businesses.analytics', 'businesses.enter']);
+    const made = await db.getRepository(PlatformAdmin).save({ email: 'zainab.musa@atlas.example.com', fullName: 'Zainab Musa', passwordHash: 'x', roleIds: [role.id] });
+    expect([...(await access.getAccess(TENANT, made.id)).keys()]).toContain('analytics.view');
+    // A role from before it was split off does not get it by itself.
+    const old = await db.getRepository(PlatformRole).save({ name: 'Old lookers', permissions: ['businesses.view'], permissionsVersion: 1 });
+    await team.onModuleInit();
+    expect((await team.role(old.id)).permissions).toEqual(['businesses.view']);
+    await db.getRepository(PlatformRole).delete(old.id);
   });
 
   describe('the guard', () => {
@@ -177,6 +191,7 @@ describe('Platform team and roles', () => {
     it('lets each role through its own doors only', async () => {
       const finance = await join('Finance'), support = await join('Support'), onboarding = await join('Onboarding');
       await expect(call(PlatformController, 'updatePlan', finance, 'PATCH')).resolves.toBe(true);
+      expect(await code(call(PlatformController, 'insightsOf', finance))).toBe('PERMISSION_DENIED');
       expect(await code(call(PlatformController, 'updatePlan', support, 'PATCH'))).toBe('PERMISSION_DENIED');
       expect(await code(call(PlatformSupportController, 'reply', finance, 'POST'))).toBe('PERMISSION_DENIED');
       expect(await code(call(PlatformTeamController, 'list', finance))).toBe('PERMISSION_DENIED');

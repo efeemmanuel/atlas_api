@@ -147,7 +147,7 @@ describe('Platform admin', () => {
       const { user } = await join(t.email);
       expect(user.isOwner).toBe(true);
       expect((await access.getAccess(t.id, user.id)).get('settings.manage')).toBe('all');
-      expect(await tenants.get(t.id)).toMatchObject({ state: 'active', people: 1, owner: { email: t.email }, month: { orders: 0, shipments: 0 } });
+      expect(await tenants.get(t.id)).toMatchObject({ state: 'active', people: 1, owner: { email: t.email } });
     });
 
     it('a second administrator does not become an owner', async () => {

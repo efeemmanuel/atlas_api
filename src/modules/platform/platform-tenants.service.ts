@@ -112,17 +112,11 @@ export class PlatformTenantsService {
     const [row] = await this.db.query(`SELECT * FROM (${TENANTS}) t WHERE id = $1`, [id]);
     if (!row) throw PlatformErrors.tenantNotFound();
     const setup = await this.setupOf(this.db.manager, id);
-    const [month] = await this.db.query(
-      `SELECT (SELECT count(*) FROM orders WHERE tenant_id = $1 AND created_at >= s.at)::int AS orders,
-              (SELECT count(*) FROM shipments WHERE tenant_id = $1 AND created_at >= s.at)::int AS shipments
-         FROM (SELECT date_trunc('month', now() AT TIME ZONE o.timezone) AT TIME ZONE o.timezone AS at FROM organisation_settings o WHERE o.tenant_id = $1) s`,
-      [id],
-    );
     const [owner] = await this.db.query(`SELECT id, full_name AS "fullName", email, phone FROM users WHERE tenant_id = $1 AND is_owner ORDER BY created_at LIMIT 1`, [id]);
     const { packs: _names, plan: _plan, ...use } = await this.settings.getPlan(id);
     const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup));
     const { prices: extraPrices = {}, ...limits } = setup.limits;
-    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use, month: month ?? { orders: 0, shipments: 0 } };
+    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
   }
 
   // ================================================================== create
