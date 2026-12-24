@@ -3,7 +3,8 @@
  *
  * A handover is one step where goods change hands (production → store, transfer out, transfer in,
  * shipment loading). A maker counts, a different checker counts blind; stock moves only when the
- * two counts agree. A difference opens a recount round for both. Every count is kept.
+ * two counts agree. A difference opens a recount round for both; if it stays, a supervisor's count can settle it
+ * (settings: supervisorAfter). Every count is kept.
  *
  * custody_chain: each confirmed handover and each delivery custody record gets a fingerprint
  * (SHA-256 of its content + the previous fingerprint), so a direct database edit shows up.
@@ -21,6 +22,8 @@ export enum HandoverStage {
 export enum HandoverStatus {
   AWAITING_CHECK = 'awaiting_check',
   RECOUNT = 'recount',
+  /** The two counts stayed different: a third person counts, and that count decides. */
+  NEEDS_SUPERVISOR = 'needs_supervisor',
   CONFIRMED = 'confirmed',
   CANCELLED = 'cancelled',
 }
@@ -36,10 +39,20 @@ export interface HandoverLine {
   agreed?: number;
 }
 
+export interface Pick {
+  userId: string;
+  at: string;
+  /** Why the person before was let go. */
+  why?: 'late' | 'asked' | null;
+  note?: string | null;
+  /** Who asked for somebody else. */
+  by?: string | null;
+}
+
 @Entity('handovers')
 @Index(['tenantId', 'number'], { unique: true })
 // One open handover per step of a transfer or shipment.
-@Index(['tenantId', 'stage', 'sourceId'], { unique: true, where: "status IN ('awaiting_check','recount') AND source_id IS NOT NULL" })
+@Index(['tenantId', 'stage', 'sourceId'], { unique: true, where: "status IN ('awaiting_check','recount','needs_supervisor') AND source_id IS NOT NULL" })
 export class Handover extends TenantBaseEntity {
   /** HND-00001 */
   @Column({ length: 20 })
@@ -84,6 +97,31 @@ export class Handover extends TenantBaseEntity {
   @Column({ name: 'checker_id', type: 'uuid', nullable: true })
   checkerId: string | null;
 
+  /** Who Atlas picked to check, by chance; null = anyone who may. */
+  @Column({ name: 'picked_id', type: 'uuid', nullable: true })
+  pickedId: string | null;
+
+  @Column({ name: 'picked_at', type: 'timestamptz', nullable: true })
+  pickedAt: Date | null;
+
+  /** Everyone picked so far, and why somebody else was. */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  picks: Pick[];
+
+  /** Everyone was asked and nobody came: the supervisors have been told. */
+  @Column({ name: 'nobody_left_at', type: 'timestamptz', nullable: true })
+  nobodyLeftAt: Date | null;
+
+  @Column({ name: 'supervisor_id', type: 'uuid', nullable: true })
+  supervisorId: string | null;
+
+  @Column({ name: 'supervisor_note', type: 'varchar', length: 500, nullable: true })
+  supervisorNote: string | null;
+
+  /** What was counted: its batches, transfer, shipment and production record. Finds who counted the same goods elsewhere. */
+  @Column({ type: 'uuid', array: true, default: () => "'{}'" })
+  goods: string[];
+
   /** Line numbers that differed in the last compared round (never the figures). */
   @Column({ name: 'mismatched_lines', type: 'jsonb', default: () => "'[]'" })
   mismatchedLines: number[];
@@ -121,9 +159,8 @@ export class HandoverCount {
   @Column({ type: 'int' })
   round: number;
 
-  /** maker / checker */
   @Column({ length: 10 })
-  role: 'maker' | 'checker';
+  role: 'maker' | 'checker' | 'supervisor';
 
   @Column({ name: 'user_id', type: 'uuid' })
   userId: string;

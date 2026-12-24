@@ -26,6 +26,13 @@ export interface OperationalSettings {
   checkTransferDispatch: boolean;
   checkTransferReceive: boolean;
   checkShipmentLoading: boolean;
+  /** Nobody counts the same goods at two stages. */
+  countStagesApart: boolean;
+  /** Atlas picks who checks, by chance; if they don't come, somebody else after this many minutes. */
+  pickChecker: boolean;
+  repickMinutes: number;
+  /** A supervisor settles it after so many differences between the two counts. 0 = they recount until they agree. */
+  supervisorAfter: number;
   /** Messages to customers about their deliveries: on or off, the usual way, and when. */
   customerUpdates: boolean;
   customerUpdatesBy: 'email' | 'sms' | 'whatsapp';
@@ -45,6 +52,10 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   checkTransferDispatch: false,
   checkTransferReceive: false,
   checkShipmentLoading: false,
+  countStagesApart: false,
+  pickChecker: false,
+  repickMinutes: 30,
+  supervisorAfter: 0,
   customerUpdates: false,
   customerUpdatesBy: 'email',
   customerUpdatesWhen: [...UPDATE_MOMENTS],

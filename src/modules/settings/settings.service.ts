@@ -82,6 +82,7 @@ export class SettingsService {
       updated.contactPhone = this.normalisePhone(contactPhone, updated.country);
     }
 
+    const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
     const saved = await this.orgSettings.save(updated);
     await this.audit.record({
       tenantId: user.tenantId,
@@ -89,7 +90,7 @@ export class SettingsService {
       action: 'settings.organisation_updated',
       entityType: 'organisation_settings',
       entityId: user.tenantId,
-      details: { fields: Object.keys(sent) },
+      details: { fields: Object.keys(sent), ...(Object.keys(rules).length && { rules }) },
     });
     return saved;
   }
@@ -238,4 +239,9 @@ export class SettingsService {
 /** Removes keys whose value is undefined (fields the client didn't send). */
 function withoutUndefined<T extends object>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+}
+
+/** Which yes/no rules changed, from what to what. */
+export function changedRules(before: OperationalSettings, after: OperationalSettings): Record<string, { from: unknown; to: unknown }> {
+  return Object.fromEntries((Object.keys(after) as (keyof OperationalSettings)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).map((k) => [k, { from: before[k], to: after[k] }]));
 }

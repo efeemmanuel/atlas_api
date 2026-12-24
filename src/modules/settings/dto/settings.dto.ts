@@ -32,6 +32,10 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
   @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;
   @ApiPropertyOptional({ description: 'Shipment loading needs a maker and a checker' }) @IsOptional() @IsBoolean() checkShipmentLoading?: boolean;
+  @ApiPropertyOptional({ description: 'Nobody counts the same goods at two stages' }) @IsOptional() @IsBoolean() countStagesApart?: boolean;
+  @ApiPropertyOptional({ description: 'Atlas picks who checks a count, by chance' }) @IsOptional() @IsBoolean() pickChecker?: boolean;
+  @ApiPropertyOptional({ example: 30, description: 'Pick somebody else when the first has not counted after this many minutes' }) @IsOptional() @IsInt() @Min(5) @Max(1440) repickMinutes?: number;
+  @ApiPropertyOptional({ example: 2, description: 'A supervisor settles it after so many differences; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(2) supervisorAfter?: number;
   @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
   @ApiPropertyOptional({ enum: ['email', 'sms', 'whatsapp'] }) @IsOptional() @IsIn(['email', 'sms', 'whatsapp']) customerUpdatesBy?: 'email' | 'sms' | 'whatsapp';
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];

@@ -8,10 +8,10 @@ export const CustodyErrors = {
   samePerson: () =>
     new ForbiddenException({ code: 'SAME_PERSON', message: 'The checker must be a different person from the maker.' }),
   notYourTurn: (why: string) => new ConflictException({ code: 'NOT_YOUR_TURN', message: why }),
-  countsDiffer: (number: string, lines: number[], round: number) =>
+  countsDiffer: (number: string, lines: number[], round: number, supervisor = false) =>
     new ConflictException({
       code: 'COUNTS_DIFFER',
-      message: `The counts on ${number} don't match on line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}. Both of you recount (round ${round}).`,
+      message: `The counts on ${number} don't match on line${lines.length > 1 ? 's' : ''} ${lines.join(', ')}. ${supervisor ? 'A supervisor now counts them too.' : `Both of you recount (round ${round}).`}`,
       lines,
       round,
     }),
@@ -22,5 +22,15 @@ export const CustodyErrors = {
   stepNotOpen: (number: string, status: string) =>
     new ConflictException({ code: 'STEP_NOT_OPEN', message: `${number} is ${status.replace('_', ' ')}; this step isn't open for it.` }),
   alreadyOpen: () => new ConflictException({ code: 'HANDOVER_ALREADY_OPEN', message: 'There is already an open handover for this step.' }),
+  countedBefore: (number: string, stage: string) =>
+    new ForbiddenException({ code: 'COUNTED_BEFORE', message: `You counted these goods before, on ${number} (${stage}). Somebody else has to count them here.` }),
+  driverCantCount: () => new ForbiddenException({ code: 'DRIVER_CANT_COUNT', message: 'You drive these goods, so somebody else has to count them.' }),
+  noChecker: () =>
+    new ConflictException({ code: 'NO_CHECKER', message: 'Nobody else can check this count now: they are away, counted these goods before, or have no right to check here. Ask an administrator to give one more person "Check handovers".' }),
+  supervisorOnly: () => new ForbiddenException({ code: 'SUPERVISOR_ONLY', message: 'The counts differed, so only somebody who settles counts, and took no part in this one, can cancel it.' }),
+  cantSettle: (why: string) => new ForbiddenException({ code: 'CANT_SETTLE', message: why }),
+  cantSwap: () => new ForbiddenException({ code: 'CANT_SWAP', message: 'Only the person picked, or somebody who settles counts, can ask for somebody else.' }),
+  swapTooLate: () => new ConflictException({ code: 'SWAP_TOO_LATE', message: 'Nobody is waiting to be picked on this handover.' }),
+  reasonRequired: () => new BadRequestException({ code: 'REASON_REQUIRED', message: 'Say why, in a few words.' }),
   cancelReasonRequired: () => new BadRequestException({ code: 'CANCEL_REASON_REQUIRED', message: 'Give a reason for cancelling.' }),
 };

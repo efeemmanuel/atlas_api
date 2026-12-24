@@ -23,6 +23,6 @@ export const SettingsErrors = {
   checkRequired: () =>
     new ConflictException({
       code: 'CHECK_REQUIRED',
-      message: 'This step needs a maker and a checker. Start a handover (POST /handovers) instead.',
+      message: 'Two people must count the goods at this step. Start a handover instead.',
     }),
 };

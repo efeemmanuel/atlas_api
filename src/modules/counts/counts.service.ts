@@ -13,6 +13,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { plainDay } from '../staff/away.service';
 import { AccessService, BranchScope } from '../access/access.service';
+import { HOLDERS } from '../access/holders';
 import { AdjustmentsService } from '../inventory/adjustments.service';
 import { qty } from '../inventory/inventory.errors';
 import { round3 } from '../inventory/stock.service';
@@ -419,7 +420,3 @@ export class CountsService {
     return this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: `stock_count.${what}`, entityType: 'stock_count', entityId: c.id, details: { number: c.number, ...details } });
   }
 }
-
-/** People whose role holds permission $2 in branch $3 of business $1. */
-const HOLDERS = `FROM users u JOIN role_assignments a ON a.user_id = u.id AND a.tenant_id = u.tenant_id JOIN roles r ON r.id = a.role_id
-  WHERE u.tenant_id = $1 AND u.status = 'active' AND (r.is_system OR r.permissions ? $2) AND (a.scope_type = 'tenant' OR $3::uuid = ANY(a.branch_ids))`;

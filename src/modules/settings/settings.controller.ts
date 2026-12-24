@@ -15,17 +15,21 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { SettingsService } from './settings.service';
+import { changedRules, SettingsService } from './settings.service';
 
 @ApiTags('Settings')
 @ApiBearerAuth()
 @Controller()
 export class SettingsController {
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly jobs: JobsService,
+  ) {}
 
   @Get('settings/organisation')
   @RequirePermission('settings.view')
@@ -63,6 +67,8 @@ export class SettingsController {
         transferReceive: !!o.settings.checkTransferReceive,
         shipmentLoading: !!o.settings.checkShipmentLoading,
       },
+      /** How those counts are done. */
+      counting: { apart: !!o.settings.countStagesApart, pick: !!o.settings.pickChecker, supervisor: (o.settings.supervisorAfter ?? 0) > 0 },
     };
   }
 
@@ -71,8 +77,13 @@ export class SettingsController {
   @ApiOperation({ summary: 'Update the business profile. Send only the fields to change.' })
   @ApiBadRequestResponse({ description: 'INVALID_PHONE, INVALID_CURRENCY, INVALID_TIMEZONE or validation errors' })
   @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
-  updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
-    return this.settings.updateOrganisation(user, dto);
+  async updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
+    const before = await this.settings.getOperational(user.tenantId);
+    const saved = await this.settings.updateOrganisation(user, dto);
+    // Chain of custody tells the owners when counting is made less strict.
+    const rules = changedRules(before, await this.settings.getOperational(user.tenantId));
+    if (Object.keys(rules).length) await this.jobs.add('custody.rules_changed', { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
+    return saved;
   }
 
   @Patch('settings/appearance')

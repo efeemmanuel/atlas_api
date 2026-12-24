@@ -279,8 +279,8 @@ export class DashboardService {
 
   private async handovers({ tenantId, branches, from, to }: Args) {
     const [r] = await this.q(
-      `SELECT count(*) FILTER (WHERE status IN ('awaiting_check','recount'))::int AS waiting,
-              count(*) FILTER (WHERE status = 'recount')::int AS recount,
+      `SELECT count(*) FILTER (WHERE status IN ('awaiting_check','recount','needs_supervisor'))::int AS waiting,
+              count(*) FILTER (WHERE status IN ('recount','needs_supervisor'))::int AS recount,
               count(*) FILTER (WHERE status = 'confirmed' AND round > 1 AND confirmed_at::date BETWEEN $3 AND $4)::int AS confirmed_after_recount
          FROM handovers WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2))`,
       [tenantId, branches, from, to],
