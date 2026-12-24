@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 3;
+export const PERMISSIONS_VERSION = 4;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -47,6 +47,15 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'employees.deactivate', area: 'Employees', name: 'Deactivate employees', description: 'Stop a person signing in, or let them back in.', module: null },
   { key: 'employees.import', area: 'Employees', name: 'Import employees', description: 'Add or deactivate many people at once from a spreadsheet.', module: null, from: ['employees.invite', 'employees.deactivate'] },
   { key: 'employees.export', area: 'Employees', name: 'Save employees to a file', description: 'Download employees as an Excel or CSV file. Each download is recorded.', module: null, since: 3, needs: ['employees.view'] },
+
+  // Asking for leave, going out of office and deciding about the people under you need no permission: everyone has those.
+  { key: 'staff.view', area: 'Staff', name: 'View the staff directory', description: 'See every department and team, who reports to whom, and who is away.', module: 'staff', since: 4 },
+  { key: 'staff.manage', area: 'Staff', name: 'Manage departments, teams and line managers', description: "Make departments and teams, and set each person's job, place and line manager.", module: 'staff', since: 4, needs: ['staff.view'] },
+  { key: 'staff.export', area: 'Staff', name: 'Save the staff directory to a file', description: 'Download it as an Excel or CSV file. Each download is recorded.', module: 'staff', since: 4, needs: ['staff.view'] },
+  { key: 'leave.view', area: 'Leave', name: "View everyone's leave", description: 'See all leave requests, balances and the leave calendar. Reasons stay with those who decide.', module: 'staff', since: 4 },
+  { key: 'leave.approve', area: 'Leave', name: "Approve anyone's leave", description: 'Decide about leave of the whole business, never about your own. Line managers decide about their own people without this.', module: 'staff', since: 4, needs: ['leave.view'] },
+  { key: 'leave.setup', area: 'Leave', name: 'Set up leave', description: 'Kinds of leave, days a year (also for one person), working days and public holidays.', module: 'staff', since: 4, needs: ['leave.view'] },
+  { key: 'leave.export', area: 'Leave', name: 'Save leave to a file', description: 'Download leave requests as an Excel or CSV file. Each download is recorded.', module: 'staff', since: 4, needs: ['leave.view'] },
 
   { key: 'roles.view', area: 'Roles', name: 'View roles', description: 'See the roles and what each one allows.', module: null },
   { key: 'roles.manage', area: 'Roles', name: 'Create and edit roles', description: 'Make roles and choose what they allow. Give this only to people you trust with everything.', module: null },
@@ -183,7 +192,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'inventory.verify', 'processes.approve', 'leave.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs)$/.test(key) ? 'see' : 'change';
 

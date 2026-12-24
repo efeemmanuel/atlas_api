@@ -13,6 +13,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
+import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateTaskDto, ListTasksQuery, UpdateTaskDto } from './dto/task.dto';
 import { Task, TaskPriority, TaskStatus } from './task.entity';
@@ -40,6 +41,7 @@ export class TasksService {
     private readonly sequences: SequencesService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
+    private readonly notices: NoticesService,
   ) {}
 
   /** The business's date today, as YYYY-MM-DD. */
@@ -197,7 +199,15 @@ export class TasksService {
       await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'task.created', entityType: 'task', entityId: saved.id, details: { number, assigneeId: saved.assigneeId } }, m);
       return saved;
     });
+    await this.tellAssignee(user, task);
     return task;
+  }
+
+  /** The person a task is given to hears of it, unless they gave it to themselves. */
+  private async tellAssignee(user: AuthUser, task: Task) {
+    if (!task.assigneeId || task.assigneeId === user.userId || task.status === TaskStatus.DONE) return;
+    const staff = await this.settings.isModuleEnabled(user.tenantId, 'staff');
+    await this.notices.tell(user.tenantId, [task.assigneeId], { title: `Task for you: ${task.title}`, detail: `${task.number}${task.dueDate ? `, due ${task.dueDate}` : ''}`, href: staff ? '/my-space' : '/dashboard' });
   }
 
   async update(user: AuthUser, id: string, dto: UpdateTaskDto): Promise<Task> {
@@ -214,7 +224,10 @@ export class TasksService {
       task.completedAt = dto.status === TaskStatus.DONE ? new Date() : null;
       task.completedBy = dto.status === TaskStatus.DONE ? user.userId : null;
     }
+    // Given to somebody by hand: it stays there, whoever is out of office.
+    if (dto.assigneeId !== undefined && dto.assigneeId !== before.assigneeId) task.passedFromId = null;
     const saved = await this.tasks.save(task);
+    if (saved.assigneeId !== before.assigneeId) await this.tellAssignee(user, saved);
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'task.updated', entityType: 'task', entityId: id, details: { changed: Object.keys(dto), before } });
     return saved;
   }

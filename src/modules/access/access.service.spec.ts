@@ -11,6 +11,7 @@ import { AccessService } from './access.service';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
 import { PermissionGuard } from './permission.guard';
+import { REQUIRED_PERMISSIONS_KEY } from './require-permission.decorator';
 
 /** Matches a stored row against a TypeORM `where`, understanding In() and ILike(). */
 function matches(row: any, where: any = {}): boolean {
@@ -194,16 +195,17 @@ describe('PermissionGuard', () => {
 
   it('lets routes without @RequirePermission through, and checks the rest', async () => {
     const access = { getAccess: jest.fn(async () => new Map([['branches.view', 'all']])) };
-    const reflector = { getAllAndOverride: jest.fn() } as unknown as Reflector;
+    let needs: string[] | undefined;
+    const reflector = { getAllAndOverride: (key: string) => (key === REQUIRED_PERMISSIONS_KEY ? needs : undefined) } as unknown as Reflector;
     const guard = new PermissionGuard(reflector, access as any);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(undefined);
+    needs = undefined;
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['branches.view']);
+    needs = ['branches.view'];
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['employees.invite']);
+    needs = ['employees.invite'];
     await expectError(guard.canActivate(ctx(tunde)), 'PERMISSION_DENIED');
   });
 });

@@ -28,6 +28,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
   { key: 'reports', name: 'Reports', requires: [] },
   { key: 'alerts', name: 'Notifications', requires: [] },
+  { key: 'staff', name: 'Staff management', requires: [] },
   { key: 'ai_orders', name: 'AI order capture', requires: ['orders'] },
   { key: 'ai_paperwork', name: 'AI paperwork reading', requires: [] },
 ];

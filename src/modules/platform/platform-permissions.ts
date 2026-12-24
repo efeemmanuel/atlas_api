@@ -10,7 +10,7 @@
 export interface PlatformPermission { key: string; area: string; name: string; description: string; since?: number; from?: string }
 
 /** Roles remember the version they were last brought up to. */
-export const PLATFORM_PERMISSIONS_VERSION = 4;
+export const PLATFORM_PERMISSIONS_VERSION = 5;
 
 export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'businesses.view', area: 'Businesses', name: 'View businesses', description: 'See every business, its plan, its limits and its people. Also the Overview.' },
@@ -44,6 +44,15 @@ export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'team.view', area: 'Atlas team', name: 'View the team and roles', description: 'See who runs Atlas, their roles, and what each role allows.' },
   { key: 'team.manage', area: 'Atlas team', name: 'Manage the team', description: 'Add people, give them roles, reset their sign-in, and turn accounts off and on.' },
   { key: 'team.roles', area: 'Atlas team', name: 'Manage platform roles', description: 'Make, change and delete the roles people here can have.' },
+
+  // The Atlas team's own staff management. Same keys as in a business. Leave, out of office and deciding about your own people need none of these.
+  { key: 'staff.view', area: 'Atlas staff', name: 'View the staff directory', description: 'See departments and teams of Atlas, who reports to whom, and who is away.', since: 5, from: 'team.view' },
+  { key: 'staff.manage', area: 'Atlas staff', name: 'Manage departments, teams and line managers', description: "Make departments and teams, and set each person's job, place and line manager.", since: 5, from: 'team.manage' },
+  { key: 'staff.export', area: 'Atlas staff', name: 'Save the staff directory to a file', description: 'Download it as an Excel or CSV file. Each download is recorded.', since: 5 },
+  { key: 'leave.view', area: 'Atlas leave', name: "View everyone's leave", description: 'See all leave requests, balances and the leave calendar of the Atlas team. Reasons stay with those who decide.', since: 5 },
+  { key: 'leave.approve', area: 'Atlas leave', name: "Approve anyone's leave", description: 'Decide about leave of the whole Atlas team, never about your own.', since: 5 },
+  { key: 'leave.setup', area: 'Atlas leave', name: 'Set up leave', description: 'Kinds of leave, days a year, working days and public holidays of the Atlas team.', since: 5 },
+  { key: 'leave.export', area: 'Atlas leave', name: 'Save leave to a file', description: 'Download leave requests as an Excel or CSV file. Each download is recorded.', since: 5 },
 ];
 
 export const PLATFORM_KEYS = PLATFORM_PERMISSIONS.map((p) => p.key);

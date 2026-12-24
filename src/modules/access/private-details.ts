@@ -35,7 +35,7 @@ const plain = (k: string) => k.replace(/_/g, '').toLowerCase();
 
 /** Routes that only ever show people their own business, or Atlas itself: nothing to hide. */
 const OPEN = ['auth', 'settings', 'branches', 'billing', 'support', 'notifications', 'platform', 'integrations'];
-const STAFF_ROUTES = ['drivers', 'employees', 'invitations', 'locations', 'tasks'];
+const STAFF_ROUTES = ['drivers', 'employees', 'invitations', 'locations', 'staff', 'tasks'];
 const STAFF_PARENT = /driver|rider|employee|people|person|user|assignee/i;
 
 const routeOf = (path: string) => path.replace(/^\/?(api\/v1\/)?/, '').split(/[/?]/)[0];
