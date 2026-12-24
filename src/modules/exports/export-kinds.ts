@@ -81,7 +81,7 @@ export const KINDS: Record<ExportName, ExportKind> = {
   },
   shipments: {
     title: 'Shipments', area: 'shipments', module: 'shipments', query: ListShipmentsQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'], orders: ['orderId'] },
-    columns: [text('Number', 'number'), text('Order', (r, n) => n('orders', r.orderId)), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
+    columns: [text('Number', 'number'), text('Order', (r, n) => n('orders', r.orderId)), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), text('Rented truck', 'truckPlate'), text('Rented truck driver', 'truckDriver'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
   },
   routes: {
     title: 'Routes', area: 'shipments', module: 'shipments', query: ListRoutesQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },

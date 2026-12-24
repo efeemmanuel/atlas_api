@@ -21,6 +21,8 @@ export interface OperationalSettings {
   proofMethod: 'code' | 'signature' | 'both';
   /** How long a delivery link stays open. */
   deliveryLinkHours: number;
+  /** Say so when nothing was heard from a tracked load on the road for this many hours. 0 = never. */
+  lostSignalHours: number;
   /** Chain of custody: which handovers need a maker + a different checker whose counts agree. */
   checkProduction: boolean;
   checkTransferDispatch: boolean;
@@ -61,6 +63,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   proofOfDeliveryRequired: true,
   proofMethod: 'code',
   deliveryLinkHours: 48,
+  lostSignalHours: 2,
   checkProduction: false,
   checkTransferDispatch: false,
   checkTransferReceive: false,

@@ -1,5 +1,6 @@
 /** Request DTOs for shipments. */
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { VehicleType } from '../../vehicles/entities/vehicle.entity';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsDefined, IsEmail, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested,
@@ -157,7 +158,30 @@ export class UpdateShipmentDto {
   note?: string;
 }
 
-export class AssignShipmentDto {
+/** A rented truck, and who goes along. Left out = stays as it is, null = taken away. */
+export class TruckDto {
+  @ApiPropertyOptional({ example: 'KJA-482XB' }) @IsOptional() @IsString() @MaxLength(20) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  truckPlate?: string | null;
+
+  @ApiPropertyOptional({ enum: VehicleType }) @IsOptional() @IsEnum(VehicleType)
+  truckType?: VehicleType | null;
+
+  @ApiPropertyOptional({ example: 'Sani Umar' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
+  truckDriver?: string | null;
+
+  @ApiPropertyOptional({ example: '08031234567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
+  truckDriverPhone?: string | null;
+
+  @ApiPropertyOptional({ description: 'The user who follows the load (GET /following/people)' }) @IsOptional() @IsUUID()
+  followedBy?: string | null;
+}
+
+export class ChangeTruckDto extends TruckDto {
+  @ApiPropertyOptional({ example: 'The first truck broke down at Ore' }) @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
+  note?: string;
+}
+
+export class AssignShipmentDto extends TruckDto {
   @ApiProperty({ enum: Provision }) @IsEnum(Provision)
   provision: Provision;
 
@@ -167,7 +191,7 @@ export class AssignShipmentDto {
   @ApiPropertyOptional({ description: 'Internal' }) @IsOptional() @IsUUID()
   vehicleId?: string;
 
-  @ApiPropertyOptional({ example: 'GIG Logistics', description: 'External' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
+  @ApiPropertyOptional({ example: 'GIG Logistics', description: 'External; the name of the truck driver when left out' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   providerName?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) @Transform(trim)

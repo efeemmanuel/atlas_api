@@ -86,7 +86,7 @@ describe('Shipments (real database)', () => {
     shipments = new ShipmentsService(
       db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason),
       orders, transfers, crew({ [MUSA]: 'Musa Bello', [EMEKA]: 'Emeka Obi' }) as any, crew({ [TRUCK]: 'LND-482-XA', [VAN]: 'KJA-110-BC' }) as any,
-      stock, locations as any, settings as any, sequences, audit,
+      stock, locations as any, settings as any, sequences, audit, { tell: async () => undefined } as any,
     );
 
     indomie = await db.getRepository(Product).save({ tenantId: T, sku: 'IND-40', name: 'Indomie 40x70g', unitCode: 'CTN', isBatchTracked: true, hasExpiry: true });

@@ -121,6 +121,24 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'provider_reference', type: 'varchar', length: 100, nullable: true })
   providerReference: string | null;
 
+  /** A rented truck: whose it is stands in providerName, this is the truck itself and who drives it. */
+  @Column({ name: 'truck_plate', type: 'varchar', length: 20, nullable: true })
+  truckPlate: string | null;
+
+  @Column({ name: 'truck_type', type: 'varchar', length: 20, nullable: true })
+  truckType: string | null;
+
+  @Column({ name: 'truck_driver', type: 'varchar', length: 150, nullable: true })
+  truckDriver: string | null;
+
+  @Column({ name: 'truck_driver_phone', type: 'varchar', length: 20, nullable: true })
+  truckDriverPhone: string | null;
+
+  /** Somebody from the business who goes along with the load (tracking/followers.service.ts). */
+  @Index()
+  @Column({ name: 'followed_by', type: 'uuid', nullable: true })
+  followedBy: string | null;
+
   @Column({ name: 'planned_dispatch_at', type: 'timestamptz', nullable: true })
   plannedDispatchAt: Date | null;
 

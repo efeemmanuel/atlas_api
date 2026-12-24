@@ -28,6 +28,7 @@ export const ShipmentErrors = {
   customerNotFound: () => new BadRequestException({ code: 'CUSTOMER_NOT_FOUND', message: 'That customer was not found.' }),
   assignmentIncomplete: () =>
     new UnprocessableEntityException({ code: 'ASSIGNMENT_INCOMPLETE', message: 'Internal shipments need both a driver and a vehicle.' }),
+  followerNotFound: () => new BadRequestException({ code: 'FOLLOWER_NOT_FOUND', message: 'Choose somebody who works here and can sign in.' }),
   providerRequired: () => new BadRequestException({ code: 'PROVIDER_REQUIRED', message: "Enter the transport provider's name." }),
   driverBusy: (name: string, number: string) => new ConflictException({ code: 'DRIVER_BUSY', message: `${name} is already on ${number}.` }),
   vehicleBusy: (reg: string, number: string) => new ConflictException({ code: 'VEHICLE_BUSY', message: `${reg} is already on ${number}.` }),

@@ -32,7 +32,7 @@ export class ArrivalsService {
 
   private async refreshAlone() {
     const trips: Trip[] = await this.db.query(
-      `SELECT s.id, s.tenant_id AS "tenantId", s.dispatched_at AS "leftAt", v.type,
+      `SELECT s.id, s.tenant_id AS "tenantId", s.dispatched_at AS "leftAt", coalesce(v.type::text, s.truck_type) AS type,
               coalesce(p.latitude, o.latitude)::float AS "fromLat", coalesce(p.longitude, o.longitude)::float AS "fromLng", g.lat AS "toLat", g.lng AS "toLng"
          FROM shipments s
          JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
