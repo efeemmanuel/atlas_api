@@ -1,0 +1,146 @@
+/** Deliveries without an order, and the day's list, against a real Postgres database (atlas_test_deliveries). */
+import { DataSource } from 'typeorm';
+import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { openTestDb } from '../../common/testing/test-db';
+import { Branch } from '../branches/entities/branch.entity';
+import { Driver } from '../drivers/entities/driver.entity';
+import { Location } from '../locations/entities/location.entity';
+import { Order } from '../orders/order.entity';
+import { Partner } from '../partners/entities/partner.entity';
+import { Product } from '../products/entities/product.entity';
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { SettingsService } from '../settings/settings.service';
+import { ShipmentArrival } from '../tracking/position.entity';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { DeliveriesService } from './deliveries.service';
+import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
+import { ShipmentsService } from './shipments.service';
+
+jest.setTimeout(60_000);
+const T = '00000000-0000-4000-8000-0000000000aa', OTHER = '00000000-0000-4000-8000-0000000000ab';
+const user = { userId: '00000000-0000-4000-8000-0000000000a1', tenantId: T, email: 'ada@okororiders.com' };
+const code = (c: string) => ({ response: { code: c } });
+const ALL = new Map(['partners.view', 'drivers.view', 'vehicles.view'].map((k) => [k, 'all' as const]));
+
+describe('Direct deliveries (real database)', () => {
+  let db: DataSource, shipments: ShipmentsService, deliveries: DeliveriesService;
+  let IKEJA: string, LEKKI: string, musa: string, emeka: string, bike: string, van: string, ngozi: string, theirs: string, today: string;
+  const repo = (e: any) => db.getRepository<any>(e);
+  const free = async (id: string, entity: any) => (await repo(entity).findOneBy({ id })).availability;
+
+  /** Like the real services: nobody already on a trip can take another. */
+  const crew = (entity: any) => ({
+    get: async (_t: string, id: string) => ({ fullName: 'Musa Sani', registrationNumber: 'LSR-1', id }),
+    assertAssignable: async (_t: string, id: string) => { if ((await free(id, entity)) === 'on_trip') throw Object.assign(new Error(), { response: { code: 'ON_TRIP' } }); },
+    markOnTrip: (m: any, _t: string, id: string) => m.update(entity, id, { availability: 'on_trip' }),
+    markAvailable: (m: any, _t: string, id: string) => m.update(entity, id, { availability: 'available' }),
+  });
+  const make = (more: object = {}) => shipments.createDirect(user, { branchId: IKEJA, customerId: ngozi, receiverName: 'Tunde Bello', receiverPhone: '0803 111 2222', address: { line1: '4 Allen Avenue', city: 'Ikeja', latitude: 6.6, longitude: 3.35 }, pickup: { line1: '9 Broad Street' }, items: [{ description: 'Box of shoes', quantity: 2 }, { description: 'Letter', quantity: 1 }], ...more } as any);
+  const day = (q: object = {}, access: any = ALL, scope: any = 'all') => deliveries.day(T, q as any, access, scope);
+
+  beforeAll(async () => {
+    db = await openTestDb('atlas_test_deliveries', [Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, Branch, Driver, Vehicle, Location, Order, Partner, Product, OrganisationSettings, TenantSequence]);
+    await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Okoro Riders', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+    IKEJA = (await repo(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' })).id;
+    LEKKI = (await repo(Branch).save({ tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' })).id;
+    const driver = (fullName: string, n: number) => repo(Driver).save({ tenantId: T, branchId: IKEJA, code: `DRV-${n}`, fullName, phone: '+2348030000000', licenceNumber: `L${n}`, licenceExpiresAt: '2030-01-01', employmentType: 'employee' });
+    const vehicle = (registrationNumber: string, type: string, n: number) => repo(Vehicle).save({ tenantId: T, branchId: IKEJA, code: `VEH-${n}`, registrationNumber, type, ownership: 'owned' });
+    [musa, emeka, bike, van] = (await Promise.all([driver('Musa Sani', 1), driver('Emeka Obi', 2), vehicle('LSR-1', 'motorbike', 1), vehicle('LSR-2', 'van', 2)])).map((x) => x.id);
+    ngozi = (await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi', type: 'business', isCustomer: true, status: 'active' })).id;
+    theirs = (await repo(Partner).save({ tenantId: OTHER, code: 'CUS-1', name: 'Not ours', type: 'business', isCustomer: true, status: 'active' })).id;
+    [{ today }] = await db.query(`SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS today`);
+    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const nothing: any = new Proxy({}, { get: (_t, k) => () => { throw new Error(`${String(k)} must not be called for a direct delivery`); } });
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, new SequencesService(db), { record: jest.fn() } as any);
+    deliveries = new DeliveriesService(db, settings as any);
+  });
+  afterAll(() => db?.destroy());
+  beforeEach(async () => {
+    await db.query(`TRUNCATE shipments, shipment_lines, shipment_events`);
+    await db.query(`UPDATE drivers SET availability = 'available'; UPDATE vehicles SET availability = 'available'`);
+  });
+
+  it('goes from the form to delivered without orders, transfers or stock', async () => {
+    const s = await make({ deliverOn: today, driverId: musa, vehicleId: bike });
+    expect(s).toMatchObject({ sourceType: 'direct', status: 'assigned', orderId: null, receiverPhone: '+2348031112222', pickupAddress: { line1: '9 Broad Street' }, destinationAddress: { country: 'NG', latitude: 6.6 } });
+    expect(s.lines).toMatchObject([{ productId: null, description: 'Box of shoes', quantityPlanned: 2 }, { description: 'Letter' }]);
+    await shipments.dispatch(user, s.id, undefined);
+    expect(await free(musa, Driver)).toBe('on_trip');
+    const done = await shipments.deliver(user, s.id, { lines: [{ lineId: s.lines[0].id, quantity: 1 }] });
+    expect(done).toMatchObject({ status: 'delivered', onTime: true });
+    expect(done.lines.map((l) => l.quantityDelivered)).toEqual([1, 1]);
+    expect(await free(musa, Driver)).toBe('available');
+  });
+
+  it('a rider takes many deliveries on one bike, and is free after the last one', async () => {
+    const [a, b] = [await make({ driverId: musa, vehicleId: bike }), await make({ driverId: musa, vehicleId: bike })];
+    await expect(make({ driverId: musa, vehicleId: van })).rejects.toMatchObject(code('DRIVER_BUSY'));
+    await expect(make({ driverId: emeka, vehicleId: bike })).rejects.toMatchObject(code('VEHICLE_BUSY'));
+    expect(await deliveries.riders(T, ALL, [IKEJA])).toEqual([{ driverId: musa, driver: 'Musa Sani', vehicleId: bike, vehicle: 'LSR-1', vehicleType: 'motorbike', open: 2 }]);
+    expect([await deliveries.riders(T, ALL, [LEKKI]), await deliveries.riders(T, new Map(), 'all')]).toEqual([[], []]);
+    await shipments.dispatch(user, a.id, undefined);
+    await shipments.dispatch(user, b.id, undefined);
+    const c = await make({ driverId: musa, vehicleId: bike }); // one more, while already on the road
+    await shipments.dispatch(user, c.id, undefined);
+    await shipments.deliver(user, a.id, {});
+    expect(await free(musa, Driver)).toBe('on_trip');
+    // The last two at the same moment.
+    await Promise.all([shipments.deliver(user, b.id, {}), shipments.deliver(user, c.id, {})]);
+    expect([await free(musa, Driver), await free(bike, Vehicle)]).toEqual(['available', 'available']);
+  });
+
+  it('can be put right until it leaves', async () => {
+    const s = await make({ driverId: musa, vehicleId: bike });
+    const fix = { receiverName: 'Tunde Bello', address: { line1: '5 Allen Avenue' }, items: [{ description: 'Box of shoes', quantity: 3 }] };
+    const fixed = await shipments.updateDirect(user, s.id, fix);
+    expect(fixed).toMatchObject({ status: 'assigned', driverId: musa, receiverPhone: null, pickupAddress: null, destinationAddress: { line1: '5 Allen Avenue' }, lines: [{ id: s.lines[0].id, quantityPlanned: 3 }] });
+    expect(fixed.lines).toHaveLength(1);
+    await expect(shipments.updateDirect(user, s.id, fix, [LEKKI])).rejects.toMatchObject(code('SHIPMENT_NOT_FOUND'));
+    await shipments.dispatch(user, s.id, undefined);
+    await expect(shipments.updateDirect(user, s.id, fix)).rejects.toMatchObject(code('SHIPMENT_NOT_DRAFT'));
+  });
+
+  it('failed goods go back to the sender', async () => {
+    const s = await make({ driverId: musa, vehicleId: bike });
+    await shipments.dispatch(user, s.id, undefined);
+    const why = (await shipments.listReasons(T, 'failure' as any))[0].id;
+    await shipments.fail(user, s.id, why, undefined);
+    const back = await shipments.returnGoods(user, s.id, undefined, false, 'Shop closed');
+    expect(back.events.at(-1)).toMatchObject({ toStatus: 'returned', note: 'Back to the sender: Shop closed' });
+    expect(await free(bike, Vehicle)).toBe('available');
+  });
+
+  it("refuses other people's branches and customers, and saves nothing when the rider can't take it", async () => {
+    await expect(shipments.createDirect(user, { branchId: IKEJA, receiverName: 'X', address: { line1: 'Y' }, items: [] } as any, [LEKKI])).rejects.toMatchObject(code('BRANCH_NOT_ALLOWED'));
+    await expect(make({ customerId: theirs })).rejects.toMatchObject(code('CUSTOMER_NOT_FOUND'));
+    await expect(make({ driverId: musa })).rejects.toMatchObject(code('ASSIGNMENT_INCOMPLETE'));
+    await db.query(`UPDATE drivers SET availability = 'on_trip' WHERE id = $1`, [emeka]);
+    await expect(make({ driverId: emeka, vehicleId: van })).rejects.toMatchObject(code('ON_TRIP'));
+    expect(await repo(Shipment).count()).toBe(0);
+  });
+
+  it("the day's list has everything in a row, and yesterday's open ones stay on today", async () => {
+    const plus = (n: number) => new Date(Date.parse(today) + n * 86_400_000).toISOString().slice(0, 10);
+    const now = await make({ deliverOn: today, driverId: musa, vehicleId: bike });
+    const old = await make({ deliverOn: plus(-1), receiverName: 'Halima Yusuf' });
+    const later = await make({ deliverOn: plus(2), branchId: LEKKI });
+    const r = await day();
+    expect(r.data.map((x: any) => x.id)).toEqual([old.id, now.id]);
+    expect(r.counts).toMatchObject({ all: 2, waiting: 2, late: 1, unassigned: 1, on_road: 0 });
+    expect(r.data[1]).toMatchObject({ customer: 'Mama Ngozi', driver: 'Musa Sani', vehicle: 'LSR-1', vehicleType: 'motorbike', receiver: 'Tunde Bello', late: false, items: [{ name: 'Box of shoes', quantity: 2 }, { name: 'Letter', quantity: 1 }] });
+    expect((await day({ show: 'late' })).data).toMatchObject([{ id: old.id, late: true }]);
+    expect((await day({ q: 'halima' })).counts.all).toBe(1);
+    expect((await day({ day: plus(2) })).data).toMatchObject([{ id: later.id }]);
+    expect((await day({ day: plus(-1) })).data).toMatchObject([{ id: old.id }]);
+    expect((await day({ day: plus(2) }, ALL, [IKEJA])).data).toEqual([]);
+    await shipments.dispatch(user, now.id, undefined);
+    await shipments.deliver(user, now.id, {});
+    expect((await day({ show: 'delivered' })).data).toMatchObject([{ id: now.id }]);
+  });
+
+  it('names stay hidden from people who may not see those records, also in a search', async () => {
+    await make({ deliverOn: today, driverId: musa, vehicleId: bike });
+    expect((await day({}, new Map())).data[0]).toMatchObject({ customer: null, driver: null, vehicle: null, receiver: 'Tunde Bello' });
+    expect((await day({ q: 'Musa' }, new Map())).counts.all).toBe(0);
+  });
+});

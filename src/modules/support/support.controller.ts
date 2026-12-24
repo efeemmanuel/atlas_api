@@ -22,6 +22,8 @@ import { ListAlertsQuery } from '../alerts/dto/alert.dto';
 import { AlertStatus } from '../alerts/alert.entity';
 import { AlertsService } from '../alerts/alerts.service';
 import { BillingService, cash } from '../billing/billing.service';
+import { ProcessesService } from '../processes/processes.service';
+import { RunsService } from '../processes/runs.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateSupportRequestDto, ListSupportQuery, PlatformSupportQuery, SupportMessageDto } from './dto/support.dto';
 import { SupportService } from './support.service';
@@ -98,6 +100,8 @@ export class NotificationsController {
     private readonly access: AccessService,
     private readonly settings: SettingsService,
     private readonly billing: BillingService,
+    private readonly processes: ProcessesService,
+    private readonly runs: RunsService,
   ) {}
 
   @Get()
@@ -109,11 +113,16 @@ export class NotificationsController {
     // A platform admin inside a business has their own bell for support.
     const replies = may.has('support.use') && !user.platform ? await this.support.unread(user, NEWEST) : null;
     const bills = may.has('billing.view') && !user.platform ? await this.billing.waiting(user.tenantId) : [];
+    const changes = may.has('processes.approve') && may.has('processes.view') ? await this.processes.waitingFor(user) : [];
+    const jobScope = may.get('processes.view');
+    const jobs = jobScope && (may.has('processes.update') || may.has('processes.approve')) ? await this.runs.needing(user.tenantId, jobScope, may.get('processes.approve') ?? null, user.userId) : [];
     const items = [
       ...(alerts?.data ?? []).map((a) => ({ id: a.id, kind: 'alert' as const, title: a.title, detail: a.message, severity: a.severity as string, at: a.openedAt })),
       ...(replies?.rows ?? []).map((r) => ({ id: r.id, kind: 'support' as const, title: `Atlas replied to ${r.number}`, detail: r.subject, severity: 'info', at: r.lastMessageAt })),
       ...bills.map((b) => ({ id: b.id, kind: 'bill' as const, title: b.overdue ? `Atlas bill ${b.number} is late` : `Atlas bill ${b.number} is due soon`, detail: `${cash(b.left, b.currency)} to pay`, severity: b.overdue ? 'critical' : 'info', at: b.overdue ? new Date(`${b.dueOn}T23:59:59Z`) : b.createdAt })),
+      ...changes.map((c) => ({ id: c.processId, kind: 'process' as const, title: c.version === 1 ? 'A new process needs approval' : 'A change to a process needs approval', detail: c.name, severity: 'info', at: c.at })),
+      ...jobs.map((j) => ({ id: j.id, kind: 'job' as const, title: j.problem ? `Problem: ${j.title}` : `Step to check: ${j.title}`, detail: j.problem ? `${j.step}: ${j.problem}` : j.step, severity: j.problem ? 'critical' : 'info', at: j.at })),
     ].sort((a, b) => +new Date(b.at) - +new Date(a.at));
-    return { count: (alerts?.total ?? 0) + (replies?.total ?? 0) + bills.length, items: items.slice(0, NEWEST) };
+    return { count: (alerts?.total ?? 0) + (replies?.total ?? 0) + bills.length + changes.length + jobs.length, items: items.slice(0, NEWEST) };
   }
 }

@@ -2,9 +2,9 @@
  * Routes for the people who run Atlas (all under /api/v1/platform). Signing in is public; the rest needs a platform session.
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
- *   GET  /overview, /activity, /countries, /features      POST /preview
+ *   GET  /overview, /activity, /activity/summary, /activity/export, /countries, /features      POST /preview
  *   GET, POST /packs   PATCH, DELETE /packs/:id   PUT /packs/order     (plans the same)
- *   GET, POST /tenants   GET /tenants/:id   PUT /tenants/:id/setup
+ *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
  *   GET  /tenants/:id/people   POST /tenants/:id/people/:personId/reset-password, /unlock
  *   POST, DELETE /tenants/:id/invitations/:invitationId(/resend)
@@ -16,13 +16,16 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
-  ActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
+  ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
   UpdatePackDto, UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
 import { COUNTRIES } from '../settings/catalog';
 import { PlatformTenantsService } from './platform-tenants.service';
+import { download } from '../../common/bulk/bulk-routes';
+import { PlatformActivityService } from './platform-activity.service';
+import { TenantInsightsService } from './tenant-insights.service';
 
 const STRICT = { default: { limit: 10, ttl: 60_000 } };
 const Id = (name = 'id') => Param(name, ParseUUIDPipe);
@@ -36,6 +39,8 @@ export class PlatformController {
     private readonly auth: PlatformAuthService,
     private readonly catalog: PlatformCatalogService,
     private readonly tenants: PlatformTenantsService,
+    private readonly insights: TenantInsightsService,
+    private readonly activityLog: PlatformActivityService,
   ) {}
 
   // ------------------------------------------------------------------ sign-in
@@ -72,7 +77,17 @@ export class PlatformController {
   @PlatformCan('activity.view') @Get('activity')
   @ApiOperation({ summary: 'Everything platform admins did, on these screens and inside businesses' })
   activity(@Query() q: ActivityQuery) {
-    return this.tenants.activity(q);
+    return this.activityLog.list(q);
+  }
+  @PlatformCan('activity.view') @Get('activity/summary')
+  @ApiOperation({ summary: 'How many of each kind, by whom and in how many businesses' })
+  activitySummary(@Query() q: ActivityFilters) {
+    return this.activityLog.summary(q);
+  }
+  @PlatformCan('activity.export') @Get('activity/export')
+  @ApiOperation({ summary: 'The same list as an Excel or CSV file, all pages of it. Recorded.' })
+  async activityExport(@CurrentUser() user: AuthUser, @Query() q: ExportActivityQuery) {
+    return download(await this.activityLog.export(user, q));
   }
 
   // ---------------------------------------------------------- packs and plans
@@ -147,6 +162,11 @@ export class PlatformController {
   @PlatformCan('businesses.view') @Get('tenants/:id')
   get(@Id() id: string) {
     return this.tenants.get(id);
+  }
+  @PlatformCan('businesses.analytics') @Get('tenants/:id/insights')
+  @ApiOperation({ summary: 'How it is doing: figures over time against the period before, health, features in use, branches and people' })
+  insightsOf(@Id() id: string, @Query() q: InsightsQuery) {
+    return this.insights.get(id, q);
   }
   @PlatformCan('businesses.setup') @Put('tenants/:id/setup')
   @ApiOperation({ summary: 'Its packs, plan, own features and own limits (the whole set)' })

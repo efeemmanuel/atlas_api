@@ -253,7 +253,7 @@ export class HandoversService {
           branchId: s.branchId,
           locationId: s.originLocationId,
           payload: null,
-          lines: lines.map((l) => ({ key: l.id, lineNumber: l.lineNumber, productId: l.productId })),
+          lines: lines.map((l) => ({ key: l.id, lineNumber: l.lineNumber, productId: l.productId, description: l.description })),
         };
       }
     }
@@ -271,7 +271,7 @@ export class HandoversService {
   /** The handover without anything that would give the count away. */
   private view(h: Handover) {
     const confirmed = h.status === HandoverStatus.CONFIRMED;
-    return { ...h, lines: h.lines.map((l) => (confirmed ? l : { key: l.key, lineNumber: l.lineNumber, productId: l.productId })) };
+    return { ...h, lines: h.lines.map((l) => (confirmed ? l : { key: l.key, lineNumber: l.lineNumber, productId: l.productId, description: l.description })) };
   }
 
   private async find(manager: EntityManager, tenantId: string, id: string, scope: BranchScope, lock = false) {

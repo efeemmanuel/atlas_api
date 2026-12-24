@@ -12,6 +12,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { MODULES, PRESETS, SectorPreset } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
+import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
 import { CreatePackDto, CreatePlanDto, SetupDto, UpdatePackDto, UpdatePlanDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
@@ -49,19 +50,19 @@ export class PlatformCatalogService implements OnModuleInit {
 
   /** What a business would end up with, before anything is saved. */
   async preview(dto: SetupDto) {
-    return resolveFeatures(await this.choice(this.db.manager, dto.packIds, dto.planId ?? null, dto.features ?? {}));
+    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
   }
 
-  async choice(m: EntityManager, packIds: string[], planId: string | null, own: Record<string, boolean>): Promise<FeatureChoice> {
+  async choice(m: EntityManager, { packIds, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
-    return { packs: packs.map((p) => p.features), plan: plan?.features ?? null, own };
+    return { packs: packs.map((p) => p.features), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
   /** Writes a business's setup, and the features that come out of it. */
   async saveSetup(m: EntityManager, setup: TenantSetup, by: string | null) {
     await m.save(TenantSetup, setup);
-    await this.settings.setModules(m, setup.tenantId, featuresOn(await this.choice(m, setup.packIds, setup.planId, setup.features)), by);
+    await this.settings.setModules(m, setup.tenantId, featuresOn(await this.choice(m, setup)), by);
   }
 
   // =================================================================== packs
@@ -124,16 +125,22 @@ export class PlatformCatalogService implements OnModuleInit {
     if (dto.name) await this.nameFree(Plan, dto.name, id);
     const changes = sent(dto);
     const differs = (k: 'price' | 'currency' | 'period' | 'maxUsers' | 'maxBranches') => changes[k] !== undefined && changes[k] !== plan[k];
-    const featuresDiffer = changes.features !== undefined && !(changes.features && plan.features ? sameSet(changes.features, plan.features) : changes.features === plan.features);
-    const themesDiffer = changes.themes !== undefined && !(changes.themes && plan.themes ? sameSet(changes.themes, plan.themes) : changes.themes === plan.themes);
-    const matters = featuresDiffer || themesDiffer || (['price', 'currency', 'period', 'maxUsers', 'maxBranches'] as const).some(differs);
+    const listDiffers = (k: 'features' | 'themes' | 'scenePacks') => changes[k] !== undefined && !(changes[k] && plan[k] ? sameSet(changes[k], plan[k]) : changes[k] === plan[k]);
+    const looks = (['themes', 'scenePacks'] as const).filter(listDiffers);
+    const repriced = changes.addOns ? Object.keys(plan.addOns).filter((k) => changes.addOns![k] !== plan.addOns[k]) : [];
+    const matters = listDiffers('features') || looks.length > 0 || repriced.length > 0 || (['price', 'currency', 'period', 'maxUsers', 'maxBranches'] as const).some(differs);
     await this.db.transaction(async (m) => {
       const users = matters ? await m.find(TenantSetup, { where: { planId: id }, lock: { mode: 'pessimistic_write' } }) : [];
       if (users.length && applyTo === 'new') {
         if (differs('currency') || differs('period')) throw PlatformErrors.copyInstead();
-        // Their price, limits and themes stay too.
-        if (themesDiffer) for (const s of users) if (!('themes' in s.limits)) s.limits = { ...s.limits, themes: plan.themes };
+        // Their price, limits, themes and 3D packs stay too.
+        for (const s of users) for (const k of looks) if (!(k in s.limits)) s.limits = { ...s.limits, [k]: plan[k] };
         for (const s of users) for (const k of ['price', 'maxUsers', 'maxBranches'] as const) if (differs(k) && !(k in s.limits)) s.limits = { ...s.limits, [k]: plan[k] };
+      }
+      // An extra keeps its old price if the change is for new businesses only, or if the plan no longer offers it.
+      for (const s of users) {
+        const kept = repriced.filter((k) => s.limits.extras?.includes(k) && s.limits.prices?.[k] === undefined && (applyTo === 'new' || changes.addOns![k] === undefined));
+        if (kept.length) s.limits = { ...s.limits, prices: { ...s.limits.prices, ...Object.fromEntries(kept.map((k) => [k, plan.addOns[k]])) } };
       }
       await this.carryOver(m, users, applyTo, user.userId, () => m.update(Plan, id, changes).then(() => undefined));
     });
@@ -170,7 +177,7 @@ export class PlatformCatalogService implements OnModuleInit {
     }
     await change();
     for (const s of users) {
-      if (applyTo === 'new') s.features = keepOn(now.get(s.tenantId)!, await this.choice(m, s.packIds, s.planId, s.features));
+      if (applyTo === 'new') s.features = keepOn(now.get(s.tenantId)!, await this.choice(m, s));
       await this.saveSetup(m, s, by);
     }
   }

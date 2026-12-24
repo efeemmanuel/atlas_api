@@ -139,6 +139,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
   { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
 
+  { key: 'processes.view', area: 'Processes', name: 'View processes and jobs', description: 'See how work is meant to go, and how far each job is.', module: null },
+  { key: 'processes.manage', area: 'Processes', name: 'Create and change processes', description: 'Write a process or ask for a change. Somebody else approves it before it is used.', module: null },
+  { key: 'processes.approve', area: 'Processes', name: 'Approve processes and check steps', description: "Say yes or no to other people's changes, check finished steps, and switch a process on or off.", module: null },
+  { key: 'processes.start', area: 'Processes', name: 'Start and share jobs', description: 'Start a job from a process, share its progress with the customer, or cancel it.', module: null },
+  { key: 'processes.update', area: 'Processes', name: 'Move jobs along', description: 'Mark steps done or skipped, add notes, report problems and link records.', module: null },
+
   { key: 'billing.view', area: 'Atlas bills', name: 'View Atlas bills', description: 'See what this business pays for Atlas, its invoices, and get told when one is due.', module: null, from: ['settings.manage'], since: 2 },
   { key: 'billing.pay', area: 'Atlas bills', name: 'Tell Atlas about a payment', description: 'Say an Atlas invoice was paid, with the date and reference.', module: null, from: ['settings.manage'], since: 2 },
 

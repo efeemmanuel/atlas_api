@@ -26,6 +26,9 @@ export const PlatformErrors = {
   tenantNotFound: () => new NotFoundException({ code: 'TENANT_NOT_FOUND', message: 'Business not found.' }),
   alreadySuspended: (name: string) => new ConflictException({ code: 'ALREADY_SUSPENDED', message: `${name} is already suspended.` }),
   notSuspended: (name: string) => new ConflictException({ code: 'NOT_SUSPENDED', message: `${name} isn't suspended.` }),
+  periodBackwards: () => new BadRequestException({ code: 'PERIOD_BACKWARDS', message: 'The first day must come before the last.' }),
+  exportTooBig: (n: number, max: number) => new BadRequestException({ code: 'EXPORT_TOO_BIG', message: `That is ${n.toLocaleString('en-NG')} lines. One file holds ${max.toLocaleString('en-NG')}: choose a shorter time or fewer types.` }),
+  periodTooLong: () => new BadRequestException({ code: 'PERIOD_TOO_LONG', message: 'Choose two years or less.' }),
   personNotFound: () => new NotFoundException({ code: 'PERSON_NOT_FOUND', message: 'Person not found in this business.' }),
   personNotActive: (name: string) => new ConflictException({ code: 'PERSON_NOT_ACTIVE', message: `${name}'s account is deactivated.` }),
 
@@ -33,6 +36,7 @@ export const PlatformErrors = {
   planNotFound: () => new NotFoundException({ code: 'PLAN_NOT_FOUND', message: 'Plan not found.' }),
   retired: (name: string) => new ConflictException({ code: 'RETIRED', message: `${name} is retired, so it can't be given to a business.` }),
   themeNotInPlan: () => new ConflictException({ code: 'THEME_NOT_IN_PLAN', message: 'That theme is not in the plan you chose. Choose another, or add it for this business.' }),
+  extraNotOffered: (name: string) => new ConflictException({ code: 'EXTRA_NOT_OFFERED', message: `The plan has no price for ${name}. Add one to the plan first.` }),
   nameTaken: (name: string) => new ConflictException({ code: 'NAME_TAKEN', message: `"${name}" already exists.` }),
   inUse: (name: string, n: number) => new ConflictException({ code: 'IN_USE', message: `${n} business${n === 1 ? ' uses' : 'es use'} ${name}. Retire it instead.` }),
   copyInstead: () => new ConflictException({ code: 'COPY_INSTEAD', message: 'To charge only new businesses in another currency or period, copy the plan and change the copy.' }),

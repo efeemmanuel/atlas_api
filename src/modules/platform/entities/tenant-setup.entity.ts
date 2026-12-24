@@ -11,6 +11,12 @@ export interface OwnLimits {
   price?: number;
   /** Themes, for this business only. Null = every theme. */
   themes?: string[] | null;
+  /** 3D packs, for this business only. Null = every pack. */
+  scenePacks?: string[] | null;
+  /** What it has on top and pays for, at its plan's price: ['theme:tower', 'feature:costs']. */
+  extras?: string[];
+  /** Prices it keeps after the plan changed them for new businesses only, or stopped offering them. */
+  prices?: Record<string, number>;
 }
 
 @Entity('tenant_setups')

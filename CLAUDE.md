@@ -23,6 +23,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   route names what it needs with `@PlatformCan('plans.manage')`, and inside a business (x-atlas-tenant header) their roles let them only look, or change things too. A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
 - Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise
   `PERMISSIONS_VERSION` and use `since` + `from`, so existing roles keep what they could do.
+- Plans allow features, themes and 3D packs (null = all) and price the rest in `add_ons` ('feature:costs', 'theme:tower', 'scene:night'; names in `settings/extras.ts`). What a business has on top is in
+  `tenant_setups.limits.extras`; billing adds it to each invoice until its plan includes it. Prices it keeps after a change are in `limits.prices`.
 - `modules/support` holds support requests (business to Atlas) and `GET /notifications`, the feed behind the bell.
 - `modules/billing` is what businesses pay Atlas: `billing.runner.ts` makes invoices and sends reminders every hour; payments are recorded by hand. Sums are
   done in kobo (`days.ts`). An invoice is never deleted, only cancelled; a payment is never deleted, only reversed.
@@ -30,6 +32,11 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
   `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
+- `modules/processes`: versions are approved by someone other than their author; a run copies its steps, so a later change never touches it. `runs.service.ts` moves steps from the real records.
+- A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
+  driver and vehicle; the crew is free only after the last one (`freeCrew`).
+- Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.
+- `platform-activity.service.ts` turns audit entries into words; a new action gets its sentence in `activity-words.ts`.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

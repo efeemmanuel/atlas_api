@@ -1,8 +1,8 @@
 /** Request DTOs for shipments. */
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsDefined, IsEmail, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { Provision, ReasonKind, ShipmentStatus } from '../shipment.entity';
 
@@ -48,6 +48,85 @@ export class CreateShipmentDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   note?: string;
+}
+
+export class PlaceDto {
+  @ApiProperty({ example: '14 Allen Avenue' }) @IsString() @IsNotEmpty({ message: 'Enter the address.' }) @MaxLength(200) @Transform(trim)
+  line1: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  city?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  state?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsLatitude()
+  latitude?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsLongitude()
+  longitude?: number;
+}
+export class ItemDto {
+  @ApiProperty({ example: 'Box of shoes' }) @IsString() @IsNotEmpty({ message: 'Say what is delivered.' }) @MaxLength(150) @Transform(trim)
+  description: string;
+
+  @ApiProperty({ example: 2 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' }) @Max(1e9)
+  quantity: number;
+}
+/** A delivery on its own, without an order or stock. */
+export class CreateDeliveryDto {
+  @ApiProperty() @IsUUID()
+  branchId: string;
+
+  @ApiPropertyOptional({ description: 'Who asked for it' }) @IsOptional() @IsUUID()
+  customerId?: string;
+
+  @ApiPropertyOptional({ type: PlaceDto }) @IsOptional() @ValidateNested() @Type(() => PlaceDto)
+  pickup?: PlaceDto;
+
+  @ApiProperty({ type: PlaceDto }) @IsDefined({ message: 'Enter where it goes.' }) @ValidateNested() @Type(() => PlaceDto)
+  address: PlaceDto;
+
+  @ApiProperty() @IsString() @IsNotEmpty({ message: 'Enter who receives it.' }) @MaxLength(150) @Transform(trim)
+  receiverName: string;
+
+  @ApiPropertyOptional({ example: '0803 123 4567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
+  receiverPhone?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(254)
+  receiverEmail?: string;
+
+  @ApiProperty({ type: [ItemDto] }) @IsArray() @ArrayMinSize(1, { message: 'Add at least one item.' }) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => ItemDto)
+  items: ItemDto[];
+
+  @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
+  deliverOn?: string;
+
+  @ApiPropertyOptional({ description: 'With vehicleId: gives it to this driver straight away (needs shipments.assign)' }) @IsOptional() @IsUUID()
+  driverId?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  vehicleId?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
+  note?: string;
+}
+/** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
+export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId'] as const) {}
+
+export const DAY_VIEWS = ['waiting', 'on_road', 'delivered', 'late', 'failed'] as const;
+export class DayQuery {
+  @ApiPropertyOptional({ example: '2026-12-24', description: "Default: today, in the business's timezone" }) @IsOptional() @IsDateString(date)
+  day?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
+
+  @ApiPropertyOptional({ description: 'Number, receiver, customer, driver or address' }) @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  q?: string;
+
+  @ApiPropertyOptional({ enum: DAY_VIEWS }) @IsOptional() @IsIn(DAY_VIEWS)
+  show?: (typeof DAY_VIEWS)[number];
 }
 
 /** Draft only. `lines`, if sent, replaces all lines. */

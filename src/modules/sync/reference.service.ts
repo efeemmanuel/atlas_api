@@ -49,7 +49,7 @@ export class ReferenceService {
         : null,
       shipments
         ? q(`SELECT s.id, s.number, s.status, s.branch_id AS "branchId", s.receiver_name AS "receiverName", s.expected_delivery_to AS "expectedDeliveryTo",
-                    json_agg(json_build_object('id', l.id, 'lineNumber', l.line_number, 'productId', l.product_id,
+                    json_agg(json_build_object('id', l.id, 'lineNumber', l.line_number, 'productId', l.product_id, 'description', l.description,
                       'quantityPlanned', l.quantity_planned, 'quantityLoaded', l.quantity_loaded) ORDER BY l.line_number) AS lines
                FROM shipments s JOIN shipment_lines l ON l.shipment_id = s.id
               WHERE s.tenant_id = $1 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')

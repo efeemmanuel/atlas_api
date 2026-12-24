@@ -27,6 +27,8 @@ export enum ShipmentStatus {
 export enum ShipmentSource {
   ORDER = 'order',
   TRANSFER = 'transfer',
+  /** A delivery on its own: no order, no stock. Goods are described in words. */
+  DIRECT = 'direct',
 }
 
 export enum Provision {
@@ -62,7 +64,15 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'transfer_id', type: 'uuid', nullable: true })
   transferId: string | null;
 
-  /** Where the goods leave from. Null only for orders placed while Inventory was off. */
+  /** Direct deliveries: who asked for it, and where the goods are picked up. */
+  @Index()
+  @Column({ name: 'customer_partner_id', type: 'uuid', nullable: true })
+  customerPartnerId: string | null;
+
+  @Column({ name: 'pickup_address', type: 'jsonb', nullable: true })
+  pickupAddress: AddressCopy | null;
+
+  /** Where the goods leave from. Null for direct deliveries, and orders placed while Inventory was off. */
   @Column({ name: 'origin_location_id', type: 'uuid', nullable: true })
   originLocationId: string | null;
 
@@ -163,8 +173,12 @@ export class ShipmentLine extends TenantBaseEntity {
   @Column({ name: 'transfer_line_id', type: 'uuid', nullable: true })
   transferLineId: string | null;
 
-  @Column({ name: 'product_id', type: 'uuid' })
-  productId: string;
+  /** Null on direct deliveries, which have a description instead. */
+  @Column({ name: 'product_id', type: 'uuid', nullable: true })
+  productId: string | null;
+
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  description: string | null;
 
   @Column({ name: 'quantity_planned', type: 'numeric', precision: 14, scale: 3, transformer: quantity })
   quantityPlanned: number;

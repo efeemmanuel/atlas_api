@@ -7,6 +7,7 @@ import { Transform, Type } from 'class-transformer';
 import { ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { SectorPreset } from '../catalog';
 import { UPDATE_MOMENTS, UpdateMoment } from '../entities/organisation-settings.entity';
+import { SCENE_PACKS, THEMES } from '../extras';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
@@ -36,12 +37,14 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
 }
 
-export const THEMES = ['glass', 'clean', 'midnight', 'command', 'tower'] as const;
-
 class OrganisationFields {
   @ApiPropertyOptional({ enum: THEMES, description: 'Look and feel for everyone in the business' })
-  @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight, command or tower.' })
+  @IsOptional() @IsIn(THEMES, { message: 'Theme must be glass, clean, midnight, command or tower.' })
   theme?: string;
+
+  @ApiPropertyOptional({ enum: SCENE_PACKS, description: 'The set of 3D models and scenes' })
+  @IsOptional() @IsIn(SCENE_PACKS, { message: 'Choose one of the 3D packs.' })
+  scenePack?: string;
 
   @ApiPropertyOptional({ description: 'Show 3D illustrations' }) @IsOptional() @IsBoolean()
   show3d?: boolean;
@@ -105,7 +108,7 @@ class OrganisationFields {
   settings?: OperationalSettingsDto;
 }
 
-const LOOK = ['theme', 'show3d', 'animations', 'brandColor', 'logoUrl'] as const;
+const LOOK = ['theme', 'scenePack', 'show3d', 'animations', 'brandColor', 'logoUrl'] as const;
 export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
 /** How the app looks; it has its own permission. */
 export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}

@@ -22,8 +22,9 @@ import { BranchesService } from '../branches/branches.service';
 import { EmployeeErrors } from '../employees/employees.errors';
 import { EmployeesService } from '../employees/employees.service';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { extraName, extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
-import { ActivityQuery, CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
+import { CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
 import { CatalogStatus, SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -111,16 +112,11 @@ export class PlatformTenantsService {
     const [row] = await this.db.query(`SELECT * FROM (${TENANTS}) t WHERE id = $1`, [id]);
     if (!row) throw PlatformErrors.tenantNotFound();
     const setup = await this.setupOf(this.db.manager, id);
-    const [month] = await this.db.query(
-      `SELECT (SELECT count(*) FROM orders WHERE tenant_id = $1 AND created_at >= s.at)::int AS orders,
-              (SELECT count(*) FROM shipments WHERE tenant_id = $1 AND created_at >= s.at)::int AS shipments
-         FROM (SELECT date_trunc('month', now() AT TIME ZONE o.timezone) AT TIME ZONE o.timezone AS at FROM organisation_settings o WHERE o.tenant_id = $1) s`,
-      [id],
-    );
     const [owner] = await this.db.query(`SELECT id, full_name AS "fullName", email, phone FROM users WHERE tenant_id = $1 AND is_owner ORDER BY created_at LIMIT 1`, [id]);
     const { packs: _names, plan: _plan, ...use } = await this.settings.getPlan(id);
-    const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup.packIds, setup.planId, setup.features));
-    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits: setup.limits }, features, use, month: month ?? { orders: 0, shipments: 0 } };
+    const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup));
+    const { prices: extraPrices = {}, ...limits } = setup.limits;
+    return { ...row, owner: owner ?? null, setup: { packIds: setup.packIds, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
   }
 
   // ================================================================== create
@@ -180,6 +176,9 @@ export class PlatformTenantsService {
       const before = await this.setupOf(m, id, true);
       await this.checkSetup(dto, before);
       const after = m.create(TenantSetup, { tenantId: id, ...setupFrom(dto) });
+      // On the same plan, an extra it keeps also keeps its price.
+      const prices = Object.entries(before.limits.prices ?? {}).filter(([k]) => before.planId === after.planId && after.limits.extras?.includes(k));
+      if (prices.length) after.limits.prices = Object.fromEntries(prices);
       await this.catalog.saveSetup(m, after, user.userId);
       const pick = ({ packIds, planId, features, limits }: TenantSetup) => ({ packIds, planId, features, limits });
       await this.audit.record({ tenantId: id, actorUserId: user.userId, action: 'platform.setup_changed', entityType: 'tenant', entityId: id, details: { before: pick(before), after: pick(after) } }, m);
@@ -239,7 +238,7 @@ export class PlatformTenantsService {
   async unlock(user: AuthUser, tenantId: string, personId: string) {
     const person = await this.person(tenantId, personId);
     await this.db.getRepository(User).update({ id: person.id, tenantId }, { lockedUntil: null, failedLoginCount: 0 });
-    await this.audit.record({ tenantId, actorUserId: user.userId, action: 'platform.person_unlocked', entityType: 'user', entityId: person.id });
+    await this.audit.record({ tenantId, actorUserId: user.userId, action: 'platform.person_unlocked', entityType: 'user', entityId: person.id, details: { name: person.fullName } });
     return { message: `${person.fullName} can sign in again.` };
   }
 
@@ -248,21 +247,6 @@ export class PlatformTenantsService {
   }
   revokeInvitation(user: AuthUser, tenantId: string, id: string) {
     return this.employees.revokeInvitation(inside(user, tenantId), id);
-  }
-
-  // ================================================================ activity
-
-  /** What platform admins did, newest first: on these screens and inside businesses. */
-  async activity(q: ActivityQuery) {
-    const params = [q.tenantId ?? null, q.adminId ?? null];
-    const from = `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ($1::uuid IS NULL OR a.tenant_id = $1) AND ($2::uuid IS NULL OR p.id = $2)`;
-    const data = await this.db.query(
-      `SELECT a.id, a.created_at AS at, a.action, a.entity_type AS "entityType", a.details, a.tenant_id AS "tenantId", t.name AS tenant, p.full_name AS admin
-         ${from} ORDER BY a.created_at DESC, a.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
-      params,
-    );
-    const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
-    return { data, total, page: q.page, limit: q.limit };
   }
 
   // ================================================================= helpers
@@ -288,7 +272,7 @@ export class PlatformTenantsService {
     if (!dto.branding?.theme) return;
     const plan = dto.setup.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.setup.planId }) : null;
     const themes = dto.setup.limits?.themes !== undefined ? dto.setup.limits.themes : plan?.themes;
-    if (themes && !themes.includes(dto.branding.theme)) throw PlatformErrors.themeNotInPlan();
+    if (themes && ![...themes, ...extrasOf(dto.setup.limits?.extras, 'theme')].includes(dto.branding.theme)) throw PlatformErrors.themeNotInPlan();
   }
 
   /** Packs and plan must exist; a retired one may stay but can't be newly given. */
@@ -297,9 +281,12 @@ export class PlatformTenantsService {
     if (packs.length !== dto.packIds.length) throw PlatformErrors.packNotFound();
     const retired = packs.find((p) => p.status === CatalogStatus.RETIRED && !before?.packIds.includes(p.id));
     if (retired) throw PlatformErrors.retired(retired.name);
-    if (!dto.planId) return;
-    const plan = await this.db.getRepository(Plan).findOneBy({ id: dto.planId });
-    if (!plan) throw PlatformErrors.planNotFound();
+    const plan = dto.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.planId }) : null;
+    if (dto.planId && !plan) throw PlatformErrors.planNotFound();
+    const had = before && before.planId === (dto.planId ?? null) ? (before.limits.extras ?? []) : [];
+    const unpriced = dto.limits?.extras?.find((k) => plan?.addOns[k] === undefined && !had.includes(k));
+    if (unpriced) throw PlatformErrors.extraNotOffered(extraName(unpriced));
+    if (!plan) return;
     if (plan.status === CatalogStatus.RETIRED && before?.planId !== plan.id) throw PlatformErrors.retired(plan.name);
   }
 

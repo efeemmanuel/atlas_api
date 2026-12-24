@@ -1,13 +1,13 @@
 /** Request DTOs for the platform admin. */
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUrl,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsTimeZone, IsUrl,
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
 import { MODULE_KEYS } from '../../settings/catalog';
-import { THEMES } from '../../settings/dto/settings.dto';
+import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
 import { CatalogStatus } from '../entities/sector-pack.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -22,6 +22,17 @@ function IsFeatureChanges() {
       propertyName,
       options: { message: 'features must be known features set to true or false.' },
       validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, on]) => MODULE_KEYS.includes(k) && typeof on === 'boolean') },
+    });
+}
+
+/** { 'theme:tower': 5000 }: known things only, each with a price of 0 or more, to the kobo. */
+function IsPrices() {
+  return (target: object, propertyName: string) =>
+    registerDecorator({
+      target: target.constructor,
+      propertyName,
+      options: { message: 'Each extra needs a price of 0 or more.' },
+      validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, p]) => EXTRA_KEYS.includes(k) && typeof p === 'number' && p >= 0 && p <= 999_999_999_999 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-4) },
     });
 }
 
@@ -106,8 +117,15 @@ export class CreatePlanDto {
   features?: string[] | null;
 
   @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
   themes?: string[] | null;
+
+  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
+  scenePacks?: string[] | null;
+
+  @ApiPropertyOptional({ example: { 'theme:tower': 5000 }, description: 'What the plan asks for things it does not include' }) @IsOptional() @IsPrices()
+  addOns?: Record<string, number>;
 
   @ApiPropertyOptional({ nullable: true, description: 'Null = no limit' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
@@ -133,8 +151,16 @@ export class OrderDto {
 
 export class OwnLimitsDto {
   @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn([...THEMES], { each: true })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
   themes?: string[] | null;
+
+  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
+  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
+  scenePacks?: string[] | null;
+
+  @ApiPropertyOptional({ enum: EXTRA_KEYS, isArray: true, description: 'Things on top of the plan, at the price the plan sets' })
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(EXTRA_KEYS, { each: true })
+  extras?: string[];
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
@@ -172,7 +198,7 @@ export class FirstAdminDto {
 }
 
 class BrandingDto {
-  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn([...THEMES])
+  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn(THEMES)
   theme?: string;
 
   @ApiPropertyOptional({ example: '#7c3aed' }) @IsOptional() @IsHexColor() @Length(7, 7)
@@ -234,10 +260,46 @@ export class PeopleQuery extends PageDto {
   q?: string;
 }
 
-export class ActivityQuery extends PageDto {
+export class InsightsQuery {
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'Default: 29 days before "to"' }) @IsOptional() @IsDateString() @Length(10, 10, { message: 'from must be a date, like 2026-12-01.' })
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Default: today' }) @IsOptional() @IsDateString() @Length(10, 10, { message: 'to must be a date, like 2026-12-31.' })
+  to?: string;
+}
+
+export const ACTIVITY_KINDS = ['trouble', 'signin', 'visits', 'businesses', 'billing', 'catalog', 'support', 'team', 'inside'] as const;
+
+export class ActivityFilters {
   @ApiPropertyOptional({ description: 'What one platform admin did' }) @IsOptional() @IsUUID()
   adminId?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   tenantId?: string;
+
+  @ApiPropertyOptional({ description: 'A business, a platform admin, or what it was done to' }) @IsOptional() @Transform(trim) @IsString() @MaxLength(100)
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'From this moment' }) @IsOptional() @IsDateString()
+  since?: string;
+
+  @ApiPropertyOptional({ description: 'Before this moment' }) @IsOptional() @IsDateString()
+  until?: string;
+
+  @ApiPropertyOptional({ enum: ACTIVITY_KINDS, isArray: true, description: 'One or more, with commas between' })
+  @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value)) @IsArray() @IsIn(ACTIVITY_KINDS, { each: true })
+  kinds?: string[];
+
+  @ApiPropertyOptional({ description: 'Days and hours are counted in this time zone', default: 'Africa/Lagos' }) @IsOptional() @IsTimeZone()
+  tz?: string;
+}
+
+export class ActivityQuery extends IntersectionType(PageDto, ActivityFilters) {
+  @ApiPropertyOptional({ enum: ['newest', 'oldest'], default: 'newest' }) @IsOptional() @IsIn(['newest', 'oldest'])
+  sort?: 'newest' | 'oldest';
+}
+
+export class ExportActivityQuery extends ActivityFilters {
+  @ApiPropertyOptional({ enum: ['csv', 'xlsx'], default: 'xlsx' }) @IsOptional() @IsIn(['csv', 'xlsx'])
+  format?: 'csv' | 'xlsx';
 }

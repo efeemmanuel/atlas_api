@@ -1,4 +1,4 @@
-/** A plan: what a tenant pays, which features and themes it may have, and how many users and branches. */
+/** A plan: what a tenant pays, which features, themes and 3D packs it may have, what others cost, and how many users and branches. */
 import { Column, Entity, ValueTransformer } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { CatalogStatus } from './sector-pack.entity';
@@ -29,6 +29,14 @@ export class Plan extends BaseEntity {
   /** Themes a business on it can choose from. Null = every theme, also ones added later. */
   @Column({ type: 'text', array: true, nullable: true })
   themes: string[] | null;
+
+  /** 3D packs a business on it can choose from. Null = every pack. */
+  @Column({ name: 'scene_packs', type: 'text', array: true, nullable: true })
+  scenePacks: string[] | null;
+
+  /** What it asks, each period, for things it doesn't include: { 'theme:tower': 5000, 'feature:costs': 8000 }. */
+  @Column({ name: 'add_ons', type: 'jsonb', default: {} })
+  addOns: Record<string, number>;
 
   /** Null = no limit. */
   @Column({ name: 'max_users', type: 'int', nullable: true })

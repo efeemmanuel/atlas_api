@@ -33,6 +33,8 @@ import { SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
+import { parseCsv, parseXlsx } from '../../common/bulk/spreadsheet';
+import { changesOf, PlatformActivityService } from './platform-activity.service';
 import { PlatformTenantsService } from './platform-tenants.service';
 import { stepNow, totpAt } from './totp';
 
@@ -50,6 +52,7 @@ describe('Platform admin', () => {
   let db: DataSource;
   let auth: PlatformAuthService, catalog: PlatformCatalogService, tenants: PlatformTenantsService;
   let settings: SettingsService, branches: BranchesService, employees: EmployeesService, access: AccessService, tenantAuth: AuthService, strategy: JwtStrategy;
+  let activity: PlatformActivityService;
   let efe: AuthUser;
   const emails: { to: string; html: string }[] = [];
   let mailWorks = true;
@@ -70,6 +73,7 @@ describe('Platform admin', () => {
     auth = new PlatformAuthService(r(PlatformAdmin), r(PlatformSession), jwt, config, audit);
     catalog = new PlatformCatalogService(r(SectorPack), r(Plan), db, settings, audit);
     tenants = new PlatformTenantsService(db, catalog, settings, branches, access, tenantAuth, employees, audit);
+    activity = new PlatformActivityService(db, audit);
     strategy = new JwtStrategy(config, r(User), r(Tenant), r(PlatformAdmin));
     await catalog.onModuleInit();
 
@@ -147,7 +151,7 @@ describe('Platform admin', () => {
       const { user } = await join(t.email);
       expect(user.isOwner).toBe(true);
       expect((await access.getAccess(t.id, user.id)).get('settings.manage')).toBe('all');
-      expect(await tenants.get(t.id)).toMatchObject({ state: 'active', people: 1, owner: { email: t.email }, month: { orders: 0, shipments: 0 } });
+      expect(await tenants.get(t.id)).toMatchObject({ state: 'active', people: 1, owner: { email: t.email } });
     });
 
     it('a second administrator does not become an owner', async () => {
@@ -217,7 +221,7 @@ describe('Platform admin', () => {
       const as = { ...efe, tenantId: t.id };
       const look = async () => {
         const allowed = await settings.themesFor(t.id);
-        return settings.shownTheme((await settings.getOrganisation(t.id)).theme, allowed);
+        return settings.shown((await settings.getOrganisation(t.id)).theme, allowed);
       };
       expect(await settings.themesFor(t.id)).toEqual(['glass', 'clean']);
       expect(await code(settings.updateOrganisation(as, { theme: 'tower' }))).toBe('THEME_NOT_IN_PLAN');
@@ -233,6 +237,37 @@ describe('Platform admin', () => {
 
       await catalog.updatePlan(efe, plan.id, { themes: ['glass'], applyTo: 'new' });
       expect(await look()).toBe('tower'); // it keeps what it had
+    });
+
+    it('3D packs follow the plan like themes, and what a plan leaves out can be had as a priced extra', async () => {
+      const plan = await catalog.createPlan(efe, { name: 'Looks', price: 10000, themes: ['glass'], scenePacks: ['city'], features: ['fleet', 'shipments'], addOns: { 'theme:tower': 5000, 'scene:night': 3000, 'feature:reports': 2000 } });
+      const p = await catalog.createPack(efe, { name: 'Riders', features: ['fleet', 'shipments'] });
+      const packIds = [p.id];
+      const t = await bringIn({ setup: { packIds, planId: plan.id } });
+      const as = { ...efe, tenantId: t.id };
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city']);
+      expect(await code(settings.updateOrganisation(as, { scenePack: 'night' }))).toBe('SCENE_PACK_NOT_IN_PLAN');
+      expect(await settings.offers(t.id)).toEqual({ currency: 'NGN', period: 'monthly', prices: { 'theme:tower': 5000, 'scene:night': 3000 } });
+
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras: ['theme:midnight'] } }))).toBe('EXTRA_NOT_OFFERED');
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds, planId: null, limits: { extras: ['theme:tower'] } }))).toBe('EXTRA_NOT_OFFERED');
+      const extras = ['theme:tower', 'scene:night', 'feature:reports'];
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras } });
+      expect(await settings.themesFor(t.id)).toEqual(['glass', 'tower']);
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city', 'night']);
+      expect(await on(t.id)).toEqual(['fleet', 'reports', 'shipments']);
+      await settings.updateOrganisation(as, { scenePack: 'night' });
+
+      // A new price for new businesses only, and one no longer offered: this business keeps both as they were.
+      await catalog.updatePlan(efe, plan.id, { addOns: { 'theme:tower': 9000, 'feature:reports': 2000 }, applyTo: 'new' });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: { 'theme:tower': 5000, 'scene:night': 3000 }, setup: { limits: { extras } } });
+      await catalog.updatePlan(efe, plan.id, { addOns: { 'theme:tower': 9000, 'feature:reports': 2500 }, applyTo: 'all' });
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: { extras: ['theme:tower', 'scene:night'] } });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: { 'theme:tower': 5000, 'scene:night': 3000 } });
+      expect(await on(t.id)).toEqual(['fleet', 'shipments']);
+      await tenants.changeSetup(efe, t.id, { packIds, planId: plan.id, limits: {} });
+      expect(await tenants.get(t.id)).toMatchObject({ extraPrices: {} });
+      expect(await settings.scenePacksFor(t.id)).toEqual(['city']);
     });
 
     it('one in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {
@@ -351,7 +386,51 @@ describe('Platform admin', () => {
 
     await tenants.enter(efe, t.id);
     await branches.create({ ...efe, tenantId: t.id }, { code: 'ABJ', name: 'Abuja' });
-    const log = await tenants.activity({ page: 1, limit: 25, tenantId: t.id });
-    expect(log.data.slice(0, 2)).toMatchObject([{ action: 'branch.created', admin: 'Efe Emmanuel', tenant: 'Zuma 100% Haulage' }, { action: 'platform.entered' }]);
+    const log = await activity.list({ page: 1, limit: 25, tenantId: t.id });
+    expect(log.data.slice(0, 2)).toMatchObject([{ action: 'branch.created', kind: 'inside', admin: 'Efe Emmanuel', tenant: 'Zuma 100% Haulage' }, { action: 'platform.entered', kind: 'visits' }]);
+    expect(log.data.every((e: any) => !('details' in e))).toBe(true);
+  });
+
+  it('activity: says what changed by name, filters, and counts', async () => {
+    const t = await bringIn({ name: 'Zobo 5% Drinks' });
+    const [food, plan] = [await pack('Distributor'), await catalog.createPlan(efe, { name: 'Steady', currency: 'NGN', price: 1000 } as any)];
+    await tenants.changeSetup(efe, t.id, { packIds: [food.id], planId: plan.id, features: {}, limits: { maxUsers: 9, themes: null } } as any);
+    await tenants.changeSetup(efe, t.id, { packIds: [], planId: null, features: {}, limits: {} } as any);
+    const page = { page: 1, limit: 25 };
+    const [out, into] = (await activity.list({ ...page, tenantId: t.id, kinds: ['businesses'] })).data as any[];
+    expect(into.changes).toEqual(expect.arrayContaining([
+      { label: 'Plan', from: 'No plan', to: 'Steady' }, { label: 'People limit', from: 'As its plan', to: '9' }, { label: 'Themes', from: 'As its plan', to: 'All' },
+    ]));
+    expect(out.changes).toEqual(expect.arrayContaining([{ label: 'Sector packs', added: [], removed: ['Distributor'] }, { label: 'Plan', from: 'Steady', to: 'No plan' }]));
+    expect((await activity.list({ ...page, q: '5% dr' })).data.every((e: any) => e.tenant === 'Zobo 5% Drinks')).toBe(true); // a % is just a character
+    expect((await activity.list({ ...page, tenantId: t.id, until: '2020-01-01T00:00:00Z' })).total).toBe(0);
+    const all = await activity.list({ ...page, tenantId: t.id });
+    const sum = await activity.summary({ tenantId: t.id });
+    expect(sum).toMatchObject({ total: all.total, businesses: 1, people: 1, tenant: 'Zobo 5% Drinks', admins: [{ name: 'Efe Emmanuel', count: all.total }] });
+    expect(Object.values(sum.kinds as Record<string, number>).reduce((a, b) => a + b, 0)).toBe(all.total);
+    const add = (l: any[]) => l.reduce((n, x) => n + x.count, 0);
+    expect([add(sum.trend), add(sum.hours), add(sum.topBusinesses)]).toEqual([all.total, all.total, all.total]);
+    const one = await activity.summary({ tenantId: t.id, kinds: ['visits'], since: new Date(Date.now() - 3 * 864e5).toISOString(), tz: 'Africa/Lagos' });
+    expect(one).toMatchObject({ total: 0, interval: 'day' });
+    expect(one.trend).toHaveLength(4); // the empty days are in
+    expect(one.kinds.businesses).toBeGreaterThan(0); // the other kinds keep their counts
+    expect((await activity.summary({ since: '2025-01-01T00:00:00Z' })).interval).toBe('month');
+    expect((await activity.list({ ...page, tenantId: t.id, sort: 'oldest' })).data.map((e) => e.id)).toEqual(all.data.map((e) => e.id).reverse());
+
+    const file = await activity.export(efe, { tenantId: t.id, format: 'csv' });
+    const { rows } = parseCsv(file.buffer.toString('utf8'));
+    expect(rows).toHaveLength(all.total);
+    expect(rows[0]).toMatchObject({ who: 'Efe Emmanuel', what_happened: 'Efe Emmanuel changed what Zobo 5% Drinks has', what_changed: expect.stringContaining('Plan: Steady to No plan') });
+    expect((await parseXlsx((await activity.export(efe, { tenantId: t.id })).buffer)).rows).toHaveLength(all.total);
+    expect((await activity.list({ ...page, adminId: efe.userId, limit: 1 })).data[0]).toMatchObject({ action: 'platform.activity_exported', changes: [{ label: 'Rows', to: String(all.total) }, { label: 'File', to: 'Excel' }] });
+  });
+
+  it('activity: puts each kind of record in words', () => {
+    expect(changesOf('billing.payment_recorded', { amount: 43000, method: 'transfer', number: 'INV-1', currency: 'NGN', reference: 'GTB-1' })).toEqual([{ label: 'Amount', to: '₦43,000' }, { label: 'Paid by', to: 'Transfer' }, { label: 'Reference', to: 'GTB-1' }]);
+    expect(changesOf('billing.invoice_changed', { before: { dueOn: '2026-12-31', total: 1 }, after: { dueOn: '2026-12-31', total: 2 } })).toEqual([{ label: 'Total', from: '1', to: '2' }]);
+    expect(changesOf('billing.settings_changed', { changed: ['taxRate', 'accountNumber'], bankBefore: '', bankAfter: '0123456789' })).toEqual([{ label: 'Changed', to: 'Tax rate, Account number' }, { label: 'Account number', from: 'None', to: '0123456789' }]);
+    expect(changesOf('platform.role_changed', { permissionsBefore: ['plans.view'], permissionsAfter: ['support.view'] })).toEqual([{ label: 'Permissions', added: ['View support requests'], removed: ['View plans'] }]);
+    expect(changesOf('platform.tenant_suspended', { reason: 'Two months unpaid' })).toEqual([{ label: 'Why', to: 'Two months unpaid' }]);
+    expect(changesOf('platform.entered', null)).toEqual([]);
   });
 });

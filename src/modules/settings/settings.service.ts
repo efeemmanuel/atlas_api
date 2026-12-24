@@ -15,8 +15,9 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry } from './catalog';
-import { THEMES, UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
+import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
+import { extrasOf, SCENE_PACKS, THEMES } from './extras';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
 
@@ -58,6 +59,7 @@ export class SettingsService {
     const current = await this.getOrganisation(user.tenantId);
 
     if (dto.theme && dto.theme !== current.theme && !(await this.themesFor(user.tenantId)).includes(dto.theme)) throw SettingsErrors.themeNotInPlan();
+    if (dto.scenePack && dto.scenePack !== current.scenePack && !(await this.scenePacksFor(user.tenantId)).includes(dto.scenePack)) throw SettingsErrors.scenePackNotInPlan();
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
     if (dto.timezone && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
 
@@ -115,6 +117,8 @@ export class SettingsService {
       `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
               l.name AS plan,
               CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' ELSE to_jsonb(l.themes) END AS themes,
+              CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' ELSE to_jsonb(l.scene_packs) END AS "scenePacks",
+              coalesce(s.limits->'extras', '[]') AS extras,
               CASE WHEN s.limits ? 'maxUsers' THEN (s.limits->>'maxUsers')::int ELSE l.max_users END AS "maxUsers",
               CASE WHEN s.limits ? 'maxBranches' THEN (s.limits->>'maxBranches')::int ELSE l.max_branches END AS "maxBranches",
               (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.status <> 'deactivated')::int
@@ -124,7 +128,10 @@ export class SettingsService {
         WHERE t.id = $1`,
       [tenantId],
     );
-    return { packs: (row?.packs ?? []) as string[], plan: (row?.plan ?? null) as string | null, themes: (row?.themes ?? null) as string[] | null, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    const extras: string[] = row?.extras ?? [];
+    // jsonb null (no limit) and an extra on top of a list.
+    const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
+    return { packs: (row?.packs ?? []) as string[], plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** The themes this business can choose from. */
@@ -133,8 +140,21 @@ export class SettingsService {
     return THEMES.filter((t) => !themes || themes.includes(t));
   }
 
-  /** What to show: its choice, or the first theme it still has if its plan no longer allows that one. The choice is kept for when it does. */
-  shownTheme(chosen: string, allowed: string[]) {
+  /** The 3D packs this business can choose from. */
+  async scenePacksFor(tenantId: string): Promise<string[]> {
+    const { scenePacks } = await this.getPlan(tenantId);
+    return SCENE_PACKS.filter((p) => !scenePacks || scenePacks.includes(p));
+  }
+
+  /** What its plan asks for each theme and 3D pack it doesn't include, so whoever chooses the look can see it. */
+  async offers(tenantId: string) {
+    const [row] = await this.dataSource.query(`SELECT l.currency, l.period, l.add_ons AS prices FROM tenant_setups s JOIN plans l ON l.id = s.plan_id WHERE s.tenant_id = $1`, [tenantId]);
+    const looks = Object.entries<number>(row?.prices ?? {}).filter(([k]) => !k.startsWith('feature:'));
+    return { currency: row?.currency ?? null, period: row?.period ?? null, prices: Object.fromEntries(looks) };
+  }
+
+  /** What to show (a theme or a 3D pack): its choice, or the first one it still has if its plan no longer allows that one. The choice is kept for when it does. */
+  shown(chosen: string, allowed: string[]) {
     return allowed.includes(chosen) || !allowed.length ? chosen : allowed[0];
   }
 

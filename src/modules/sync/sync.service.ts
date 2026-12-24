@@ -212,7 +212,7 @@ export class SyncService {
     const fromLines = (table: string) => `SELECT l.id, p.name, p.unit_code AS unit FROM ${table} l JOIN products p ON p.id = l.product_id AND p.tenant_id = l.tenant_id WHERE l.tenant_id = $1 AND l.id = ANY($2::uuid[])`;
     const [products, shipmentLines, transferLines, places, ...records] = await Promise.all([
       names('SELECT id, name, unit_code AS unit FROM products WHERE tenant_id = $1 AND id = ANY($2::uuid[])', allLines.map((l) => l.productId)),
-      names(fromLines('shipment_lines'), lineIds),
+      names(`SELECT l.id, coalesce(p.name, l.description) AS name, p.unit_code AS unit FROM shipment_lines l LEFT JOIN products p ON p.id = l.product_id AND p.tenant_id = l.tenant_id WHERE l.tenant_id = $1 AND l.id = ANY($2::uuid[])`, lineIds),
       names(fromLines('transfer_lines'), lineIds),
       names('SELECT id, name FROM locations WHERE tenant_id = $1 AND id = ANY($2::uuid[])', rows.map((r) => r.payload?.locationId)),
       ...['shipments', 'transfers', 'goods_receipts'].map((table) =>

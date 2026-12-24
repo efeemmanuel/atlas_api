@@ -57,13 +57,13 @@ export class AccessService implements OnModuleInit {
 
   /**
    * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
-   * Support there speaks as Atlas, so it follows their platform permission to answer.
+   * Support there speaks as Atlas, so it follows their platform permission to answer; analytics needs its own one too.
    */
   private async platformKeys(userId: string): Promise<string[]> {
     const can = (await platformAccess(this.platformAdmins.manager, userId))?.can ?? [];
     if (!can.includes('businesses.enter')) return [];
     const keys = can.includes('businesses.work') ? PERMISSION_KEYS : PERMISSION_KEYS.filter((k) => k.endsWith('.view'));
-    return can.includes('support.reply') ? keys : keys.filter((k) => !k.startsWith('support.'));
+    return keys.filter((k) => (can.includes('support.reply') || !k.startsWith('support.')) && (can.includes('businesses.analytics') || k !== 'analytics.view'));
   }
 
   /** Every permission this person has, with the branches it applies to. */

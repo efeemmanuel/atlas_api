@@ -24,6 +24,8 @@ export const ShipmentErrors = {
       code: 'QUANTITY_EXCEEDS_REMAINING',
       message: `Line ${line}: ${qty(planned)} planned, but only ${qty(left)} ${unit} left to ship on ${number}.`,
     }),
+  branchNotAllowed: () => new BadRequestException({ code: 'BRANCH_NOT_ALLOWED', message: "You can't add deliveries for that branch." }),
+  customerNotFound: () => new BadRequestException({ code: 'CUSTOMER_NOT_FOUND', message: 'That customer was not found.' }),
   assignmentIncomplete: () =>
     new UnprocessableEntityException({ code: 'ASSIGNMENT_INCOMPLETE', message: 'Internal shipments need both a driver and a vehicle.' }),
   providerRequired: () => new BadRequestException({ code: 'PROVIDER_REQUIRED', message: "Enter the transport provider's name." }),

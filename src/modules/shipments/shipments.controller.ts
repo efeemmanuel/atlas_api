@@ -4,6 +4,8 @@
  *
  *   GET  /shipments?status=&branchId=&driverId=&orderId=&transferId=&late=true&from=&to=   shipments.view
  *   POST /shipments                    from an order or a transfer           shipments.manage
+ *   GET  /deliveries?day=              one day, everything in a row       shipments.view
+ *   POST /deliveries                   without an order or stock            shipments.manage
  *   GET  /shipments/:id                lines and events                       shipments.view
  *   PATCH /shipments/:id               draft only                             shipments.manage
  *   POST /shipments/:id/assign | ready | dispatch | in-transit | fail | retry | deliver | return | cancel | delay-reason
@@ -18,9 +20,11 @@ import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
-  AssignShipmentDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DeliverShipmentDto, DispatchShipmentDto,
-  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateShipmentDto,
+  AssignShipmentDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DispatchShipmentDto,
+  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateDeliveryDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
+import { DeliveriesService } from './deliveries.service';
+import { ShipmentErrors } from './shipments.errors';
 import { ShipmentsService } from './shipments.service';
 
 const VIEW = 'shipments.view';
@@ -34,6 +38,7 @@ const MANAGE = 'shipments.manage';
 export class ShipmentsController {
   constructor(
     private readonly shipments: ShipmentsService,
+    private readonly deliveries: DeliveriesService,
     private readonly access: AccessService,
     private readonly settings: SettingsService,
   ) {}
@@ -54,6 +59,38 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Add a delay or failure reason' })
   addReason(@CurrentUser() user: AuthUser, @Body() dto: CreateShipmentReasonDto) {
     return this.shipments.createReason(user, dto);
+  }
+
+  @Get('deliveries')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: "One day's deliveries: customer, driver, vehicle, items and address together" })
+  async day(@CurrentUser() user: AuthUser, @Query() q: DayQuery) {
+    return this.deliveries.day(user.tenantId, q, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, VIEW));
+  }
+
+  @Post('deliveries')
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'A delivery on its own, without an order or stock' })
+  async createDirect(@CurrentUser() user: AuthUser, @Body() dto: CreateDeliveryDto) {
+    if (dto.driverId || dto.vehicleId) {
+      const assign = await this.scope(user, 'shipments.assign');
+      if (assign !== 'all' && !assign.includes(dto.branchId)) throw ShipmentErrors.branchNotAllowed();
+    }
+    return this.shipments.createDirect(user, dto, await this.scope(user));
+  }
+
+  @Patch('deliveries/:id')
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'Put a direct delivery right, until it leaves' })
+  async updateDirect(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDeliveryDto) {
+    return this.shipments.updateDirect(user, id, dto, await this.scope(user));
+  }
+
+  @Get('deliveries/riders')
+  @RequirePermission('shipments.assign')
+  @ApiOperation({ summary: 'Drivers who already carry direct deliveries, with their vehicle: they can take more' })
+  async riders(@CurrentUser() user: AuthUser) {
+    return this.deliveries.riders(user.tenantId, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, 'shipments.assign'));
   }
 
   @Get('shipments/summary')

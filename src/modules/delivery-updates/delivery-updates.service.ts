@@ -48,7 +48,7 @@ const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId
   JOIN tenants t ON t.id = s.tenant_id
   JOIN organisation_settings o ON o.tenant_id = s.tenant_id
   LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
-  LEFT JOIN partners c ON c.id = r.customer_partner_id AND c.tenant_id = s.tenant_id
+  LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = s.tenant_id
   LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
   LEFT JOIN LATERAL (SELECT x.seen_at FROM vehicle_positions x WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at >= s.dispatched_at ORDER BY x.seen_at DESC LIMIT 1) p ON true`;
 
@@ -98,7 +98,7 @@ export class DeliveryUpdatesService {
 
   async tellAll() {
     const rows: Row[] = await this.db.query(
-      `${SELECT} WHERE t.status <> 'suspended' AND (o.settings->>'customerUpdates')::boolean AND s.source_type = 'order' AND c.updates_by IS DISTINCT FROM 'none'
+      `${SELECT} WHERE t.status <> 'suspended' AND (o.settings->>'customerUpdates')::boolean AND s.source_type <> 'transfer' AND c.updates_by IS DISTINCT FROM 'none'
          AND (s.status IN ('dispatched','in_transit') OR (s.status = 'delivered' AND s.delivered_at > now() - $1 * interval '1 hour') OR (s.status = 'delivery_failed' AND s.updated_at > now() - $1 * interval '1 hour'))`,
       [NEWS_HOURS],
     );
@@ -199,7 +199,7 @@ export class DeliveryUpdatesService {
   private async find(tenantId: string, id: string, scope: BranchScope): Promise<Row> {
     const [x] = await this.db.query(`${SELECT} WHERE s.tenant_id = $1 AND s.id = $2`, [tenantId, id]);
     if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
-    if (x.sourceType !== 'order') throw new ConflictException({ code: 'NO_CUSTOMER', message: 'Only shipments for a customer order can be followed by a customer.' });
+    if (x.sourceType === 'transfer') throw new ConflictException({ code: 'NO_CUSTOMER', message: 'Stock transfers have no customer to follow them.' });
     return x;
   }
 

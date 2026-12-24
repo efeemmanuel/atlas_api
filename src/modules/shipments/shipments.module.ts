@@ -12,6 +12,7 @@ import { TransfersModule } from '../transfers/transfers.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsController } from './shipments.controller';
+import { DeliveriesService } from './deliveries.service';
 import { ShipmentsService } from './shipments.service';
 
 @Module({
@@ -28,7 +29,7 @@ import { ShipmentsService } from './shipments.service';
     SequencesModule,
   ],
   controllers: [ShipmentsController],
-  providers: [ShipmentsService],
+  providers: [ShipmentsService, DeliveriesService],
   exports: [ShipmentsService],
 })
 export class ShipmentsModule {}
