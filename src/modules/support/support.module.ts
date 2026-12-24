@@ -6,13 +6,14 @@ import { AccessModule } from '../access/access.module';
 import { AlertsModule } from '../alerts/alerts.module';
 import { BillingModule } from '../billing/billing.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { ProcessesModule } from '../processes/processes.module';
 import { SettingsModule } from '../settings/settings.module';
 import { SupportMessage, SupportRead, SupportRequest } from './support.entity';
 import { NotificationsController, PlatformSupportController, SupportController } from './support.controller';
 import { SupportService } from './support.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([SupportRequest, SupportMessage, SupportRead]), AccessModule, AlertsModule, BillingModule, IntegrationsModule, SequencesModule, SettingsModule],
+  imports: [TypeOrmModule.forFeature([SupportRequest, SupportMessage, SupportRead]), AccessModule, AlertsModule, BillingModule, IntegrationsModule, ProcessesModule, SequencesModule, SettingsModule],
   controllers: [SupportController, PlatformSupportController, NotificationsController],
   providers: [SupportService],
 })

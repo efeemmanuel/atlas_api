@@ -7,6 +7,7 @@ import { GoodsReceipt } from '../inventory/entities/documents.entity';
 import { Location } from '../locations/entities/location.entity';
 import { Order } from '../orders/order.entity';
 import { Partner } from '../partners/entities/partner.entity';
+import { ProcessRun } from '../processes/process.entity';
 import { ProductionReceipt } from '../production/production-receipt.entity';
 import { Product } from '../products/entities/product.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
@@ -30,7 +31,7 @@ describe('Search (real database)', () => {
   const find = async (q: string) => (await service.search(user, q)).data.map((h) => `${h.type}:${h.title}`);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_search', [TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProductionReceipt, Product, Shipment, Transfer, Vehicle]);
+    db = await openTestDb('atlas_test_search', [TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProcessRun, ProductionReceipt, Product, Shipment, Transfer, Vehicle]);
     service = new SearchService(db, { getAccess: async () => granted } as any);
     for (const key of ['orders', 'customers', 'products', 'locations', 'inventory', 'production', 'transfers', 'shipments', 'fleet']) {
       await db.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) VALUES ($1, $2, true)`, [T, key]);
