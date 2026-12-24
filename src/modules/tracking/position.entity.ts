@@ -50,6 +50,17 @@ export class VehiclePosition extends TenantBaseEntity {
 
   @Column({ name: 'rest_since', type: 'timestamptz', nullable: true })
   restSince: Date | null;
+
+  /** Where the phone said it was, before it was moved onto the road (see snap.ts). Kept as evidence. */
+  @Column({ name: 'raw_latitude', type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
+  rawLatitude: number | null;
+
+  @Column({ name: 'raw_longitude', type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
+  rawLongitude: number | null;
+
+  /** true = latitude/longitude were moved onto the planned road. */
+  @Column({ default: false })
+  snapped: boolean;
 }
 
 /**
