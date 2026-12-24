@@ -1,5 +1,5 @@
 /**
- * Sector packs and plans: all of them can be made, changed, reordered, retired and deleted from the screen.
+ * Sector packs and plans. There are always the same three packs, whose name, look and features can be changed; plans can also be made, reordered, retired and deleted.
  *
  * Changing one that businesses already use asks who gets the change:
  *   all  their features are worked out again
@@ -7,14 +7,14 @@
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { MODULES, OLD_PACKS, PACKS } from '../settings/catalog';
+import { MODULES, OLD_PACKS, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
-import { CreatePackDto, CreatePlanDto, SetupDto, UpdatePackDto, UpdatePlanDto } from './dto/platform.dto';
+import { CreatePlanDto, SetupDto, UpdatePackDto, UpdatePlanDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
 import { CatalogStatus, SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -65,13 +65,6 @@ export class PlatformCatalogService implements OnModuleInit {
     return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0 }));
   }
 
-  async createPack(user: AuthUser, dto: CreatePackDto) {
-    await this.nameFree(SectorPack, dto.name);
-    const pack = await this.packs.save(this.packs.create({ ...dto, position: await this.packs.count() }));
-    await this.record(user, 'platform.pack_created', pack.id, { name: pack.name });
-    return pack;
-  }
-
   async updatePack(user: AuthUser, id: string, { applyTo, ...dto }: UpdatePackDto) {
     const pack = await this.packs.findOneBy({ id });
     if (!pack) throw PlatformErrors.packNotFound();
@@ -84,16 +77,6 @@ export class PlatformCatalogService implements OnModuleInit {
     });
     await this.record(user, 'platform.pack_changed', id, { name: pack.name, changed: Object.keys(changes), applyTo });
     return this.packs.findOneByOrFail({ id });
-  }
-
-  async deletePack(user: AuthUser, id: string) {
-    const pack = await this.packs.findOneBy({ id });
-    if (!pack) throw PlatformErrors.packNotFound();
-    const n = (await this.usedBy('unnest(pack_ids)')).get(id) ?? 0;
-    if (n) throw PlatformErrors.inUse(pack.name, n);
-    await this.packs.delete(id);
-    await this.record(user, 'platform.pack_deleted', id, { name: pack.name });
-    return { message: `${pack.name} deleted.` };
   }
 
   // =================================================================== plans
@@ -150,12 +133,12 @@ export class PlatformCatalogService implements OnModuleInit {
     return { message: `${plan.name} deleted.` };
   }
 
-  async reorder(user: AuthUser, what: 'packs' | 'plans', ids: string[]) {
+  async reorder(user: AuthUser, ids: string[]) {
     await this.db.transaction(async (m) => {
-      for (const [position, id] of ids.entries()) await m.update(what === 'packs' ? SectorPack : Plan, id, { position });
+      for (const [position, id] of ids.entries()) await m.update(Plan, id, { position });
     });
-    await this.record(user, `platform.${what}_reordered`);
-    return what === 'packs' ? this.listPacks() : this.listPlans();
+    await this.record(user, 'platform.plans_reordered');
+    return this.listPlans();
   }
 
   // ================================================================= helpers
@@ -208,48 +191,57 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 
   /**
-   * Once: Atlas is sold as Logistics, Supply chain and Analytics. The four packs from before are retired, and the businesses that had one move over.
-   * Features nobody has any more are switched off, never deleted: the Atlas team can give one back to a business in its setup.
+   * Atlas is sold as Logistics, Supply chain and Analytics, and nothing else. The first start puts them in; every other pack is taken away, and its businesses move over.
+   * Features nobody has any more are switched off, their records are never deleted: the Atlas team can give one back to a business in its setup.
    */
   private async threePacks() {
     await this.db.transaction(async (m) => {
       await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`); // two servers may start together
-      if (await m.exists(SectorPack, { where: { key: Not(IsNull()) } })) return;
-
-      // These were part of others until now, so everybody keeps them: businesses, plans, and packs the Atlas team made.
-      const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
-      for (const [added, of] of split) {
-        for (const table of ['sector_packs', 'plans']) await m.query(`UPDATE ${table} SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
-        await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);
-      }
-
-      const before = await m.find(SectorPack, { where: { name: In(OLD_PACKS.map((p) => p.name)) } });
-      await m.query(`UPDATE sector_packs SET position = position + $1`, [PACKS.length]);
-      const packs = new Map<string, string>();
-      for (const [position, { key, name, ...p }] of PACKS.entries()) {
-        const taken = await m.exists(SectorPack, { where: { name: ILike(name) } });
-        packs.set(key, (await m.save(SectorPack, m.create(SectorPack, { ...p, key, name: taken ? `${name} (Atlas)` : name, position, status: CatalogStatus.ACTIVE }))).id);
-      }
-      if (before.length) await m.update(SectorPack, { id: In(before.map((p) => p.id)) }, { status: CatalogStatus.RETIRED });
-
-      const oldIds = new Map(before.map((p) => [p.id, OLD_PACKS.find((o) => o.name === p.name)!.now]));
-      let moved = 0;
-      for (const s of await m.find(TenantSetup)) {
-        if (!s.packIds.some((id) => oldIds.has(id))) {
-          // No old pack: on exactly what it had. Only what was split off is noted down with it.
-          const on = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
-          s.features = keepOn(on, await this.choice(m, s));
-          await m.save(TenantSetup, s);
-          continue;
+      if (!(await m.exists(SectorPack, { where: { key: Not(IsNull()) } }))) {
+        // These were part of others until now, so everybody keeps them: businesses, and what plans allow.
+        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
+        for (const [added, of] of split) {
+          await m.query(`UPDATE plans SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
+          await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);
         }
-        s.packIds = [...new Set(s.packIds.flatMap((id) => oldIds.get(id)?.map((k) => packs.get(k)!) ?? [id]))];
-        await this.saveSetup(m, s, null);
-        await this.audit.record({ tenantId: s.tenantId, action: 'platform.packs_replaced', entityType: 'tenant', entityId: s.tenantId }, m);
-        moved++;
+        await m.save(SectorPack, PACKS.map((p, position) => m.create(SectorPack, { ...p, position, status: CatalogStatus.ACTIVE })));
+        // Businesses without a pack stay on exactly what they had.
+        for (const s of await m.find(TenantSetup, { where: { packIds: Raw((c) => `cardinality(${c}) = 0`) } })) await this.keep(m, s);
       }
-      this.logger.log(`Three sector packs are in place. ${moved} businesses moved to them.`);
+
+      const others = await m.find(SectorPack, { where: { key: IsNull() } });
+      if (!others.length) return;
+      const ids = new Map((await m.find(SectorPack, { where: { key: Not(IsNull()) } })).map((p) => [p.key!, p.id]));
+      const now = new Map(others.map((p) => [p.id, packsFor(p).map((k) => ids.get(k)!)]));
+      const setups = (await m.find(TenantSetup)).filter((s) => s.packIds.some((id) => now.has(id)));
+      for (const s of setups) {
+        const packIds = [...new Set(s.packIds.flatMap((id) => now.get(id) ?? [id]))];
+        // Its pack fits none of the three: it keeps its features as its own.
+        if (packIds.length) await this.saveSetup(m, Object.assign(s, { packIds }), null);
+        else await this.keep(m, Object.assign(s, { packIds }));
+        await this.audit.record({ tenantId: s.tenantId, action: 'platform.packs_replaced', entityType: 'tenant', entityId: s.tenantId }, m);
+      }
+      await m.delete(SectorPack, { id: In(others.map((p) => p.id)) });
+      for (const p of others) await this.audit.record({ action: 'platform.pack_deleted', entityType: 'platform', entityId: p.id, details: { name: p.name, features: p.features } }, m);
+      this.logger.log(`Only the three sector packs are left: ${others.length} others taken away, ${setups.length} businesses moved.`);
     });
   }
+
+  /** On exactly the features it has now, whatever its packs and plan say. */
+  private async keep(m: EntityManager, s: TenantSetup) {
+    const on = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
+    s.features = keepOn(on, await this.choice(m, s));
+    await m.save(TenantSetup, s);
+  }
+}
+
+/** Which of the three stand in for a pack from before: by name for the four Atlas came with, else by what it held. */
+function packsFor({ name, features }: SectorPack): PackKey[] {
+  const known = OLD_PACKS.find((o) => o.name === name)?.now;
+  if (known) return known;
+  const has = (...keys: string[]) => keys.some((k) => features.includes(k));
+  const base: PackKey[] = [...(has('fleet', 'shipments') ? ['logistics' as const] : []), ...(has('products', 'inventory', 'orders', 'production') ? ['supply_chain' as const] : [])];
+  return base.length && has('reports') ? [...base, 'analytics'] : base;
 }
 
 const sent = <T extends object>(dto: T) => Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as T;

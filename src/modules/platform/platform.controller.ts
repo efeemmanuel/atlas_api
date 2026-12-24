@@ -3,7 +3,7 @@
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
  *   GET  /overview, /activity, /activity/summary, /activity/export, /countries, /features      POST /preview
- *   GET, POST /packs   PATCH, DELETE /packs/:id   PUT /packs/order     (plans the same)
+ *   GET /packs   PATCH /packs/:id     GET, POST /plans   PATCH, DELETE /plans/:id   PUT /plans/order
  *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
  *   GET  /tenants/:id/people   POST /tenants/:id/people/:personId/reset-password, /unlock
@@ -16,7 +16,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import {
-  ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePackDto, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
+  ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
   UpdatePackDto, UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
@@ -110,23 +110,10 @@ export class PlatformController {
   packs() {
     return this.catalog.listPacks();
   }
-  @PlatformCan('packs.manage') @Post('packs')
-  createPack(@CurrentUser() user: AuthUser, @Body() dto: CreatePackDto) {
-    return this.catalog.createPack(user, dto);
-  }
-  @PlatformCan('packs.manage') @Put('packs/order')
-  orderPacks(@CurrentUser() user: AuthUser, @Body() dto: OrderDto) {
-    return this.catalog.reorder(user, 'packs', dto.ids);
-  }
   @PlatformCan('packs.manage') @Patch('packs/:id')
   updatePack(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: UpdatePackDto) {
     return this.catalog.updatePack(user, id, dto);
   }
-  @PlatformCan('packs.manage') @Delete('packs/:id')
-  deletePack(@CurrentUser() user: AuthUser, @Id() id: string) {
-    return this.catalog.deletePack(user, id);
-  }
-
   @PlatformCan('plans.view', 'businesses.view') @Get('plans')
   plans() {
     return this.catalog.listPlans();
@@ -137,7 +124,7 @@ export class PlatformController {
   }
   @PlatformCan('plans.manage') @Put('plans/order')
   orderPlans(@CurrentUser() user: AuthUser, @Body() dto: OrderDto) {
-    return this.catalog.reorder(user, 'plans', dto.ids);
+    return this.catalog.reorder(user, dto.ids);
   }
   @PlatformCan('plans.manage') @Patch('plans/:id')
   updatePlan(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: UpdatePlanDto) {

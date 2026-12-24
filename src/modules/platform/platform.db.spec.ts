@@ -187,7 +187,7 @@ describe('Platform admin', () => {
 
   describe('packs and plans', () => {
     it('changing a pack in use asks who gets it: everyone or only new businesses', async () => {
-      const p = await catalog.createPack(efe, { name: 'Cold chain', features: ['products', 'locations', 'inventory'] });
+      const p = await db.getRepository(SectorPack).save({ name: 'Cold chain', features: ['products', 'locations', 'inventory'] });
       const a = await bringIn({ setup: { packIds: [p.id] } });
       expect(await code(catalog.updatePack(efe, p.id, { features: ['products', 'fleet'] }))).toBe('CHOOSE_WHO');
       await catalog.updatePack(efe, p.id, { name: 'Cold storage' }); // no feature changes: nothing to ask
@@ -241,7 +241,7 @@ describe('Platform admin', () => {
 
     it('3D packs follow the plan like themes, and what a plan leaves out can be had as a priced extra', async () => {
       const plan = await catalog.createPlan(efe, { name: 'Looks', price: 10000, themes: ['glass'], scenePacks: ['city'], features: ['fleet', 'shipments'], addOns: { 'theme:tower': 5000, 'scene:night': 3000, 'feature:reports': 2000 } });
-      const p = await catalog.createPack(efe, { name: 'Riders', features: ['fleet', 'shipments'] });
+      const p = await db.getRepository(SectorPack).save({ name: 'Riders', features: ['fleet', 'shipments'] });
       const packIds = [p.id];
       const t = await bringIn({ setup: { packIds, planId: plan.id } });
       const as = { ...efe, tenantId: t.id };
@@ -270,15 +270,16 @@ describe('Platform admin', () => {
       expect(await settings.scenePacksFor(t.id)).toEqual(['city']);
     });
 
-    it('one in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {
-      const p = await catalog.createPack(efe, { name: 'Haulage', features: ['fleet'] });
-      const t = await bringIn({ setup: { packIds: [p.id] } });
-      expect(await code(catalog.deletePack(efe, p.id))).toBe('IN_USE');
-      await catalog.updatePack(efe, p.id, { status: 'retired' as any });
-      expect(await code(bringIn({ setup: { packIds: [p.id] } }))).toBe('RETIRED');
-      await tenants.changeSetup(efe, t.id, { packIds: [p.id], features: { reports: true } });
+    it('a plan in use cannot be deleted; a retired one cannot be newly given but stays where it is', async () => {
+      const p = await catalog.createPlan(efe, { name: 'Haulage', price: 10, features: ['fleet'] });
+      const packIds = [(await pack('Logistics')).id];
+      const t = await bringIn({ setup: { packIds, planId: p.id } });
+      expect(await code(catalog.deletePlan(efe, p.id))).toBe('IN_USE');
+      await catalog.updatePlan(efe, p.id, { status: 'retired' as any });
+      expect(await code(bringIn({ setup: { packIds, planId: p.id } }))).toBe('RETIRED');
+      await tenants.changeSetup(efe, t.id, { packIds, planId: p.id, features: { reports: true } });
       expect(await on(t.id)).toEqual(['fleet', 'reports']);
-      expect(await code(catalog.createPack(efe, { name: 'HAULAGE', features: [] }))).toBe('NAME_TAKEN');
+      expect(await code(catalog.createPlan(efe, { name: 'HAULAGE', price: 1 }))).toBe('NAME_TAKEN');
     });
 
     it('analytics goes on top of another pack, never alone', async () => {
@@ -288,36 +289,40 @@ describe('Platform admin', () => {
       expect(await on(t.id)).toEqual(expect.arrayContaining(['analytics', 'assistant', 'fleet']));
     });
 
-    it('the packs from before give way to the three, once, and nobody else changes', async () => {
-      const three = (await catalog.listPacks()).filter((p) => p.key);
-      const [had, own, bare] = [await bringIn(), await bringIn({ setup: { packIds: [], features: { reports: true, orders: true } } }), await bringIn({ setup: { packIds: [] } })];
-      const before = await db.getRepository(TenantSetup).find();
-      await db.getRepository(SectorPack).update(three.map((p) => p.id), { key: null });
-      await db.query(`UPDATE sector_packs SET name = name || ' before' WHERE id = ANY($1)`, [three.map((p) => p.id)]);
-      const old = await db.getRepository(SectorPack).save({ name: 'Transport company', features: ['customers', 'fleet', 'shipments', 'costs', 'reports', 'invoices'] });
-      const plan = await catalog.createPlan(efe, { name: 'Old plan', price: 1, features: ['fleet', 'shipments', 'reports'] });
-      await db.getRepository(TenantSetup).update({ tenantId: had.id }, { packIds: [old.id], planId: plan.id });
-      await db.query(`DELETE FROM tenant_modules WHERE module_key IN ('analytics','assistant','warnings','plans')`);
-      await db.transaction((m) => m.query(`UPDATE tenant_modules SET enabled = false WHERE tenant_id = $1`, [had.id]));
+    it('every other pack goes, and its businesses move to the three', async () => {
+      const save = (name: string, features: string[]) => db.getRepository(SectorPack).save({ name, features });
+      const [transport, cold, odd] = [await save('Transport company', ['fleet', 'invoices']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];
+      const plan = await catalog.createPlan(efe, { name: 'Old plan', price: 1, features: ['fleet', 'shipments', 'reports', 'analytics'] });
+      const [a, b, c, own] = [await bringIn({ setup: { packIds: [transport.id], planId: plan.id } }), await bringIn({ setup: { packIds: [cold.id] } }), await bringIn({ setup: { packIds: [odd.id] } }), await bringIn({ setup: { packIds: [], features: { orders: true } } })];
+      const had = await on(own.id);
+      await catalog.onModuleInit();
+
+      expect((await catalog.listPacks()).map((p) => p.key)).toEqual(['logistics', 'supply_chain', 'analytics']);
+      const packsOf = async (t: { id: string }) => (await tenants.get(t.id)).packs.map((p: any) => p.name);
+      expect(await packsOf(a)).toEqual(['Logistics', 'Analytics']);
+      expect(await on(a.id)).toEqual(['analytics', 'fleet', 'reports', 'shipments']); // what its plan allows
+      expect(await packsOf(b)).toEqual(['Logistics', 'Supply chain', 'Analytics']);
+      expect(await packsOf(c)).toEqual([]);
+      expect(await on(c.id)).toEqual(['customers']); // fits none of the three: keeps what it had
+      expect(await on(own.id)).toEqual(had);
+
+      const after = await db.getRepository(TenantSetup).find({ order: { tenantId: 'ASC' } });
+      await catalog.onModuleInit(); // as on every start: nothing left to do
+      expect(await db.getRepository(TenantSetup).find({ order: { tenantId: 'ASC' } })).toEqual(after);
+    });
+
+    it('the first start with the three packs gives everybody the parts that were split off', async () => {
+      const own = await bringIn({ setup: { packIds: [], features: { reports: true, orders: true } } });
       const kept = await on(own.id);
+      const setups = await db.getRepository(TenantSetup).find();
+      const three = await catalog.listPacks();
+      await db.query(`UPDATE sector_packs SET key = NULL, name = name || ' before'`);
+      await db.query(`DELETE FROM tenant_modules WHERE module_key IN ('analytics','assistant','warnings','plans')`);
       await catalog.onModuleInit();
-
-      const now = (await tenants.get(had.id)).setup.packIds;
-      expect(now).toEqual([(await pack('Logistics')).id, (await pack('Analytics')).id]);
-      expect(await on(had.id)).toEqual(['analytics', 'assistant', 'fleet', 'reports', 'shipments', 'warnings']); // what its plan allows, and the parts split off it
-      expect((await pack('Transport company')).status).toBe('retired');
+      expect((await catalog.listPacks()).map((p) => p.name)).toEqual(['Logistics', 'Supply chain', 'Analytics']);
       expect(await on(own.id)).toEqual([...new Set([...kept, 'analytics', 'assistant', 'plans', 'warnings'])].sort());
-      expect(await on(bare.id)).toEqual(['plans']);
-
-      // Again, as on every start: nothing moves.
-      const after = await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: had.id });
-      await catalog.onModuleInit();
-      expect(await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: had.id })).toEqual(after);
-
-      // Back to where the other tests expect it.
-      await db.getRepository(TenantSetup).save(before);
-      await db.query(`DELETE FROM sector_packs WHERE key IS NOT NULL OR id = $1`, [old.id]);
-      for (const p of three) await db.getRepository(SectorPack).update(p.id, { key: p.key, name: p.name, position: p.position, features: p.features });
+      expect((await tenants.list(Object.assign(new ListTenantsQuery(), { limit: 100 }))).data.filter((t: any) => t.packIds.length).length).toBe(setups.filter((x) => x.packIds.length).length);
+      expect(three).toHaveLength(3);
     });
 
     it('a business from before packs existed keeps exactly what it had', async () => {

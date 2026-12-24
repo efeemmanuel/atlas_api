@@ -70,7 +70,7 @@ export class PlatformTokenDto {
 
 // ---------------------------------------------------------- packs and plans
 
-export class CreatePackDto {
+class PackDto {
   @ApiProperty({ example: 'Cold chain' }) @IsString() @Transform(trim) @Length(2, 80, { message: 'Give the pack a name.' })
   name: string;
 
@@ -88,13 +88,10 @@ export class CreatePackDto {
 }
 
 /** applyTo: 'all' = tenants who have it get the change too; 'new' = they stay exactly as they are. */
-class PackFields extends PartialType(CreatePackDto) {}
+class PackFields extends PartialType(PackDto) {}
 export class UpdatePackDto extends PackFields {
   @ApiPropertyOptional({ enum: ['all', 'new'] }) @IsOptional() @IsIn(['all', 'new'])
   applyTo?: 'all' | 'new';
-
-  @ApiPropertyOptional({ enum: CatalogStatus }) @IsOptional() @IsIn(Object.values(CatalogStatus))
-  status?: CatalogStatus;
 }
 
 export class CreatePlanDto {

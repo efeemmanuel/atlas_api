@@ -69,7 +69,7 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
-    features: ['branches', 'products', 'locations', 'inventory', 'counts', 'transfers', 'customers', 'orders', 'plans', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'products', 'locations', 'inventory', 'counts', 'transfers', 'customers', 'orders', 'invoices', 'plans', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'analytics', name: 'Analytics', description: 'Forecasts, comparisons and Ask Atlas, over everything the business does. Goes on top of the other packs.', art: 'parcel', color: '#7c3aed',
@@ -77,7 +77,9 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
   },
 ];
 
-/** The packs there were before these three, and what a business that had one gets now. */
+/**
+ * There are only these three. Packs from before (these four, and any the Atlas team made) are taken away at the next start; this is what a business that had one of the four gets.
+ */
 export const OLD_PACKS: { preset: SectorPreset; name: string; now: PackKey[] }[] = [
   { preset: SectorPreset.DISTRIBUTOR, name: 'Distributor', now: ['logistics', 'supply_chain', 'analytics'] },
   { preset: SectorPreset.TRANSPORT, name: 'Transport company', now: ['logistics', 'analytics'] },

@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 13;
+export const PERMISSIONS_VERSION = 14;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -98,6 +98,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'orders.confirm', area: 'Orders', name: 'Confirm orders', description: 'Approve a draft order so it can be shipped.', module: 'orders', from: ['orders.create'] },
   { key: 'orders.discount', area: 'Orders', name: 'Approve discounts', description: 'Decide about orders that sell below the price. Never about an order you priced yourself.', module: 'orders', since: 8, needs: ['orders.view', 'private.prices'] },
   { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
+  { key: 'orders.hear', area: 'Orders', name: 'Hear about every sale', description: 'A notification each time an order is confirmed in their branches. The people who run the business get it without this.', module: 'orders', since: 14, needs: ['orders.view'] },
   { key: 'orders.export', area: 'Orders', name: 'Save orders to a file', description: 'Download orders as an Excel or CSV file. Each download is recorded.', module: 'orders', since: 3, needs: ['orders.view'] },
 
   { key: 'invoices.view', area: 'Invoices and payments', name: 'View invoices and payments', description: 'See what customers owe, what they paid, and deliveries nobody invoiced yet.', module: 'invoices', since: 10, needs: ['private.prices'] },

@@ -20,6 +20,7 @@ import { RequireModule } from '../settings/require-module.decorator';
 import { CancelOrderDto, CreateOrderDto, DecideDiscountDto, ListOrdersQuery, OrderSummaryQuery, UpdateOrderDto } from './dto/order.dto';
 import { DiscountsService } from './discounts.service';
 import { OrdersService } from './orders.service';
+import { SalesNoticesService } from './sales-notices.service';
 
 const VIEW = 'orders.view';
 const CREATE = 'orders.create';
@@ -36,6 +37,7 @@ export class OrdersController {
     private readonly orders: OrdersService,
     private readonly access: AccessService,
     private readonly discounts: DiscountsService,
+    private readonly sales: SalesNoticesService,
   ) {}
 
   private scope(user: AuthUser, permission: string) {
@@ -101,7 +103,9 @@ export class OrdersController {
   @ApiOperation({ summary: 'Confirm: reserves stock per line, batches first expiry first' })
   @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or ORDER_INVALID_STATUS' })
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.seen(user, await this.orders.confirm(user, id, await this.scope(user, 'orders.confirm')));
+    const order = await this.orders.confirm(user, id, await this.scope(user, 'orders.confirm'));
+    await this.sales.sold(user, id);
+    return this.seen(user, order);
   }
 
   @Post(':id/discount')

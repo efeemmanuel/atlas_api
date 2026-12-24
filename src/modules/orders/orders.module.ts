@@ -6,6 +6,7 @@ import { AccessModule } from '../access/access.module';
 import { BranchesModule } from '../branches/branches.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { LocationsModule } from '../locations/locations.module';
+import { AlertsModule } from '../alerts/alerts.module';
 import { NoticesModule } from '../notices/notices.module';
 import { PartnerAddress } from '../partners/entities/partner.entity';
 import { PartnersModule } from '../partners/partners.module';
@@ -15,11 +16,13 @@ import { Order, OrderLine, OrderStatusHistory } from './order.entity';
 import { OrdersController } from './orders.controller';
 import { DiscountsService } from './discounts.service';
 import { OrdersService } from './orders.service';
+import { SalesNoticesService } from './sales-notices.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Order, OrderLine, OrderStatusHistory, PartnerAddress]),
     AccessModule,
+    AlertsModule,
     BranchesModule,
     InventoryModule,
     LocationsModule,
@@ -30,7 +33,7 @@ import { OrdersService } from './orders.service';
     NoticesModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService, DiscountsService],
+  providers: [OrdersService, DiscountsService, SalesNoticesService],
   // Shipments (Module 15) call recordShipped() / recordDelivered().
   exports: [OrdersService],
 })
