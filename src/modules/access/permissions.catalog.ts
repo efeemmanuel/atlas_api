@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 5;
+export const PERMISSIONS_VERSION = 6;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -133,7 +133,8 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
   { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
-  { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See who held the goods at each step, and check that no record was changed.', module: 'inventory' },
+  { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See where all goods are and what is missing (Goods matching), who held them at each step, and check that no record was changed.', module: 'inventory' },
+  { key: 'chain.export', area: 'Chain of custody', name: 'Save goods matching to a file', description: 'Download where all goods are, and what is missing, as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 6, from: ['inventory.export'], needs: ['chain.view'] },
 
   { key: 'production.view', area: 'Production', name: 'View production', description: 'See production records.', module: 'production' },
   { key: 'production.record', area: 'Production', name: 'Record production', description: 'Record goods made and add them to stock.', module: 'production' },

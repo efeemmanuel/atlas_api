@@ -145,6 +145,25 @@ describe('Permanent figures (real database)', () => {
     expect(rows[0].km).toBeCloseTo(1.78, 1);
   });
 
+  it('what reached the customer, what was short, and what was written off', async () => {
+    const goods = async (extra: object, delivered: number | null) => {
+      const o = await order(1000), [line] = await repo(OrderLine).find({ where: { orderId: o.id } });
+      const s = await repo(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: BRANCH, sourceType: 'order', orderId: o.id, driverId: DRIVER, destinationAddress: {}, status: 'delivered', deliveredAt: new Date('2026-11-03T00:30:00Z'), ...extra });
+      await repo(ShipmentLine).save({ tenantId: T, shipmentId: s.id, orderLineId: line.id, lineNumber: 1, productId: P1, quantityPlanned: 10, quantityLoaded: 10, quantityDelivered: delivered });
+      return s;
+    };
+    await goods({}, 8);
+    await goods({}, 10);
+    await goods({ status: 'in_transit', deliveredAt: null }, null);
+    await goods({ status: 'returned', deliveredAt: null, returnLocationId: BRANCH }, null); // back in stock
+    const lost = await goods({ status: 'returned', deliveredAt: null }, null);
+    await repo(ShipmentEvent).insert({ tenantId: T, shipmentId: lost.id, fromStatus: 'delivery_failed', toStatus: 'returned', actorType: 'user', actorId: USER, occurredAt: new Date('2026-11-05T10:00:00Z') });
+    await facts.refresh();
+    expect(await totals('goods.delivered')).toMatchObject([{ day: '2026-11-03', productId: P1, partnerId: CUSTOMER, driverId: DRIVER, count: 2, quantity: 18 }]);
+    expect(await totals('goods.short')).toMatchObject([{ day: '2026-11-03', count: 1, quantity: 2 }]);
+    expect(await totals('goods.written_off')).toMatchObject([{ day: '2026-11-05', count: 1, quantity: 10 }]);
+  });
+
   it('one part that fails leaves the others right', async () => {
     await order(1000);
     const broken = jest.spyOn(facts, 'trips').mockRejectedValueOnce(new Error('no'));

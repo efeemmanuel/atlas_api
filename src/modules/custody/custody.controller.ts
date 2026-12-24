@@ -91,7 +91,7 @@ export class CustodyController {
 
   @Get('chain/batch/:id')
   @RequirePermission('chain.view')
-  @ApiOperation({ summary: 'A batch from production to delivery, with gaps' })
+  @ApiOperation({ summary: 'A batch from production or purchase to delivery, with gaps' })
   async batch(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.chainView.batch(user.tenantId, id, await this.access.requireScope(user, 'chain.view'));
   }
