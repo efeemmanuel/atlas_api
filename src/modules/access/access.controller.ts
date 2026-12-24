@@ -10,7 +10,7 @@
  *   POST   /employees/:id/roles                       roles.manage  { roleId, scopeType, branchIds }
  *   PATCH  /employees/:id/roles/:assignmentId         roles.manage  change the branches
  *   DELETE /employees/:id/roles/:assignmentId         roles.manage
- *   GET    /auth/me/permissions                       anyone signed in
+ *   GET    /auth/me/permissions, /auth/me/branches    anyone signed in
  */
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
@@ -39,6 +39,12 @@ export class AccessController {
   @ApiOperation({ summary: 'My permissions and the branches each covers ("all" or a list of branch IDs)' })
   myPermissions(@CurrentUser() user: AuthUser) {
     return this.access.myPermissions(user);
+  }
+
+  @Get('auth/me/branches')
+  @ApiOperation({ summary: 'The branches I work in: their names, for choosing one in a form' })
+  myBranches(@CurrentUser() user: AuthUser) {
+    return this.access.myBranches(user);
   }
 
   @Get('permissions')

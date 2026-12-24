@@ -1,4 +1,5 @@
-import { PERMISSIONS, PERMISSION_KEYS, PERMISSIONS_VERSION, upgradePermissions } from './permissions.catalog';
+import { findPermission, levelOf, PERMISSIONS, PERMISSION_KEYS, PERMISSIONS_VERSION, upgradePermissions } from './permissions.catalog';
+import { STARTER_ROLES } from './starter-roles';
 
 describe('permission list', () => {
   it('every permission has a name and a description, and keys and names are not repeated', () => {
@@ -29,5 +30,25 @@ describe('permission list', () => {
 
   it('a role already brought up to date is left as the business set it', () => {
     expect(upgradePermissions(['shipments.manage'], PERMISSIONS_VERSION)).toEqual(['shipments.manage']);
+  });
+
+  describe('the roles a new business starts with', () => {
+    it('hold only real permissions, each with what it needs', () => {
+      for (const r of STARTER_ROLES) {
+        expect(r.permissions.filter((k) => !PERMISSION_KEYS.includes(k))).toEqual([]);
+        expect(r.permissions.flatMap((k) => findPermission(k)!.needs ?? []).filter((k) => !r.permissions.includes(k))).toEqual([]);
+        expect(new Set(r.permissions).size).toBe(r.permissions.length);
+      }
+    });
+
+    it('keep amounts from whoever counts, and changes from whoever controls', () => {
+      const of = (name: string) => STARTER_ROLES.find((r) => r.name === name)!.permissions;
+      for (const k of ['inventory.view', 'orders.view', 'alerts.view', 'chain.view', 'dashboard.view', 'processes.approve', 'processes.start']) expect(of('Storekeeper')).not.toContain(k);
+      expect(of('Internal control').filter((k) => levelOf(k) !== 'see')).toEqual(['support.use']);
+      expect(of('Internal control')).toEqual(expect.arrayContaining(['processes.view', 'chain.view', 'inventory.view']));
+      // Whoever writes a process neither opens nor approves it.
+      for (const k of ['processes.open', 'processes.approve', 'processes.count']) expect(of('Office')).not.toContain(k);
+      expect(of('Supervisor')).not.toContain('processes.count');
+    });
   });
 });

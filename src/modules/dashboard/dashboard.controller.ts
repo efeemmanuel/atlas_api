@@ -66,7 +66,7 @@ export class DashboardController {
     const home = has.has('dashboard.view');
     return this.dashboard.get(user.tenantId, user.userId, await scope, q, {
       orders: home || has.has('analytics.sales'), onTime: home || has.has('analytics.deliveries'), costs: has.has('costs.view') || has.has('analytics.costs'),
-    });
+    }, (key) => has.has(key));
   }
 
   @Get('analytics/trends')

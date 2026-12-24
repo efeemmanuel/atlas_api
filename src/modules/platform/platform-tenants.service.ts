@@ -14,6 +14,8 @@ import { DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
+import { Unit } from '../products/entities/product.entity';
+import { STARTER_UNITS } from '../products/units.catalog';
 import { ADMIN_ROLE_NAME } from '../access/permissions.catalog';
 import { AuthService } from '../auth/auth.service';
 import { Tenant, TenantStatus } from '../auth/entities/tenant.entity';
@@ -145,6 +147,9 @@ export class PlatformTenantsService {
         await this.branches.createDefault(m, tenant.id);
         await this.access.createAdministrator(m, tenant.id);
         await this.catalog.saveSetup(m, m.create(TenantSetup, { tenantId: tenant.id, ...setupFrom(dto.setup) }), user.userId);
+        const on: { key: string }[] = await m.query('SELECT module_key AS key FROM tenant_modules WHERE tenant_id = $1 AND enabled', [tenant.id]);
+        await this.access.createStarterRoles(m, tenant.id, on.map((x) => x.key));
+        await m.save(Unit, STARTER_UNITS.map((u) => m.create(Unit, { ...u, tenantId: tenant.id })));
         return tenant;
       });
     } catch (err) {

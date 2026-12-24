@@ -82,6 +82,16 @@ describe('AccessService', () => {
 
   const dispatcher = (permissions = ['branches.view']) => service.createRole(ada, { name: 'Dispatcher', permissions });
 
+  it('names the branches a person works in, whatever else they may see', async () => {
+    const mine = async (u: typeof ada) => (await service.myBranches(u as any)).map((b) => b.id).sort();
+    expect(await mine(tunde)).toEqual([]);
+    const role = await roles.save({ tenantId: T, name: 'Office', permissions: ['orders.create'], permissionsVersion: 99, isSystem: false });
+    await assignments.save({ tenantId: T, userId: tunde.userId, roleId: role.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
+    expect(await mine(tunde)).toEqual(['b-lag']);
+    await assignments.save({ tenantId: T, userId: tunde.userId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] });
+    expect(await mine(tunde)).toEqual(['b-abj', 'b-lag']); // never another business's
+  });
+
   it('gives every existing business an Administrator role held by its owner', async () => {
     expect(roles.rows.filter((r) => r.isSystem)).toHaveLength(2);
     const access = await service.getAccess(T, 'u-ada');

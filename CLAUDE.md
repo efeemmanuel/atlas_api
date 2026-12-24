@@ -22,6 +22,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create
   businesses, set packs, plans, features and limits, and suspend. Each has platform roles (`platform-permissions.ts`): every platform
   route names what it needs with `@PlatformCan('plans.manage')`, and inside a business (x-atlas-tenant header) their roles let them only look, or change things too. A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
+- A new business starts with ready-made roles (`access/starter-roles.ts`), usual units (`STARTER_UNITS`) and a signature as proof of delivery, so it works before any SMS or email service is connected. Whoever counts gets nothing there that shows an amount.
 - Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise
   `PERMISSIONS_VERSION` and use `since` + `from`, so existing roles keep what they could do.
 - Plans allow features, themes and 3D packs (null = all) and price the rest in `add_ons` ('feature:costs', 'theme:tower', 'scene:night'; names in `settings/extras.ts`). What a business has on top is in

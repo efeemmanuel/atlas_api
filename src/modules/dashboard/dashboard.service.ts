@@ -12,6 +12,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { BranchScope } from '../access/access.service';
+import { didWhat } from '../platform/activity-words';
 
 export interface DashboardQuery {
   branchId?: string;
@@ -79,14 +80,14 @@ export class DashboardService {
     return { period: { from, to }, interval: unit, parts, rows: (rows as any[]).map((r) => ({ ...r, ...blank })) as any[] };
   }
 
-  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, cards: { [card: string]: boolean } = {}) {
+  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, cards: { [card: string]: boolean } = {}, can: (key: string) => boolean = () => false) {
     const branches = this.branchesFor(scope, q.branchId);
     const { from, to } = this.period(q);
     const on = new Set<string>((await this.dataSource.query(`SELECT module_key FROM tenant_modules WHERE tenant_id = $1 AND enabled`, [tenantId])).map((r: any) => r.module_key));
     const args = { tenantId, branches, from, to };
     const filter = q.branchId ? `&branchId=${q.branchId}` : '';
 
-    const [orders, shipments, fleet, stock, transfers, costs, onTime, alerts, handovers, activity] = await Promise.all([
+    const [orders, shipments, fleet, stock, transfers, costs, onTime, alerts, handovers, activity, start] = await Promise.all([
       on.has('orders') && cards.orders !== false ? this.orders(args) : null,
       on.has('shipments') ? this.shipments(args) : null,
       on.has('fleet') ? this.fleet(args) : null,
@@ -97,6 +98,7 @@ export class DashboardService {
       on.has('alerts') ? this.alerts(args) : null,
       on.has('stock_records') ? this.handovers(args) : null,
       this.activity(tenantId, userId, scope),
+      this.start(tenantId, on, can),
     ]);
     const link = (path: string, card: object | null) => (card ? { ...card, link: `${path}${path.includes('?') ? '' : '?'}${filter}`.replace('?&', '?') } : null);
     return {
@@ -112,7 +114,29 @@ export class DashboardService {
       alerts: link('/notifications?', alerts),
       handovers: link('/handovers?mine=true', handovers),
       activity,
+      start,
     };
+  }
+
+  /**
+   * What a new business still has to do, in order: only what this person may do. Null once its first process and first delivery exist
+   * (or whichever of the two it has), so nobody who is up and running sees it.
+   */
+  private async start(tenantId: string, on: Set<string>, can: (key: string) => boolean) {
+    const goods = on.has('plans') || on.has('inventory');
+    const steps: [key: string, wanted: boolean, permission: string, done: string][] = [
+      ['warehouse', goods, 'locations.manage', 'SELECT 1 FROM locations WHERE tenant_id = $1'],
+      ['product', goods || on.has('orders'), 'products.create', 'SELECT 1 FROM products WHERE tenant_id = $1'],
+      ['stock', on.has('inventory'), 'inventory.opening', 'SELECT 1 FROM stock_movements WHERE tenant_id = $1'],
+      ['people', true, 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
+      ['process', on.has('plans'), 'processes.start', 'SELECT 1 FROM process_runs WHERE tenant_id = $1'],
+      ['delivery', on.has('shipments'), 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
+    ];
+    const mine = steps.filter(([, wanted, permission]) => wanted && can(permission));
+    if (!mine.some(([key]) => key === 'process' || key === 'delivery')) return null;
+    const [found] = await this.q(`SELECT ${mine.map(([key, , , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
+    const list = mine.map(([key]) => ({ key, done: found[key] as boolean }));
+    return list.every((x) => x.done || !['process', 'delivery'].includes(x.key)) ? null : list;
   }
 
   // ================================================================== cards
@@ -290,13 +314,14 @@ export class DashboardService {
 
   /** Last 20 changes (sign-ins and questions to Ask Atlas, which are private, left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
   private async activity(tenantId: string, userId: string, scope: BranchScope) {
-    return this.q(
-      `SELECT a.created_at AS at, a.action, a.entity_type AS "entityType", a.entity_id AS "entityId", coalesce(u.full_name, 'Platform admin (' || p.full_name || ')') AS actor
-         FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN platform_admins p ON p.id = a.actor_user_id
+    const rows = await this.q(
+      `SELECT a.created_at AS at, a.action, a.details, coalesce(t.name, 'the business') AS tenant, (SELECT x.full_name FROM users x WHERE a.entity_type = 'user' AND x.id = a.entity_id AND x.tenant_id = a.tenant_id) AS person, a.entity_type AS "entityType", a.entity_id AS "entityId", coalesce(u.full_name, 'Platform admin (' || p.full_name || ')') AS actor
+         FROM audit_logs a LEFT JOIN tenants t ON t.id = a.tenant_id LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN platform_admins p ON p.id = a.actor_user_id
         WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%' AND a.action <> 'assistant.asked'
         ORDER BY a.created_at DESC LIMIT 20`,
       [tenantId, scope === 'all', userId],
     );
+    return rows.map(({ details, person, tenant, ...a }) => ({ ...a, did: didWhat(a.action, details, person, tenant) }));
   }
 
   private q(sql: string, params: unknown[]): Promise<any[]> {

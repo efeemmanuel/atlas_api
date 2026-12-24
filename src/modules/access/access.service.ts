@@ -27,6 +27,7 @@ import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
 import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, levelOf, upgradePermissions } from './permissions.catalog';
+import { STARTER_ROLES } from './starter-roles';
 import { SECRETS, secretPermission, type Sees } from './private-details';
 
 /** Where a permission applies: every branch, or only these branch IDs. */
@@ -117,6 +118,15 @@ export class AccessService implements OnModuleInit {
   async myPermissions(user: AuthUser) {
     const access = await this.getAccess(user.tenantId, user.userId);
     return [...access].map(([key, branches]) => ({ key, branches }));
+  }
+
+  /** The branches this person works in, by name: everyone needs them to fill in a form, also without seeing the details of branches. */
+  async myBranches(user: AuthUser) {
+    const scopes = [...(await this.getAccess(user.tenantId, user.userId)).values()];
+    const mine = scopes.includes('all') ? null : [...new Set(scopes.flat())];
+    return this.branches.find({
+      where: { tenantId: user.tenantId, ...(mine && { id: In(mine) }) }, order: { isDefault: 'DESC', name: 'ASC' }, select: { id: true, code: true, name: true, status: true, isDefault: true },
+    });
   }
 
   // ==================================================================== roles
@@ -277,6 +287,13 @@ export class AccessService implements OnModuleInit {
     if (!ownerId) return;
     await manager.getRepository(RoleAssignment).save(
       manager.getRepository(RoleAssignment).create({ tenantId, userId: ownerId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] }),
+    );
+  }
+
+  /** For a new business: the ready-made roles that fit what it has. */
+  async createStarterRoles(manager: EntityManager, tenantId: string, modules: string[]): Promise<void> {
+    await manager.getRepository(Role).save(
+      STARTER_ROLES.filter((r) => !r.module || modules.includes(r.module)).map(({ name, description, permissions }) => manager.getRepository(Role).create({ tenantId, name, description, permissions, permissionsVersion: PERMISSIONS_VERSION })),
     );
   }
 
