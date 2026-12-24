@@ -28,6 +28,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   done in kobo (`days.ts`). An invoice is never deleted, only cancelled; a payment is never deleted, only reversed.
 - In messages people read, say "warehouse" and "notification"; code and addresses still say location and alert.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
+- `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
+  `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

@@ -15,7 +15,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { call } from './provider-call';
+import { call, WHATSAPP_URL } from './provider-call';
 
 interface SendOptions {
   throwOnFail?: boolean;
@@ -27,6 +27,8 @@ export interface SendResult {
   sent: boolean;
   provider?: string;
   source?: 'business' | 'platform';
+  /** Why it didn't go, in words a person can read. */
+  error?: string;
 }
 
 @Injectable()
@@ -49,7 +51,7 @@ export class MessagingService {
       if (opts.throwOnFail) throw e; // a test: the caller notes the result
       await this.integrations.noteUse(p, e as Error);
       this.logger.error(`Email to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source };
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
     }
   }
 
@@ -65,14 +67,42 @@ export class MessagingService {
       if (opts.throwOnFail) throw e; // a test: the caller notes the result
       await this.integrations.noteUse(p, e as Error);
       this.logger.error(`SMS to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source };
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
+    }
+  }
+
+  /**
+   * `to` in international form. WhatsApp only lets a business write first with a message Meta has approved, so the
+   * words are the business's own template and `values` fill its {{1}}, {{2}}... in order.
+   */
+  async whatsapp(tenantId: string, to: string, values: string[], opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.WHATSAPP));
+    if (!p) return this.noProvider('WhatsApp', to, values.join(' '));
+    try {
+      await call('WhatsApp', `${WHATSAPP_URL}/${encodeURIComponent(p.settings.phoneNumberId)}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${p.secrets.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: to.replace(/^\+/, ''),
+          type: 'template',
+          template: { name: p.settings.templateName, language: { code: p.settings.templateLanguage }, components: [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] },
+        }),
+      });
+      await this.integrations.noteUse(p, null);
+      return { sent: true, provider: p.provider, source: p.source };
+    } catch (e) {
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
+      this.logger.error(`WhatsApp to ${to} failed: ${(e as Error).message}`);
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
     }
   }
 
   private noProvider(what: string, to: string, text: string): SendResult {
     // The caller logs what's needed in development (link, code); here only that nothing went out.
     if (this.config.get('NODE_ENV') !== 'production') this.logger.log(`[DEV ONLY] No ${what} provider set up; nothing sent to ${to} (${text.length} chars).`);
-    return { sent: false };
+    return { sent: false, error: `No ${what} service is connected.` };
   }
 
   private async sendEmail({ provider, settings: s, secrets }: ResolvedIntegration, to: string, subject: string, html: string) {

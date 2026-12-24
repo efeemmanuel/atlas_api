@@ -69,6 +69,9 @@ export class PositionDto {
 
   @ApiPropertyOptional({ example: 12, description: 'Metres' }) @IsOptional() @IsNumber() @Min(0) @Max(1_000_000)
   accuracy?: number;
+
+  @ApiPropertyOptional({ example: 90, description: 'Which way the phone is moving, in degrees from north' }) @IsOptional() @IsNumber() @Min(0) @Max(360)
+  heading?: number;
 }
 
 export class CorrectionDto {

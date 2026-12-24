@@ -20,7 +20,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { AddressType, PartnerStatus, PartnerTier, PartnerType } from '../entities/partner.entity';
+import { AddressType, PartnerStatus, PartnerTier, PartnerType, UPDATES_BY, UpdatesBy } from '../entities/partner.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const lower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
@@ -109,6 +109,10 @@ export class CreatePartnerDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(50) @Transform(trim)
   taxId?: string;
+
+  @ApiPropertyOptional({ enum: [...UPDATES_BY, 'none'], description: "How they hear about deliveries; null = the business's usual way" })
+  @IsOptional() @IsIn([...UPDATES_BY, 'none'], { message: 'Choose email, SMS, WhatsApp or no messages.' })
+  updatesBy?: UpdatesBy | 'none' | null;
 
   @ApiPropertyOptional({ description: 'Home branch (for filtering)' }) @IsOptional() @IsUUID()
   branchId?: string;

@@ -26,7 +26,14 @@ export interface OperationalSettings {
   checkTransferDispatch: boolean;
   checkTransferReceive: boolean;
   checkShipmentLoading: boolean;
+  /** Messages to customers about their deliveries: on or off, the usual way, and when. */
+  customerUpdates: boolean;
+  customerUpdatesBy: 'email' | 'sms' | 'whatsapp';
+  customerUpdatesWhen: UpdateMoment[];
 }
+
+export const UPDATE_MOMENTS = ['on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
+export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
 
 export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   allowNegativeStock: false,
@@ -38,6 +45,9 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   checkTransferDispatch: false,
   checkTransferReceive: false,
   checkShipmentLoading: false,
+  customerUpdates: false,
+  customerUpdatesBy: 'email',
+  customerUpdatesWhen: [...UPDATE_MOMENTS],
 };
 
 @Entity('organisation_settings')

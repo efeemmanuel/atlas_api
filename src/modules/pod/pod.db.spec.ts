@@ -26,7 +26,7 @@ import { Transfer, TransferLine } from '../transfers/transfer.entity';
 import { TransfersService } from '../transfers/transfers.service';
 import { ChainService } from '../custody/chain.service';
 import { ChainLink } from '../custody/handover.entity';
-import { VehiclePosition, VehicleTrail } from '../tracking/position.entity';
+import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodService } from './pod.service';
@@ -51,7 +51,7 @@ describe('Proof of delivery (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_pod', [
-      VehiclePosition, VehicleTrail, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+      VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     // The dev log line is how the code reaches the tests (no SMS yet).

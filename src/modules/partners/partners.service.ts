@@ -141,6 +141,7 @@ export class PartnersService {
           email: dto.email || null,
           phone,
           taxId: dto.taxId || null,
+          updatesBy: dto.updatesBy ?? null,
           branchId: dto.branchId ?? null,
           notes: dto.notes || null,
           createdBy: user.userId,

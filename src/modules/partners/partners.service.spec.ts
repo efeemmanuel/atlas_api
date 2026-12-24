@@ -99,6 +99,13 @@ describe('PartnersService', () => {
     expect((await service.create(kofi, { name: 'Accra Mart', isCustomer: true })).code).toBe('CUS-00001');
   });
 
+  it('keeps how a customer wants delivery updates, when added and when changed', async () => {
+    const saved = await service.create(ada, { ...ngozi, updatesBy: 'whatsapp' } as never);
+    expect(saved.updatesBy).toBe('whatsapp');
+    expect((await service.update(ada, saved.id, { updatesBy: 'none' })).updatesBy).toBe('none');
+    expect((await service.update(ada, saved.id, { updatesBy: null })).updatesBy).toBeNull();
+  });
+
   it('needs at least one role, and the matching module switched on', async () => {
     await expectError(service.create(ada, { name: 'Nobody' }), 'PARTNER_ROLE_REQUIRED');
     await expectError(service.create(kofi, { name: 'Ghana Supplier', isSupplier: true }), 'MODULE_DISABLED');

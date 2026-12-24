@@ -105,7 +105,7 @@ describe('Integrations (real database, providers faked)', () => {
     expect(r.headers.Authorization).toBe('Zoho-enczapikey zepto-secret-9f3a');
     expect(JSON.parse(r.body as string)).toMatchObject({ from: { address: 'orders@chifoods.com' }, to: [{ email_address: { address: 'bisi@gmail.com' } }] });
 
-    expect(await messaging.email(OTHER, 'x@y.com', 'Hi', 'Hi')).toEqual({ sent: false }); // no platform default yet
+    expect(await messaging.email(OTHER, 'x@y.com', 'Hi', 'Hi')).toEqual({ sent: false, error: 'No email service is connected.' }); // no platform default yet
     Object.assign(env, { ZEPTOMAIL_TOKEN: 'platform-token', MAIL_FROM_EMAIL: 'noreply@atlas.ng' });
     reply({});
     expect(await messaging.email(OTHER, 'x@y.com', 'Hi', 'Hi')).toMatchObject({ sent: true, source: 'platform' });
@@ -129,6 +129,15 @@ describe('Integrations (real database, providers faked)', () => {
     reply({ code: 'ok', message_id: '1' });
     expect(await messaging.sms(T, '+2348031234567', 'Your code is 123456')).toMatchObject({ sent: true, provider: 'termii' });
     expect(JSON.parse(lastRequest().body as string)).toMatchObject({ api_key: 'termii-key', to: '2348031234567', from: 'ChiFoods', sms: 'Your code is 123456' });
+  });
+
+  it('WhatsApp fills the approved template in order, and says why when Meta refuses', async () => {
+    const p: any = { provider: 'whatsapp_cloud', source: 'business', settings: { phoneNumberId: '1055', templateName: 'delivery_update', templateLanguage: 'en' }, secrets: { accessToken: 'wa-token' } };
+    reply({ messages: [{ id: 'wamid.1' }] });
+    expect(await messaging.whatsapp(T, '+2348031234567', ['Ada', 'SHP-1'], { using: p })).toMatchObject({ sent: true });
+    const [url, init] = (global.fetch as jest.Mock).mock.calls.at(-1)!;
+    expect(String(url)).toMatch(/graph\.facebook\.com\/v\d+\.0\/1055\/messages$/);
+    expect(JSON.parse(init.body)).toMatchObject({ to: '2348031234567', type: 'template', template: { name: 'delivery_update', language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: 'Ada' }, { type: 'text', text: 'SHP-1' }] }] } });
   });
 
   it('one failed send does not make a service with a good key "not working"', async () => {

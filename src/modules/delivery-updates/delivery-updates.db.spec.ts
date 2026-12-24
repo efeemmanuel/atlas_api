@@ -1,0 +1,213 @@
+/** Arrival times, the customer's page and messages, against a real Postgres database (atlas_test_updates). TomTom and the message services are stood in for. */
+import { DataSource } from 'typeorm';
+import { openTestDb } from '../../common/testing/test-db';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { User } from '../auth/entities/user.entity';
+import { Driver } from '../drivers/entities/driver.entity';
+import { Location } from '../locations/entities/location.entity';
+import { Order } from '../orders/order.entity';
+import { Partner } from '../partners/entities/partner.entity';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { Product } from '../products/entities/product.entity';
+import { OrganisationSettings, UPDATE_MOMENTS } from '../settings/entities/organisation-settings.entity';
+import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
+import { ArrivalsService } from '../tracking/arrivals.service';
+import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
+import { TrackingService } from '../tracking/tracking.service';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { CustomerMessage, TrackingLink } from './delivery-update.entity';
+import { DeliveryUpdatesService } from './delivery-updates.service';
+import { windowOf } from './wording';
+
+jest.setTimeout(60_000);
+const BRANCH = '00000000-0000-4000-8000-0000000000b1';
+const ago = (m: number) => new Date(Date.now() - m * 60_000);
+const IKEJA = { latitude: 6.6018, longitude: 3.3515 };
+
+describe('Customer updates (real database)', () => {
+  let db: DataSource, T: string, OTHER: string, customer: Partner, musa: Driver, n = 0;
+  let arrivals: ArrivalsService, updates: DeliveryUpdatesService, tracking: TrackingService;
+  let env: Record<string, string>;
+  const out: { by: string; to: string; body: any }[] = [];
+  let refuse: string | null = null;
+  const say = (by: string) => async (_t: string, to: string, a: any, b?: any) => (refuse ? { sent: false, error: refuse } : (out.push({ by, to, body: b ?? a }), { sent: true }));
+  const user = () => ({ tenantId: T, userId: BRANCH, email: '' });
+  const repo = (e: any) => db.getRepository<any>(e);
+  const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { customerUpdates: true, customerUpdatesBy: 'email', ...s } });
+
+  async function trip(extra: any = {}, seenMinutesAgo: number | null = 1) {
+    const vehicle = await repo(Vehicle).save({ tenantId: T, branchId: BRANCH, code: `V-${++n}`, registrationNumber: `LSR-${n}-XA`, type: 'motorbike' });
+    const order = await repo(Order).save({ tenantId: T, number: `ORD-${n}`, branchId: BRANCH, customerPartnerId: customer.id, deliveryAddress: {}, orderDate: '2026-12-01', currency: 'NGN', createdBy: BRANCH });
+    const s = await repo(Shipment).save({ tenantId: T, number: `SHP-${n}`, branchId: BRANCH, sourceType: 'order', orderId: order.id, driverId: musa.id, vehicleId: vehicle.id, status: 'in_transit', dispatchedAt: ago(30), destinationAddress: { ...IKEJA }, receiverName: 'Bola Ade', ...extra });
+    if (seenMinutesAgo !== null) await repo(VehiclePosition).save({ tenantId: T, shipmentId: s.id, vehicleId: s.vehicleId, latitude: 6.45, longitude: 3.39, seenAt: ago(seenMinutesAgo), heading: 10 });
+    return s as Shipment;
+  }
+  const messages = (s: Shipment) => repo(CustomerMessage).find({ where: { shipmentId: s.id }, order: { createdAt: 'ASC' } });
+  const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
+
+  beforeAll(async () => {
+    db = await openTestDb('atlas_test_updates', [Tenant, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    for (const name of ['Bello Riders', 'Okoro Riders']) {
+      const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
+      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+      if (T) OTHER = t.id;
+      else T = t.id;
+    }
+    customer = await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', isCustomer: true, email: 'orders@mamangozi.example.com', phone: '+2348031112222' });
+    musa = await repo(Driver).save({ tenantId: T, branchId: BRANCH, code: 'DRV-1', fullName: 'Musa Bello', phone: '+2348030000000', licenceNumber: 'A1', licenceExpiresAt: '2030-01-01' });
+    const config: any = { get: (k: string) => env[k] };
+    arrivals = new ArrivalsService(db, config);
+    tracking = new TrackingService(db);
+    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config);
+  });
+  beforeEach(async () => {
+    env = { WEB_APP_URL: 'https://atlas.example.com' };
+    out.length = 0;
+    refuse = null;
+    for (const e of [CustomerMessage, TrackingLink, ShipmentArrival, VehiclePosition, Shipment]) await repo(e).createQueryBuilder().delete().execute();
+    await repo(Partner).update(customer.id, { updatesBy: null });
+    await settings({});
+  });
+  afterEach(() => jest.restoreAllMocks());
+  afterAll(() => db?.destroy());
+
+  it('asks TomTom with the kind of vehicle, keeps the road, and does not ask again too soon', async () => {
+    env.TOMTOM_API_KEY = 'secret-key';
+    const points = Array.from({ length: 900 }, (_, i) => ({ latitude: 6.45 + i / 10_000, longitude: 3.39 }));
+    const fetch = jest.spyOn(global, 'fetch').mockImplementation(async () => Response.json({ routes: [{ summary: { travelTimeInSeconds: 2400, lengthInMeters: 21_300, trafficDelayInSeconds: 660 }, legs: [{ points }] }] }));
+    const s = await trip();
+    expect(await arrivals.refresh()).toBe(1);
+    expect(String(fetch.mock.calls[0][0])).toContain('6.45,3.39:6.6018,3.3515/json');
+    expect(String(fetch.mock.calls[0][0])).toContain('travelMode=motorcycle');
+    const a = await repo(ShipmentArrival).findOneBy({ shipmentId: s.id });
+    expect(a).toMatchObject({ source: 'traffic', trafficMinutes: 11 });
+    expect(a.route.length).toBeLessThanOrEqual(201);
+    expect(a.route.at(-1)).toEqual([points.at(-1)!.latitude, 3.39]);
+    expect(await arrivals.refresh()).toBe(0);
+    const item = (await tracking.map(T, { vehicles: 'all', shipments: 'all', drivers: 'all' })).items.find((i) => i.shipment?.id === s.id)!;
+    expect(item.shipment).toMatchObject({ minutesLeft: 40, kmLeft: 21.3, traffic: true });
+    expect(item.position).toMatchObject({ heading: 10 });
+    expect((await tracking.trip(T, 'all', s.id)).route.length).toBeGreaterThan(100);
+    expect(await tracking.trip(OTHER, 'all', s.id)).toBeNull();
+    expect(await tracking.trip(T, [OTHER], s.id)).toBeNull();
+    await repo(ShipmentArrival).update(s.id, { checkedAt: ago(6) });
+    expect(await arrivals.refresh()).toBe(1);
+  });
+
+  it('guesses without a key, and rests after TomTom fails, never logging the key', async () => {
+    const s = await trip();
+    await arrivals.refresh();
+    expect(await repo(ShipmentArrival).findOneBy({ shipmentId: s.id })).toMatchObject({ source: 'guess', route: null });
+    env.TOMTOM_API_KEY = 'secret-key';
+    const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('', { status: 403 }));
+    const warn = jest.spyOn((arrivals as any).logger, 'warn').mockImplementation(() => undefined);
+    await trip();
+    await trip();
+    await arrivals.refresh();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-key');
+  });
+
+  it('leaves out trips nobody has heard from, or with no place to go', async () => {
+    await trip({}, 40);
+    await trip({ destinationAddress: { line1: '14 Allen Avenue' } });
+    expect(await arrivals.refresh()).toBe(0);
+  });
+
+  it('tells the customer once per moment, in the order things happen', async () => {
+    const s = await trip();
+    await arrives(s, 60);
+    expect(await updates.tellAll()).toBe(1);
+    expect(await updates.tellAll()).toBe(0);
+    expect(out).toEqual([{ by: 'email', to: 'orders@mamangozi.example.com', body: expect.stringContaining('https://atlas.example.com/t/') }]);
+    expect((await messages(s))[0]).toMatchObject({ moment: 'on_the_way', status: 'sent', text: expect.stringMatching(/on the way, expected between .+ and .+\./) });
+    await db.query(`UPDATE customer_messages SET created_at = now() - interval '10 minutes'`);
+    await arrives(s, 70);
+    expect(await updates.tellAll()).toBe(0); // ten minutes more isn't worth a message
+    await arrives(s, 95);
+    await updates.tellAll();
+    await db.query(`UPDATE customer_messages SET created_at = created_at - interval '10 minutes'`);
+    await arrives(s, 8);
+    await updates.tellAll();
+    await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+    await updates.tellAll();
+    await updates.tellAll();
+    expect((await messages(s)).map((m: any) => m.moment).sort()).toEqual(['delayed', 'delivered', 'nearby', 'on_the_way']);
+  });
+
+  it('two servers at once send one message', async () => {
+    await arrives(await trip(), 60);
+    await Promise.all([updates.tellAll(), updates.tellAll(), updates.tellAll()]);
+    expect(out).toHaveLength(1);
+  });
+
+  it("uses the customer's own way first, and the receiver of this delivery before the customer", async () => {
+    await repo(Partner).update(customer.id, { updatesBy: 'whatsapp' });
+    const s = await trip({ receiverPhone: '+2348099999999' });
+    await arrives(s, 60);
+    await updates.tellAll();
+    expect(out).toEqual([{ by: 'whatsapp', to: '+2348099999999', body: ['Bola Ade', s.number, 'Bello Riders', expect.any(String), expect.stringContaining('/t/')] }]);
+    expect(out[0].body.join('')).not.toMatch(/\n/); // WhatsApp refuses line breaks
+    await repo(Partner).update(customer.id, { updatesBy: 'none' });
+    await arrives(await trip(), 60);
+    expect(await updates.tellAll()).toBe(0);
+    await expect(updates.sendNow(user(), s.id, 'all')).rejects.toMatchObject({ response: { code: 'CUSTOMER_REFUSED' } });
+  });
+
+  it('stays quiet when turned off, for a moment turned off, for old news, and names no time with other stops', async () => {
+    await settings({ customerUpdates: false });
+    const s = await trip();
+    await arrives(s, 60);
+    expect(await updates.tellAll()).toBe(0);
+    await settings({ customerUpdatesWhen: UPDATE_MOMENTS.filter((m) => m !== 'on_the_way') });
+    expect(await updates.tellAll()).toBe(0);
+    await settings({});
+    await repo(Shipment).update(s.id, { dispatchedAt: ago(60 * 13) });
+    expect(await updates.tellAll()).toBe(0);
+    await repo(Shipment).update(s.id, { dispatchedAt: ago(30) });
+    const second = await trip({ vehicleId: s.vehicleId }, null);
+    await updates.tellAll();
+    expect((await messages(second))[0].text).toBe('It is on the way.');
+  });
+
+  it('keeps why a message failed, and a person can send again', async () => {
+    refuse = 'No email service is connected.';
+    const s = await trip();
+    await arrives(s, 60);
+    expect(await updates.tellAll()).toBe(0);
+    expect((await updates.log(T, s.id, 'all')).messages).toMatchObject([{ status: 'failed', problem: refuse, sentBy: null }]);
+    refuse = null;
+    expect(await updates.sendNow(user(), s.id, 'all').catch((e) => e.getResponse())).toMatchObject({ channel: 'email' });
+  });
+
+  it('shows the customer only what they need, and closes after the delivery', async () => {
+    const s = await trip();
+    await arrives(s, 30);
+    const { url } = await updates.link(user(), s.id, 'all');
+    expect((await updates.link(user(), s.id, 'all')).url).toBe(url);
+    const token = url.split('/t/')[1];
+    const page = await updates.page(token);
+    expect(page).toMatchObject({ business: { name: 'Bello Riders' }, number: s.number, status: 'in_transit', carrier: { driver: 'Musa', vehicleType: 'motorbike' }, position: { latitude: 6.45, heading: 10 }, arrival: { traffic: true, otherStops: 0 } });
+    expect(JSON.stringify(page)).not.toMatch(/Bola|Mama|\+23480|tenantId/);
+    await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+    expect(await updates.page(token)).toMatchObject({ status: 'delivered', position: null, carrier: null, arrival: null, route: null });
+    await repo(Shipment).update(s.id, { deliveredAt: ago(60 * 49) });
+    await expect(updates.page(token)).rejects.toMatchObject({ response: { code: 'TRACKING_CLOSED' } });
+    await expect(updates.page('made-up')).rejects.toMatchObject({ response: { code: 'TRACKING_CLOSED' } });
+  });
+
+  it("another business, another branch and transfers can't use it", async () => {
+    const s = await trip();
+    await expect(updates.link({ ...user(), tenantId: OTHER }, s.id, 'all')).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_FOUND' } });
+    await expect(updates.log(T, s.id, [OTHER])).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_FOUND' } });
+    await repo(Shipment).update(s.id, { sourceType: 'transfer' });
+    await expect(updates.link(user(), s.id, 'all')).rejects.toMatchObject({ response: { code: 'NO_CUSTOMER' } });
+  });
+
+  it('gives a wider range for a guess than with traffic known', () => {
+    const now = new Date('2026-12-24T13:00:00Z');
+    const at = new Date('2026-12-24T14:00:00Z');
+    expect(windowOf(at, 'traffic', now)).toEqual({ from: new Date('2026-12-24T13:50:00Z'), to: new Date('2026-12-24T14:10:00Z') });
+    expect(windowOf(at, 'guess', now)).toEqual({ from: new Date('2026-12-24T13:40:00Z'), to: new Date('2026-12-24T14:20:00Z') });
+  });
+});

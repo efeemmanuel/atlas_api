@@ -6,7 +6,7 @@ import { Location } from '../locations/entities/location.entity';
 import { LocationsService } from '../locations/locations.service';
 import { Shipment } from '../shipments/shipment.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { VehiclePosition, VehicleTrail } from './position.entity';
+import { ShipmentArrival, VehiclePosition, VehicleTrail } from './position.entity';
 import { MapAccess, TrackingService } from './tracking.service';
 
 jest.setTimeout(60_000);
@@ -28,7 +28,7 @@ describe('Command centre (real database)', () => {
   const find = async (id: string, access = ALL, branchId?: string) => (await tracking.map(T, access, branchId)).items.find((i) => i.id === id);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_tracking', [VehiclePosition, VehicleTrail, Vehicle, Driver, Shipment, Location]);
+    db = await openTestDb('atlas_test_tracking', [ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, Driver, Shipment, Location]);
     tracking = new TrackingService(db);
     musa = await db.getRepository(Driver).save({ tenantId: T, branchId: LAG, code: 'DRV-1', fullName: 'Musa Bello', phone: '+2348031112222', licenceNumber: 'ABC123', licenceExpiresAt: day(300) });
   });

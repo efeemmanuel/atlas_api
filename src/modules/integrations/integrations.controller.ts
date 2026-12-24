@@ -16,6 +16,7 @@
  *   * integrations.ai for AI services, integrations.manage for the others
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -42,6 +43,7 @@ export class IntegrationsController {
     private readonly ai: AiService,
     private readonly settings: SettingsService,
     private readonly access: AccessService,
+    private readonly config: ConfigService,
   ) {}
 
   /** Connecting AI has its own permission; the other services share one. */
@@ -106,7 +108,7 @@ export class IntegrationsController {
   @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image. AI: asks for "OK"' })
   async test(@CurrentUser() user: AuthUser, @Param('provider') provider: string, @Body() dto: TestIntegrationDto) {
     const kind = await this.mayChange(user, provider);
-    if (kind === IntegrationKind.SMS && !dto.to) throw IntegrationErrors.testTargetRequired();
+    if ((kind === IntegrationKind.SMS || kind === IntegrationKind.WHATSAPP) && !dto.to) throw IntegrationErrors.testTargetRequired();
     const using = await this.integrations.resolveOne(user.tenantId, provider);
     try {
       const { detail, ...result } = await this.runTest(user, kind, dto, using);
@@ -130,6 +132,12 @@ export class IntegrationsController {
         const to = this.settings.normalisePhone(dto.to!, org.country)!;
         await this.messaging.sms(user.tenantId, to, 'Atlas test SMS: your SMS provider is working.', { throwOnFail: true, using });
         return { detail: 'Test SMS sent.', to };
+      }
+      case IntegrationKind.WHATSAPP: {
+        const org = await this.settings.getOrganisation(user.tenantId);
+        const to = this.settings.normalisePhone(dto.to!, org.country)!;
+        await this.messaging.whatsapp(user.tenantId, to, ['Ada', 'SHP-00001', org.tradingName, 'This is a test', this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'], { throwOnFail: true, using });
+        return { detail: 'Test WhatsApp message sent.', to };
       }
       case IntegrationKind.STORAGE: {
         await this.files.upload(user, { buffer: TEST_PNG, originalname: 'atlas-test.png', mimetype: 'image/png', size: TEST_PNG.length }, using);

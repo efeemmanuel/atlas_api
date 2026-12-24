@@ -1,5 +1,5 @@
 /**
- * integrations: the services a business has connected, one row per provider. Of each kind (email, sms,
+ * integrations: the services a business has connected, one row per provider. Of each kind (email, sms, whatsapp,
  * storage, ai) at most one is live, which is the one the app uses.
  * integration_checks: what happened each time a connection was checked, tested or failed in use.
  * stored_files: every upload, so other records can point at a file by id.
@@ -13,6 +13,7 @@ import { TenantBaseEntity } from '../../common/entities/base.entity';
 export enum IntegrationKind {
   EMAIL = 'email',
   SMS = 'sms',
+  WHATSAPP = 'whatsapp',
   STORAGE = 'storage',
   AI = 'ai',
 }
@@ -24,7 +25,7 @@ export class Integration extends TenantBaseEntity {
   @Column({ type: 'enum', enum: IntegrationKind })
   kind: IntegrationKind;
 
-  /** zeptomail, sendgrid, brevo, termii, africastalking, cloudinary, anthropic, openai, gemini */
+  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary, anthropic, openai, gemini */
   @Column({ length: 30 })
   provider: string;
 

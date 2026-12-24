@@ -1,0 +1,234 @@
+/**
+ * DeliveryUpdatesService: keeps customers told about their deliveries.
+ *   link       the customer's page for a shipment (made the first time it is asked for)
+ *   log        what the customer was told
+ *   sendNow    a person sends where things stand now
+ *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings, Deliveries)
+ *   page       what the customer's page shows, no sign-in
+ * Which way: the customer's own choice, else the business's. Only orders have customers; transfers don't.
+ */
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { randomBytes } from 'crypto';
+import { DataSource } from 'typeorm';
+import { AuditService } from '../../common/audit/audit.service';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { BranchScope } from '../access/access.service';
+import { MessagingService } from '../integrations/senders.service';
+import type { UpdatesBy } from '../partners/entities/partner.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment } from '../settings/entities/organisation-settings.entity';
+import { SettingsService } from '../settings/settings.service';
+import { SILENT_MINUTES } from '../tracking/tracking.service';
+import { CustomerMessage, TrackingLink } from './delivery-update.entity';
+import { clock, email, sentence, windowOf } from './wording';
+
+const MINUTE = 60_000;
+/** Older news than this isn't news: turning the messages on doesn't tell everyone about last week. */
+const NEWS_HOURS = 12;
+const NEARBY_MINUTES = 15;
+const DELAY_MINUTES = 30;
+/** The customer's page closes this long after the delivery ended. */
+const PAGE_HOURS = 48;
+
+interface Row {
+  id: string; tenantId: string; branchId: string; number: string; status: string; sourceType: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null;
+  receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
+  customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdatesBy | 'none' | null;
+  business: string; timezone: string; settings: Partial<OperationalSettings>;
+  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; otherStops: number;
+}
+
+const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.source_type AS "sourceType", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy",
+    s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
+    c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
+    o.trading_name AS business, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, p.seen_at AS "seenAt",
+    (SELECT count(*)::int FROM shipments x WHERE x.tenant_id = s.tenant_id AND x.vehicle_id = s.vehicle_id AND x.id <> s.id AND x.status IN ('dispatched','in_transit')) AS "otherStops"
+  FROM shipments s
+  JOIN tenants t ON t.id = s.tenant_id
+  JOIN organisation_settings o ON o.tenant_id = s.tenant_id
+  LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
+  LEFT JOIN partners c ON c.id = r.customer_partner_id AND c.tenant_id = s.tenant_id
+  LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
+  LEFT JOIN LATERAL (SELECT x.seen_at FROM vehicle_positions x WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at >= s.dispatched_at ORDER BY x.seen_at DESC LIMIT 1) p ON true`;
+
+@Injectable()
+export class DeliveryUpdatesService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly settings: SettingsService,
+    private readonly messaging: MessagingService,
+    private readonly audit: AuditService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // ================================================================== staff
+
+  async link(user: AuthUser, shipmentId: string, scope: BranchScope) {
+    const x = await this.find(user.tenantId, shipmentId, scope);
+    return { url: await this.urlFor(x) };
+  }
+
+  async log(tenantId: string, shipmentId: string, scope: BranchScope) {
+    const x = await this.find(tenantId, shipmentId, scope);
+    const messages = await this.db.query(
+      `SELECT m.id, m.moment, m.channel, m.sent_to AS "sentTo", m.text, m.status, m.problem, m.created_at AS "at", coalesce(u.full_name, p.full_name) AS "sentBy"
+         FROM customer_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
+        WHERE m.tenant_id = $1 AND m.shipment_id = $2 ORDER BY m.created_at DESC LIMIT 50`,
+      [tenantId, shipmentId],
+    );
+    const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
+    return { automatic: ops.customerUpdates && x.updatesBy !== 'none', channel: x.updatesBy === 'none' ? null : (x.updatesBy ?? ops.customerUpdatesBy), refused: x.updatesBy === 'none', phone: x.receiverPhone ?? x.customerPhone, messages };
+  }
+
+  async sendNow(user: AuthUser, shipmentId: string, scope: BranchScope) {
+    const x = await this.find(user.tenantId, shipmentId, scope);
+    const moment = NOW[x.status];
+    if (!moment) throw new ConflictException({ code: 'NOTHING_TO_TELL', message: "There is nothing to tell the customer until the goods leave." });
+    if (x.updatesBy === 'none') throw new ConflictException({ code: 'CUSTOMER_REFUSED', message: 'This customer chose not to get messages. You can still share the tracking link yourself.' });
+    const [last] = await this.db.query(`SELECT 1 FROM customer_messages WHERE shipment_id = $1 AND moment = 'by_hand' AND created_at > now() - interval '1 minute'`, [x.id]);
+    if (last) throw new ConflictException({ code: 'JUST_SENT', message: 'A message was sent less than a minute ago.' });
+    const sent = await this.send(x, moment, user.userId);
+    if (sent!.status === 'failed') throw new BadRequestException({ code: 'MESSAGE_NOT_SENT', message: `The message didn't go. ${sent!.problem}` });
+    await this.audit.record({ tenantId: x.tenantId, actorUserId: user.userId, action: 'shipment.customer_told', entityType: 'shipment', entityId: x.id, details: { channel: sent!.channel } });
+    return { channel: sent!.channel, sentTo: sent!.sentTo };
+  }
+
+  // ================================================================ by itself
+
+  async tellAll() {
+    const rows: Row[] = await this.db.query(
+      `${SELECT} WHERE t.status <> 'suspended' AND (o.settings->>'customerUpdates')::boolean AND s.source_type = 'order' AND c.updates_by IS DISTINCT FROM 'none'
+         AND (s.status IN ('dispatched','in_transit') OR (s.status = 'delivered' AND s.delivered_at > now() - $1 * interval '1 hour') OR (s.status = 'delivery_failed' AND s.updated_at > now() - $1 * interval '1 hour'))`,
+      [NEWS_HOURS],
+    );
+    if (!rows.length) return 0;
+    const told: { shipmentId: string; moment: string; at: Date; toldArrivesAt: Date | null }[] = await this.db.query(
+      `SELECT shipment_id AS "shipmentId", moment, created_at AS at, told_arrives_at AS "toldArrivesAt" FROM customer_messages WHERE shipment_id = ANY($1) ORDER BY created_at`,
+      [rows.map((r) => r.id)],
+    );
+    const on = new Map<string, boolean>();
+    let sent = 0;
+    for (const x of rows) {
+      const moment = dueNow(x, told.filter((m) => m.shipmentId === x.id));
+      if (!moment) continue;
+      if (!on.has(x.tenantId)) on.set(x.tenantId, await this.settings.isModuleEnabled(x.tenantId, 'shipments'));
+      if (on.get(x.tenantId) && (await this.send(x, moment, null))?.status === 'sent') sent++;
+    }
+    return sent;
+  }
+
+  /** Null when another server already sent it. */
+  private async send(x: Row, moment: UpdateMoment, by: string | null) {
+    const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
+    const channel = (x.updatesBy as UpdatesBy | null) ?? ops.customerUpdatesBy;
+    const to = channel === 'email' ? (x.receiverEmail ?? x.customerEmail) : (x.receiverPhone ?? x.customerPhone);
+    const arrival = x.arrivesAt && x.otherStops === 0 ? windowOf(x.arrivesAt, x.source!) : null;
+    const text = sentence(moment, arrival ? clock(arrival.from, arrival.to, x.timezone) : '');
+    const row = { tenantId: x.tenantId, shipmentId: x.id, moment: by ? ('by_hand' as const) : moment, channel, sentTo: to, text, status: 'sending' as const, toldArrivesAt: arrival && x.arrivesAt, sentBy: by };
+    // Taking the row first means a message can be missed after a crash, but never sent twice.
+    const taken = await this.db.createQueryBuilder().insert().into(CustomerMessage).values(row).orIgnore().returning('id').execute();
+    const id = taken.raw[0]?.id;
+    if (!id) return null;
+    let problem: string | null = null;
+    if (!to) problem = channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.';
+    else {
+      const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
+      const r = await (
+        channel === 'email'
+          ? this.messaging.email(x.tenantId, to, `Your delivery ${x.number} from ${x.business}`, email(d))
+          : channel === 'sms'
+            ? this.messaging.sms(x.tenantId, to, `${x.business}, delivery ${x.number}: ${text} ${d.url}`)
+            : this.messaging.whatsapp(x.tenantId, to, [d.name, d.number, d.business, text, d.url])
+      ).catch((e: Error) => ({ sent: false, error: e.message }));
+      if (!r.sent) problem = r.error ?? 'The service refused it.';
+    }
+    const status = problem ? ('failed' as const) : ('sent' as const);
+    await this.db.getRepository(CustomerMessage).update(id, { status, problem: problem?.slice(0, 400) ?? null });
+    return { status, problem, channel, sentTo: to };
+  }
+
+  // ========================================================= the customer's page
+
+  async page(token: string) {
+    const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
+    const [x] = link
+      ? await this.db.query(
+          `SELECT s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.vehicle_id AS "vehicleId",
+                  split_part(d.full_name, ' ', 1) AS driver, v.type AS "vehicleType", v.registration_number AS registration,
+                  coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
+                  coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
+                  p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
+                  a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route,
+                  (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
+             FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
+             JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
+             LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id
+             LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
+             LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = s.tenant_id
+             LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes'
+             LEFT JOIN LATERAL (SELECT * FROM vehicle_positions q WHERE q.tenant_id = s.tenant_id AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at AND q.seen_at > now() - $2 * interval '1 minute' ORDER BY q.seen_at DESC LIMIT 1) p ON true
+            WHERE s.id = $1`,
+          [link.shipmentId, SILENT_MINUTES],
+        )
+      : [];
+    const ended = x && ['delivered', 'returned', 'cancelled'].includes(x.status);
+    if (!x || (ended && Date.now() - new Date(x.deliveredAt ?? x.updatedAt).getTime() > PAGE_HOURS * 60 * MINUTE)) {
+      throw new NotFoundException({ code: 'TRACKING_CLOSED', message: 'This tracking page is closed. Contact the sender if you need help.' });
+    }
+    // The vehicle is shown only while these goods are on it.
+    const onRoad = ['dispatched', 'in_transit'].includes(x.status);
+    const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source) : null;
+    return {
+      business: { name: x.business, logoUrl: x.logoUrl, brandColor: x.brandColor, phone: x.phone, email: x.email, timezone: x.timezone, country: x.country },
+      number: x.number,
+      status: x.status,
+      dueBy: x.dueBy,
+      deliveredAt: x.deliveredAt,
+      carrier: onRoad ? { driver: x.driver, vehicleType: x.vehicleType, registrationNumber: x.registration } : null,
+      /** With other stops on the vehicle the time is the earliest: nobody knows yet which comes first. */
+      arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, otherStops: x.otherStops } : null,
+      position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
+      destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
+      route: onRoad && x.lat != null && x.otherStops === 0 ? x.route : null,
+    };
+  }
+
+  // ================================================================ helpers
+
+  private async find(tenantId: string, id: string, scope: BranchScope): Promise<Row> {
+    const [x] = await this.db.query(`${SELECT} WHERE s.tenant_id = $1 AND s.id = $2`, [tenantId, id]);
+    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (x.sourceType !== 'order') throw new ConflictException({ code: 'NO_CUSTOMER', message: 'Only shipments for a customer order can be followed by a customer.' });
+    return x;
+  }
+
+  private async urlFor(x: Pick<Row, 'id' | 'tenantId'>) {
+    const links = this.db.getRepository(TrackingLink);
+    await links.createQueryBuilder().insert().values({ tenantId: x.tenantId, shipmentId: x.id, token: randomBytes(18).toString('base64url') }).orIgnore().execute();
+    const { token } = await links.findOneByOrFail({ shipmentId: x.id });
+    return `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/t/${token}`;
+  }
+}
+
+/** Where things stand, for a message sent by hand. */
+const NOW: Record<string, UpdateMoment> = { dispatched: 'on_the_way', in_transit: 'on_the_way', delivered: 'delivered', delivery_failed: 'failed' };
+
+/** The one thing to tell now, if any. Exported for its test. */
+export function dueNow(x: Pick<Row, 'status' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'otherStops' | 'settings'>, told: { moment: string; at: Date; toldArrivesAt: Date | null }[], now = new Date()): UpdateMoment | null {
+  const { customerUpdatesWhen: when } = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
+  const may = (m: UpdateMoment) => when.includes(m) && !told.some((t) => t.moment === m);
+  const ago = (d: Date | null) => (d ? (now.getTime() - new Date(d).getTime()) / MINUTE : Infinity);
+  if (x.status === 'delivered') return may('delivered') ? 'delivered' : null;
+  if (x.status === 'delivery_failed') return may('failed') ? 'failed' : null;
+  // Give the driver's position a few minutes to come in, so the first message can name a time.
+  if (may('on_the_way') && ago(x.dispatchedAt) <= NEWS_HOURS * 60) return x.arrivesAt || ago(x.dispatchedAt) >= 5 ? 'on_the_way' : null;
+  // From here on only what is really seen counts, and only when these goods come next for sure.
+  if (!x.arrivesAt || ago(x.seenAt) > SILENT_MINUTES || x.otherStops > 0) return null;
+  const last = told.at(-1);
+  if (last && ago(last.at) < 5) return null;
+  const left = -ago(x.arrivesAt);
+  const named = told.filter((t) => t.toldArrivesAt).at(-1);
+  if (named && may('delayed') && (new Date(x.arrivesAt).getTime() - new Date(named.toldArrivesAt!).getTime()) / MINUTE >= DELAY_MINUTES) return 'delayed';
+  return may('nearby') && left <= NEARBY_MINUTES ? 'nearby' : null;
+}

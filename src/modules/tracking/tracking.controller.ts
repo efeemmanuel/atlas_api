@@ -1,10 +1,11 @@
 /**
  * Command centre (signed in, under /api/v1). Needs the "Fleet and drivers" module on.
  *   GET /fleet-map?branchId=   vehicles.view   every vehicle in your branches, where it was last seen and what it carries
+ *   GET /fleet-map/trips/:shipmentId   shipments.view   the goods on a picked vehicle, and the road it takes
  *   GET /fleet-map/trail?day=&branchId=   vehicles.view   where they went on one day (kept for 30 days)
  * Shipment and driver details are left out for people who can't see shipments or drivers.
  */
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -45,6 +46,16 @@ export class TrackingController {
       this.settings.isModuleEnabled(user.tenantId, 'shipments'),
     ]);
     return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null }, query.branchId);
+  }
+
+  @Get('trips/:shipmentId')
+  @RequireModule('shipments')
+  @RequirePermission('shipments.view')
+  @ApiOperation({ summary: 'The goods on a picked vehicle, and the road it takes' })
+  async trip(@CurrentUser() user: AuthUser, @Param('shipmentId', ParseUUIDPipe) id: string) {
+    const trip = await this.tracking.trip(user.tenantId, await this.access.requireScope(user, 'shipments.view'), id);
+    if (!trip) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    return trip;
   }
 
   @Get('trail')

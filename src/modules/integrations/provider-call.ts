@@ -24,6 +24,8 @@ export async function call(provider: string, url: string, init: RequestInit): Pr
   return body;
 }
 
+export const WHATSAPP_URL = 'https://graph.facebook.com/v23.0';
+
 type Connection = Pick<ResolvedIntegration, 'provider' | 'settings' | 'secrets'>;
 
 /** Reads something small with the saved key: nothing is sent, stored or charged. Providers without such a request are missing here. */
@@ -44,6 +46,10 @@ const CHECKS: Record<string, (c: Connection) => Promise<string>> = {
     const host = s.username === 'sandbox' ? 'api.sandbox.africastalking.com' : 'api.africastalking.com';
     await call("Africa's Talking", `https://${host}/version1/user?username=${encodeURIComponent(s.username)}`, { headers: { apiKey: k.apiKey, Accept: 'application/json' } });
     return "Africa's Talking accepted the key. No SMS was sent.";
+  },
+  whatsapp_cloud: async ({ settings: s, secrets: k }) => {
+    const r = await call('WhatsApp', `${WHATSAPP_URL}/${encodeURIComponent(s.phoneNumberId)}?fields=display_phone_number`, { headers: { Authorization: `Bearer ${k.accessToken}` } });
+    return `WhatsApp accepted the token${r?.display_phone_number ? ` for ${r.display_phone_number}` : ''}. No message was sent.`;
   },
   cloudinary: async ({ settings: s, secrets: k }) => {
     const basic = Buffer.from(`${k.apiKey}:${k.apiSecret}`).toString('base64');

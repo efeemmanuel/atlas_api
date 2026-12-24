@@ -13,7 +13,8 @@
  *              free      nothing to carry
  *              off       in the workshop or marked unavailable
  *
- * The arrival time is a rough guess: straight-line distance, plus a third for the road, at ROAD_KMH.
+ * The arrival time comes from ArrivalsService when the traffic service answered lately. Otherwise it is a rough guess:
+ * straight-line distance, plus a third for the road, at ROAD_KMH.
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
@@ -26,6 +27,8 @@ export const STOPPED_MINUTES = 30;
 /** Phones wander a little while standing still. */
 const REST_METRES = 150;
 const TRAIL_METRES = 50;
+/** Shorter moves say nothing about direction: phones wander. */
+const TURN_METRES = 15;
 const TRAIL_MINUTES = 5;
 export const TRAIL_DAYS = 30;
 const ROAD_KMH = 40;
@@ -46,12 +49,15 @@ export interface MapAccess {
 export class TrackingService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number }) {
+  async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }) {
     const now = new Date();
     const { tenantId, id: shipmentId, vehicleId } = shipment;
     const { latitude, longitude } = at;
     const before = await manager.findOneBy(VehiclePosition, { shipmentId });
     const resting = before?.restSince && kmBetween(before.restLatitude!, before.restLongitude!, latitude, longitude) * 1000 < REST_METRES;
+    const moved = before ? kmBetween(before.latitude, before.longitude, latitude, longitude) * 1000 : 0;
+    // The phone knows its direction only while it moves; else work it out from the last two places.
+    const heading = at.heading ?? (moved >= TURN_METRES ? bearing(before!.latitude, before!.longitude, latitude, longitude) : (before?.heading ?? null));
     await manager.upsert(
       VehiclePosition,
       {
@@ -61,6 +67,7 @@ export class TrackingService {
         latitude,
         longitude,
         accuracyM: at.accuracy == null ? null : Math.round(at.accuracy),
+        heading: heading === null ? null : Math.round(heading) % 360,
         seenAt: now,
         restLatitude: resting ? before.restLatitude : latitude,
         restLongitude: resting ? before.restLongitude : longitude,
@@ -94,6 +101,19 @@ export class TrackingService {
     return { day, items: [...vehicles.values()] };
   }
 
+  /** What a picked vehicle carries and the road it takes. Null when the shipment isn't theirs to see. */
+  async trip(tenantId: string, scope: BranchScope, shipmentId: string) {
+    const [row] = await this.dataSource.query(
+      `SELECT a.route, a.traffic_minutes AS "trafficMinutes", a.checked_at AS "checkedAt",
+              coalesce((SELECT json_agg(json_build_object('name', p.name, 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float, 'unit', p.unit_code) ORDER BY l.line_number)
+                          FROM shipment_lines l JOIN products p ON p.id = l.product_id AND p.tenant_id = $1 WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
+         FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
+        WHERE s.tenant_id = $1 AND s.id = $2 AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3))`,
+      [tenantId, shipmentId, branches(scope)],
+    );
+    return row ?? null;
+  }
+
   async map(tenantId: string, access: MapAccess, branchId?: string) {
     const rows: any[] = await this.dataSource.query(
       `WITH open AS (
@@ -115,12 +135,14 @@ export class TrackingService {
               coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat",
               coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
               d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
-              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.rest_since AS "restSince"
+              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.heading, p.seen_at AS "seenAt", p.rest_since AS "restSince",
+              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes"
          FROM carried c
          LEFT JOIN vehicles v ON v.id = c.vehicle_id
          LEFT JOIN shipments s ON s.id = c.shipment_id
          LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = $1
          LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1
+         LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes'
          LEFT JOIN LATERAL (
            SELECT * FROM vehicle_positions x
             WHERE x.tenant_id = $1 AND (x.shipment_id = c.shipment_id OR (c.vehicle_id IS NOT NULL AND x.vehicle_id = c.vehicle_id))
@@ -140,7 +162,8 @@ function toItem(r: any, access: MapAccess) {
   const seesShipment = !!r.shipmentId && covers(access.shipments, r.shipmentBranchId);
   const seesDriver = !!r.driverId && covers(access.drivers, r.driverBranchId);
   const fresh = minutes !== null && minutes <= SILENT_MINUTES;
-  const left = onRoad && fresh && r.toLat != null && r.toLng != null ? kmBetween(r.latitude, r.longitude, r.toLat, r.toLng) : null;
+  const left: number | null = onRoad && fresh && r.toLat != null && r.toLng != null ? kmBetween(r.latitude, r.longitude, r.toLat, r.toLng) : null;
+  const minutesLeft = left === null ? null : r.arrivesAt ? Math.max(0, Math.round((new Date(r.arrivesAt).getTime() - Date.now()) / 60_000)) : guessMinutes(left);
   return {
     id: r.vehicleId ?? r.shipmentId,
     branchId: r.branchId,
@@ -148,7 +171,7 @@ function toItem(r: any, access: MapAccess) {
     vehicle: r.vehicleId ? { id: r.vehicleId, registrationNumber: r.registration, type: r.type } : null,
     /** Since when it has been standing still; null while it moves or when nothing was heard lately. */
     stoppedSince: state === 'stopped' ? new Date(r.restSince) : null,
-    position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, seenAt: seen } : null,
+    position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, heading: r.heading, seenAt: seen } : null,
     driver: seesDriver ? { id: r.driverId, fullName: r.driver, phone: r.driverPhone } : null,
     shipment: seesShipment
       ? {
@@ -160,8 +183,11 @@ function toItem(r: any, access: MapAccess) {
           dueBy: r.dueBy,
           late: !!r.late,
           destination: { name: r.destination, latitude: r.toLat, longitude: r.toLng },
-          kmLeft: left === null ? null : Math.round(left * 10) / 10,
-          minutesLeft: left === null ? null : Math.round(((left * ROAD_FACTOR) / ROAD_KMH) * 60),
+          kmLeft: left === null ? null : Math.round((r.arrivesAt ? r.kmLeft : left) * 10) / 10,
+          minutesLeft,
+          arrivesAt: minutesLeft === null ? null : new Date(Date.now() + minutesLeft * 60_000),
+          /** Counts the traffic right now; without it the time is a rough guess. */
+          traffic: left !== null && !!r.arrivesAt,
         }
       : null,
   };
@@ -184,6 +210,16 @@ const covers = (scope: BranchScope | null, branchId: string) => scope === 'all' 
 function branches(scope: BranchScope, branchId?: string): string[] | null {
   if (branchId) return covers(scope, branchId) ? [branchId] : [];
   return scope === 'all' ? null : scope;
+}
+
+export const guessMinutes = (km: number) => Math.round(((km * ROAD_FACTOR) / ROAD_KMH) * 60);
+
+/** The way from one place to another, in degrees from north. */
+export function bearing(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const y = Math.sin(rad(lng2 - lng1)) * Math.cos(rad(lat2));
+  const x = Math.cos(rad(lat1)) * Math.sin(rad(lat2)) - Math.sin(rad(lat1)) * Math.cos(rad(lat2)) * Math.cos(rad(lng2 - lng1));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
 /** Straight line over the earth's surface. */

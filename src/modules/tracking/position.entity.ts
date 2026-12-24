@@ -4,7 +4,7 @@
  * minutes when it hasn't, and for TRAIL_DAYS days only.
  * Both come from the driver's phone while the delivery link is open and sharing is on. Trackers can write here later.
  */
-import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../inventory/entities/stock.entity';
 
@@ -29,6 +29,10 @@ export class VehiclePosition extends TenantBaseEntity {
   @Column({ name: 'accuracy_m', type: 'int', nullable: true })
   accuracyM: number | null;
 
+  /** Which way it is facing, 0 to 359 from north. Kept from before while it stands still. */
+  @Column({ type: 'smallint', nullable: true })
+  heading: number | null;
+
   /** The server's time, so a phone with a wrong clock doesn't matter. */
   @Column({ name: 'seen_at', type: 'timestamptz' })
   seenAt: Date;
@@ -42,6 +46,40 @@ export class VehiclePosition extends TenantBaseEntity {
 
   @Column({ name: 'rest_since', type: 'timestamptz', nullable: true })
   restSince: Date | null;
+}
+
+/**
+ * shipment_arrivals: when each shipment on the road should get there, worked out every few minutes (see arrivals.service.ts).
+ * traffic = from the traffic service, with the road it takes; guess = from the distance only.
+ */
+@Entity('shipment_arrivals')
+export class ShipmentArrival {
+  @PrimaryColumn({ name: 'shipment_id', type: 'uuid' })
+  shipmentId: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  @Column({ name: 'arrives_at', type: 'timestamptz' })
+  arrivesAt: Date;
+
+  @Column({ name: 'km_left', type: 'real' })
+  kmLeft: number;
+
+  /** Minutes of the trip that are only there because of traffic right now. */
+  @Column({ name: 'traffic_minutes', type: 'int', default: 0 })
+  trafficMinutes: number;
+
+  @Column({ length: 10 })
+  source: 'traffic' | 'guess';
+
+  /** The road it takes: [latitude, longitude] points. */
+  @Column({ type: 'jsonb', nullable: true })
+  route: [number, number][] | null;
+
+  @Index()
+  @Column({ name: 'checked_at', type: 'timestamptz' })
+  checkedAt: Date;
 }
 
 @Entity('vehicle_trail')
