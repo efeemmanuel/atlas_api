@@ -83,6 +83,13 @@ export class VehiclesController {
 
   // ---------------------------------------------------------------- vehicles
 
+  @Get('vehicles/command-center')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Vehicles with current trip and last reported position, plus mapped locations' })
+  async commandCenter(@CurrentUser() user: AuthUser, @Query() q: BranchSummaryQuery) {
+    return this.vehicles.commandCenter(user.tenantId, q.branchId, await this.scope(user, VIEW));
+  }
+
   @Get('vehicles/summary')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Vehicle counts by status, availability and type (your branches)' })

@@ -38,6 +38,72 @@ export class VehiclesService {
   // ================================================================== reads
 
   /** Counts by status, by availability (active vehicles) and by type, for the cards and chips. */
+  /**
+   * Command center: every active vehicle in scope with its current trip and the last position
+   * a shipment event reported for it, plus mapped locations. Positions are only as live as the
+   * events that carry them (no GPS feed yet).
+   */
+  async commandCenter(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
+    const params: unknown[] = [tenantId];
+    const arg = (v: unknown) => { params.push(v); return `$${params.length}`; };
+    let where = `v.tenant_id = $1 AND v.status = 'active'`;
+    if (scope !== 'all') where += ` AND v.branch_id = ANY(${arg(scope)}::uuid[])`;
+    if (branchId) where += ` AND v.branch_id = ${arg(branchId)}`;
+    const vehicles: any[] = await this.vehicles.query(
+      `SELECT v.id, v.code, v.registration_number, v.type, v.make, v.model, v.availability,
+              s.id AS shipment_id, s.number AS shipment_number, s.status AS shipment_status, s.receiver_name,
+              s.expected_delivery_to::text AS expected_to, s.destination_address, d.full_name AS driver_name,
+              e.latitude, e.longitude, e.occurred_at AS seen_at
+       FROM vehicles v
+       LEFT JOIN LATERAL (
+         SELECT * FROM shipments x WHERE x.tenant_id = v.tenant_id AND x.vehicle_id = v.id
+           AND x.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
+         ORDER BY x.updated_at DESC LIMIT 1) s ON true
+       LEFT JOIN drivers d ON d.id = s.driver_id
+       LEFT JOIN LATERAL (
+         SELECT ev.latitude, ev.longitude, ev.occurred_at FROM shipment_events ev
+         JOIN shipments y ON y.id = ev.shipment_id
+         WHERE y.tenant_id = v.tenant_id AND y.vehicle_id = v.id AND ev.latitude IS NOT NULL
+         ORDER BY ev.occurred_at DESC LIMIT 1) e ON true
+       WHERE ${where}
+       ORDER BY v.registration_number`,
+      params,
+    );
+    const lp: unknown[] = [tenantId];
+    const larg = (v: unknown) => { lp.push(v); return `$${lp.length}`; };
+    let lw = 'tenant_id = $1 AND latitude IS NOT NULL AND longitude IS NOT NULL';
+    if (scope !== 'all') lw += ` AND branch_id = ANY(${larg(scope)}::uuid[])`;
+    if (branchId) lw += ` AND branch_id = ${larg(branchId)}`;
+    const locations: any[] = await this.vehicles.query(`SELECT id, code, name, latitude, longitude FROM locations WHERE ${lw} ORDER BY name`, lp);
+    const n = (x: unknown) => (x === null || x === undefined ? null : Number(x));
+    return {
+      vehicles: vehicles.map((r) => {
+        const a = r.destination_address;
+        return {
+          id: r.id,
+          code: r.code,
+          registration: r.registration_number,
+          type: r.type,
+          name: [r.make, r.model].filter(Boolean).join(' ') || null,
+          availability: r.availability,
+          driverName: r.driver_name,
+          shipment: r.shipment_id
+            ? {
+                id: r.shipment_id,
+                number: r.shipment_number,
+                status: r.shipment_status,
+                receiverName: r.receiver_name,
+                expectedTo: r.expected_to,
+                destination: a ? { text: [a.line1, a.city, a.state].filter(Boolean).join(', '), latitude: n(a.latitude), longitude: n(a.longitude) } : null,
+              }
+            : null,
+          position: r.latitude !== null ? { latitude: n(r.latitude), longitude: n(r.longitude), at: r.seen_at } : null,
+        };
+      }),
+      locations: locations.map((l) => ({ id: l.id, code: l.code, name: l.name, latitude: n(l.latitude), longitude: n(l.longitude) })),
+    };
+  }
+
   async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
     const [status, availability, type] = await Promise.all([
       statusCounts(this.vehicles, tenantId, { scope, branchId }),
