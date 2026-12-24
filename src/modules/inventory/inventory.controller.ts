@@ -119,18 +119,18 @@ export class InventoryController {
   }
 
   @Post('stock/opening-balances')
-  @RequirePermission(ADJUST)
+  @RequirePermission('inventory.opening')
   @ApiOperation({ summary: 'First stock at a location (once per location)' })
   @ApiConflictResponse({ description: 'OPENING_BALANCE_EXISTS' })
   async opening(@CurrentUser() user: AuthUser, @Body() dto: OpeningBalancesDto) {
-    return this.adjustments.opening(user, dto, await this.scope(user, ADJUST));
+    return this.adjustments.opening(user, dto, await this.scope(user, 'inventory.opening'));
   }
 
   @Get('stock/verify')
-  @RequirePermission(ADJUST)
+  @RequirePermission('inventory.verify')
   @ApiOperation({ summary: 'Check every balance against the ledger (needs all branches)' })
   async verify(@CurrentUser() user: AuthUser, @Query() q: VerifyQuery) {
-    await this.requireAllBranches(user, ADJUST);
+    await this.requireAllBranches(user, 'inventory.verify');
     return this.queries.verify(user.tenantId, q.locationId);
   }
 
@@ -151,11 +151,11 @@ export class InventoryController {
   }
 
   @Post('batches/:id/recall')
-  @RequirePermission(ADJUST)
+  @RequirePermission('inventory.recall')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Recall a batch: it can no longer be received, reserved or shipped (needs all branches)' })
   async recall(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecallDto) {
-    await this.requireAllBranches(user, ADJUST);
+    await this.requireAllBranches(user, 'inventory.recall');
     return this.stock.recall(user, id, dto.reason);
   }
 
@@ -200,12 +200,12 @@ export class InventoryController {
   }
 
   @Post('goods-receipts/:id/void')
-  @RequirePermission(RECEIVE)
+  @RequirePermission('inventory.void')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Void: cancels a draft, or reverses a posted receipt' })
   @ApiUnprocessableEntityResponse({ description: 'VOID_WOULD_GO_NEGATIVE' })
   async receiptVoid(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidReceiptDto) {
-    return this.receipts.void(user, id, dto.reason, await this.scope(user, RECEIVE));
+    return this.receipts.void(user, id, dto.reason, await this.scope(user, 'inventory.void'));
   }
 
   // ------------------------------------------------------------- adjustments
@@ -240,14 +240,14 @@ export class InventoryController {
   }
 
   @Post('adjustment-reasons')
-  @RequirePermission('settings.manage')
+  @RequirePermission('settings.lists')
   @ApiOperation({ summary: 'Add an adjustment reason' })
   reasonCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateReasonDto) {
     return this.adjustments.createReason(user, dto);
   }
 
   @Patch('adjustment-reasons/:id')
-  @RequirePermission('settings.manage')
+  @RequirePermission('settings.lists')
   @ApiOperation({ summary: 'Rename or switch off an adjustment reason' })
   reasonUpdate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateReasonDto) {
     return this.adjustments.updateReason(user, id, dto);

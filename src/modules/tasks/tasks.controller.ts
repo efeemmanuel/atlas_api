@@ -75,7 +75,7 @@ export class TasksController {
   }
 
   @Delete(':id')
-  @RequirePermission('tasks.manage')
+  @RequirePermission('tasks.delete')
   remove(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.tasks.remove(user, id);
   }

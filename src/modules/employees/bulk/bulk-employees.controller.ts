@@ -41,7 +41,7 @@ import { FileFormatParam as FileFormat, MAX_UPLOAD_BYTES, download } from '../..
 
 @ApiTags('Employees: bulk')
 @ApiBearerAuth()
-@RequirePermission('employees.invite', 'employees.deactivate') // bulk can invite and deactivate
+@RequirePermission('employees.import') // can invite and deactivate
 @Controller()
 export class BulkEmployeesController {
   constructor(private readonly bulk: BulkEmployeesService) {}

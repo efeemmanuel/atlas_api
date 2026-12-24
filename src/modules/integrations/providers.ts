@@ -16,6 +16,7 @@ export interface ProviderDef {
 export const PROVIDERS: Record<string, ProviderDef> = {
   zeptomail: { kind: IntegrationKind.EMAIL, label: 'ZeptoMail', settings: ['fromEmail', 'fromName'], secrets: ['token'] },
   sendgrid: { kind: IntegrationKind.EMAIL, label: 'SendGrid', settings: ['fromEmail', 'fromName'], secrets: ['apiKey'] },
+  brevo: { kind: IntegrationKind.EMAIL, label: 'Brevo', settings: ['fromEmail', 'fromName'], secrets: ['apiKey'] },
   termii: { kind: IntegrationKind.SMS, label: 'Termii', settings: ['senderId'], secrets: ['apiKey'] },
   africastalking: { kind: IntegrationKind.SMS, label: "Africa's Talking", settings: ['username'], optionalSettings: ['senderId'], secrets: ['apiKey'] },
   cloudinary: { kind: IntegrationKind.STORAGE, label: 'Cloudinary', settings: ['cloudName'], optionalSettings: ['folder'], secrets: ['apiKey', 'apiSecret'] },

@@ -35,7 +35,7 @@ import { BulkVehiclesService } from './bulk-vehicles.service';
 @ApiTags('Vehicles: bulk import')
 @ApiBearerAuth()
 @RequireModule('fleet')
-@RequirePermission('vehicles.manage')
+@RequirePermission('vehicles.import')
 @Controller('vehicles/bulk')
 export class BulkVehiclesController {
   constructor(
@@ -44,7 +44,7 @@ export class BulkVehiclesController {
   ) {}
 
   private scope(user: AuthUser) {
-    return this.access.requireScope(user, 'vehicles.manage');
+    return this.access.requireScope(user, 'vehicles.import');
   }
 
   @Get('template')

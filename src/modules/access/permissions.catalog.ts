@@ -1,94 +1,152 @@
 /**
  * Every permission in Atlas, kept in code (it only changes when the product changes).
- * Later modules add their own lines here, e.g. 'orders.confirm'.
  *
- * `label` finishes the sentence "You don't have permission to ...".
+ * `name` is what people tick in a role; it also finishes "You don't have permission to ...".
+ * `description` says in one line what it lets them do.
  * `module` hides the permission while that module is switched off (null = always shown).
+ * `from` is for a permission that was split off older ones: roles that held all of them get it too,
+ * once, so nobody loses anything (AccessService.upgradeRoles). When you split again, raise
+ * PERMISSIONS_VERSION and give the new lines `since`. A new permission without `from` starts unticked.
  */
 export interface PermissionDef {
   key: string;
   area: string;
-  label: string;
+  name: string;
+  description: string;
   module: string | null;
+  from?: string[];
+  /** The version that added it (default 1). */
+  since?: number;
 }
 
+/** Roles remember the version they were last brought up to. */
+export const PERMISSIONS_VERSION = 1;
+
 export const PERMISSIONS: PermissionDef[] = [
-  { key: 'settings.view', area: 'Settings', label: 'view business settings', module: null },
-  { key: 'settings.manage', area: 'Settings', label: 'change business settings and modules', module: null },
+  { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
+  { key: 'settings.manage', area: 'Settings', name: 'Change business settings', description: 'Edit the business name, contacts, currency, time zone and which steps need a second count.', module: null },
+  { key: 'settings.lists', area: 'Settings', name: 'Manage reason lists', description: 'Add and edit the reasons people pick from: stock adjustments and vehicle document types.', module: null, from: ['settings.manage'] },
+  { key: 'appearance.manage', area: 'Settings', name: 'Change the look of the app', description: 'Pick the theme, brand colour, logo, 3D and animations for everyone in the business.', module: null, from: ['settings.manage'] },
+  { key: 'files.upload', area: 'Settings', name: 'Upload files', description: 'Attach photos, receipts and documents.', module: null },
 
-  { key: 'integrations.manage', area: 'Settings', label: 'connect email, SMS, file storage and AI providers', module: null },
-  { key: 'files.upload', area: 'Settings', label: 'upload files (photos, receipts, documents)', module: null },
+  { key: 'integrations.view', area: 'Integrations', name: 'View integrations', description: 'See which outside services are connected and whether they are working. Keys are never shown.', module: null, from: ['integrations.manage'] },
+  { key: 'integrations.manage', area: 'Integrations', name: 'Manage integrations', description: 'Connect, test, switch off and remove email, SMS and file storage services.', module: null },
+  { key: 'integrations.ai', area: 'Integrations', name: 'Connect AI', description: "Connect the business's own AI account, choose its model, test it and switch it off.", module: null, from: ['integrations.manage'] },
 
-  { key: 'branches.view', area: 'Branches', label: 'view branches', module: null },
-  { key: 'branches.manage', area: 'Branches', label: 'create, edit and deactivate branches', module: null },
+  { key: 'branches.view', area: 'Branches', name: 'View branches', description: 'See the list of branches and their details.', module: null },
+  { key: 'branches.manage', area: 'Branches', name: 'Add and edit branches', description: 'Create branches and change their details.', module: null },
+  { key: 'branches.deactivate', area: 'Branches', name: 'Open and close branches', description: 'Deactivate a branch, or bring it back.', module: null, from: ['branches.manage'] },
 
-  { key: 'employees.view', area: 'Employees', label: 'view employees and invitations', module: null },
-  { key: 'employees.invite', area: 'Employees', label: 'invite or add employees', module: null },
-  { key: 'employees.edit', area: 'Employees', label: 'edit employees', module: null },
-  { key: 'employees.deactivate', area: 'Employees', label: 'deactivate or reactivate employees', module: null },
+  { key: 'employees.view', area: 'Employees', name: 'View employees', description: 'See employees and pending invitations.', module: null },
+  { key: 'employees.invite', area: 'Employees', name: 'Invite employees', description: 'Invite or add people, and resend or cancel invitations.', module: null },
+  { key: 'employees.edit', area: 'Employees', name: 'Edit employees', description: "Change a person's name, phone and other details.", module: null },
+  { key: 'employees.deactivate', area: 'Employees', name: 'Deactivate employees', description: 'Stop a person signing in, or let them back in.', module: null },
+  { key: 'employees.import', area: 'Employees', name: 'Import employees', description: 'Add or deactivate many people at once from a spreadsheet.', module: null, from: ['employees.invite', 'employees.deactivate'] },
 
-  { key: 'products.view', area: 'Products', label: 'view products, categories and units', module: 'products' },
-  { key: 'products.create', area: 'Products', label: 'create products, categories and units', module: 'products' },
-  { key: 'products.edit', area: 'Products', label: 'edit or deactivate products and categories', module: 'products' },
+  { key: 'roles.view', area: 'Roles', name: 'View roles', description: 'See the roles and what each one allows.', module: null },
+  { key: 'roles.manage', area: 'Roles', name: 'Create and edit roles', description: 'Make roles and choose what they allow. Give this only to people you trust with everything.', module: null },
+  { key: 'roles.assign', area: 'Roles', name: 'Give roles to people', description: 'Choose which roles a person has and the branches they apply to.', module: null, from: ['roles.manage'] },
+  { key: 'roles.delete', area: 'Roles', name: 'Delete roles', description: 'Remove a role nobody is using.', module: null, from: ['roles.manage'] },
 
-  { key: 'locations.view', area: 'Locations', label: 'view locations', module: 'locations' },
-  { key: 'locations.manage', area: 'Locations', label: 'create, edit and deactivate locations', module: 'locations' },
+  { key: 'products.view', area: 'Products', name: 'View products', description: 'See products, categories and units.', module: 'products' },
+  { key: 'products.create', area: 'Products', name: 'Add products', description: 'Create new products.', module: 'products' },
+  { key: 'products.edit', area: 'Products', name: 'Edit products', description: "Change a product's details.", module: 'products' },
+  { key: 'products.deactivate', area: 'Products', name: 'Deactivate products', description: 'Stop a product being used, or bring it back.', module: 'products', from: ['products.edit'] },
+  { key: 'products.setup', area: 'Products', name: 'Manage categories and units', description: 'Add and change product categories and units of measure.', module: 'products', from: ['products.create', 'products.edit'] },
+  { key: 'products.import', area: 'Products', name: 'Import products', description: 'Add many products at once from a spreadsheet.', module: 'products', from: ['products.create'] },
 
-  { key: 'drivers.view', area: 'Drivers', label: 'view drivers', module: 'fleet' },
-  { key: 'drivers.manage', area: 'Drivers', label: 'add, edit, suspend and deactivate drivers', module: 'fleet' },
+  { key: 'locations.view', area: 'Locations', name: 'View locations', description: 'See warehouses, shops and factory floors.', module: 'locations' },
+  { key: 'locations.manage', area: 'Locations', name: 'Add and edit locations', description: 'Create warehouses, shops and factory floors, and change their details.', module: 'locations' },
+  { key: 'locations.deactivate', area: 'Locations', name: 'Open and close locations', description: 'Deactivate a location, or bring it back.', module: 'locations', from: ['locations.manage'] },
 
-  { key: 'inventory.view', area: 'Inventory', label: 'view stock, batches and the stock ledger', module: 'inventory' },
-  { key: 'inventory.receive', area: 'Inventory', label: 'receive goods', module: 'inventory' },
-  { key: 'inventory.adjust', area: 'Inventory', label: 'adjust stock, set opening balances and recall batches', module: 'inventory' },
+  { key: 'partners.view', area: 'Customers and suppliers', name: 'View customers and suppliers', description: 'See customers, suppliers and their addresses.', module: null },
+  { key: 'partners.create', area: 'Customers and suppliers', name: 'Add customers and suppliers', description: 'Create new customers and suppliers.', module: null },
+  { key: 'partners.edit', area: 'Customers and suppliers', name: 'Edit customers and suppliers', description: 'Change their details and delivery addresses.', module: null },
+  { key: 'partners.deactivate', area: 'Customers and suppliers', name: 'Deactivate customers and suppliers', description: 'Stop a customer or supplier being used, or bring them back.', module: null, from: ['partners.edit'] },
+  { key: 'partners.import', area: 'Customers and suppliers', name: 'Import customers and suppliers', description: 'Add many at once from a spreadsheet.', module: null, from: ['partners.create'] },
 
-  { key: 'shipments.view', area: 'Shipments', label: 'view shipments', module: 'shipments' },
-  { key: 'shipments.manage', area: 'Shipments', label: 'create, assign and update shipments', module: 'shipments' },
+  { key: 'orders.view', area: 'Orders', name: 'View orders', description: 'See customer orders and how far along they are.', module: 'orders' },
+  { key: 'orders.create', area: 'Orders', name: 'Create orders', description: 'Enter new customer orders as drafts.', module: 'orders' },
+  { key: 'orders.edit', area: 'Orders', name: 'Edit orders', description: 'Change an order before it is confirmed.', module: 'orders', from: ['orders.create'] },
+  { key: 'orders.confirm', area: 'Orders', name: 'Confirm orders', description: 'Approve a draft order so it can be shipped.', module: 'orders', from: ['orders.create'] },
+  { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
 
-  { key: 'pod.record', area: 'Proof of delivery', label: 'issue delivery links and record corrections', module: 'shipments' },
+  { key: 'shipments.view', area: 'Shipments', name: 'View shipments', description: 'See shipments, their progress and proof of delivery.', module: 'shipments' },
+  { key: 'shipments.manage', area: 'Shipments', name: 'Create and edit shipments', description: 'Plan shipments from orders and change their details.', module: 'shipments' },
+  { key: 'shipments.assign', area: 'Shipments', name: 'Assign drivers and vehicles', description: 'Choose who carries a shipment: a driver and vehicle, or a transport company.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'shipments.dispatch', area: 'Shipments', name: 'Send shipments out', description: 'Mark a shipment ready, dispatched and on the road.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'shipments.deliver', area: 'Shipments', name: 'Record delivery results', description: 'Mark a shipment delivered, failed, retried or returned, and note delays.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'shipments.cancel', area: 'Shipments', name: 'Cancel shipments', description: 'Stop a shipment that will not go out.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'shipments.reasons', area: 'Shipments', name: 'Manage delivery reasons', description: 'Add to the list of reasons for failed and late deliveries.', module: 'shipments', from: ['shipments.manage'] },
 
-  { key: 'costs.view', area: 'Delivery costs', label: 'view delivery costs and reports', module: 'costs' },
-  { key: 'costs.record', area: 'Delivery costs', label: 'record delivery costs and cost types', module: 'costs' },
-  { key: 'costs.reverse', area: 'Delivery costs', label: 'reverse delivery costs', module: 'costs' },
+  { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },
+  { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', module: 'shipments', from: ['pod.record'] },
 
-  { key: 'alerts.view', area: 'Alerts', label: 'see alerts', module: 'alerts' },
-  { key: 'alerts.acknowledge', area: 'Alerts', label: 'acknowledge and close alerts', module: 'alerts' },
-  { key: 'alerts.configure', area: 'Alerts', label: 'change alert rules', module: 'alerts' },
+  { key: 'transfers.view', area: 'Transfers', name: 'View transfers', description: 'See stock moving between locations.', module: 'transfers' },
+  { key: 'transfers.create', area: 'Transfers', name: 'Create and edit transfers', description: 'Plan stock moves between locations.', module: 'transfers' },
+  { key: 'transfers.confirm', area: 'Transfers', name: 'Confirm transfers', description: 'Approve a transfer so it can be sent.', module: 'transfers', from: ['transfers.create'] },
+  { key: 'transfers.dispatch', area: 'Transfers', name: 'Send transfers out', description: 'Record stock leaving for another location.', module: 'transfers' },
+  { key: 'transfers.receive', area: 'Transfers', name: 'Receive transfers', description: 'Record what arrived, and any shortage or damage.', module: 'transfers' },
+  { key: 'transfers.cancel', area: 'Transfers', name: 'Cancel transfers', description: 'Stop a transfer that will not go ahead.', module: 'transfers', from: ['transfers.create'] },
 
-  { key: 'ai.use', area: 'AI assistants', label: 'draft orders and records from messages and paperwork with AI', module: null },
+  { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches, goods receipts and the stock ledger.', module: 'inventory' },
+  { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
+  { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'inventory', from: ['inventory.receive'] },
+  { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'inventory' },
+  { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },
+  { key: 'inventory.recall', area: 'Inventory', name: 'Recall batches', description: 'Block a batch and see everywhere it went.', module: 'inventory', from: ['inventory.adjust'] },
+  { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
 
-  { key: 'reports.view', area: 'Reports and dashboard', label: 'view the dashboard and download reports', module: 'reports' },
+  { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
+  { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
+  { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See who held the goods at each step, and check that no record was changed.', module: 'inventory' },
 
-  { key: 'handovers.make', area: 'Chain of custody', label: 'start handovers and enter the first count', module: 'inventory' },
-  { key: 'handovers.check', area: 'Chain of custody', label: 'check handovers (blind count)', module: 'inventory' },
-  { key: 'chain.view', area: 'Chain of custody', label: 'see the chain of custody and integrity check', module: 'inventory' },
+  { key: 'production.view', area: 'Production', name: 'View production', description: 'See production records.', module: 'production' },
+  { key: 'production.record', area: 'Production', name: 'Record production', description: 'Record goods made and add them to stock.', module: 'production' },
+  { key: 'production.void', area: 'Production', name: 'Void production', description: 'Undo a production record entered by mistake.', module: 'production', from: ['production.record'] },
 
-  { key: 'orders.view', area: 'Orders', label: 'view orders', module: 'orders' },
-  { key: 'orders.create', area: 'Orders', label: 'create, edit and confirm orders', module: 'orders' },
-  { key: 'orders.cancel', area: 'Orders', label: 'cancel orders', module: 'orders' },
+  { key: 'vehicles.view', area: 'Vehicles', name: 'View vehicles', description: 'See vehicles, their documents and service history.', module: 'fleet' },
+  { key: 'vehicles.manage', area: 'Vehicles', name: 'Add and edit vehicles', description: 'Add vehicles, change their details and mark them available or not.', module: 'fleet' },
+  { key: 'vehicles.documents', area: 'Vehicles', name: 'Manage vehicle documents', description: 'Add and renew licences, insurance and roadworthiness papers.', module: 'fleet', from: ['vehicles.manage'] },
+  { key: 'vehicles.maintenance', area: 'Vehicles', name: 'Manage maintenance', description: 'Plan services, record repairs and take a vehicle off the road.', module: 'fleet', from: ['vehicles.manage'] },
+  { key: 'vehicles.retire', area: 'Vehicles', name: 'Retire vehicles', description: 'Take a vehicle out of use for good.', module: 'fleet', from: ['vehicles.manage'] },
+  { key: 'vehicles.import', area: 'Vehicles', name: 'Import vehicles', description: 'Add many vehicles at once from a spreadsheet.', module: 'fleet', from: ['vehicles.manage'] },
 
-  { key: 'transfers.view', area: 'Transfers', label: 'view transfers', module: 'transfers' },
-  { key: 'transfers.create', area: 'Transfers', label: 'create, confirm and cancel transfers', module: 'transfers' },
-  { key: 'transfers.dispatch', area: 'Transfers', label: 'dispatch transfers', module: 'transfers' },
-  { key: 'transfers.receive', area: 'Transfers', label: 'receive transfers', module: 'transfers' },
+  { key: 'drivers.view', area: 'Drivers', name: 'View drivers', description: 'See drivers, their licences and availability.', module: 'fleet' },
+  { key: 'drivers.manage', area: 'Drivers', name: 'Add and edit drivers', description: 'Add drivers, change their details and mark them available or not.', module: 'fleet' },
+  { key: 'drivers.suspend', area: 'Drivers', name: 'Suspend drivers', description: 'Stop a driver being given trips, or let them drive again.', module: 'fleet', from: ['drivers.manage'] },
+  { key: 'drivers.deactivate', area: 'Drivers', name: 'Deactivate drivers', description: 'Take a driver off the list for good.', module: 'fleet', from: ['drivers.manage'] },
+  { key: 'drivers.import', area: 'Drivers', name: 'Import drivers', description: 'Add many drivers at once from a spreadsheet.', module: 'fleet', from: ['drivers.manage'] },
 
-  { key: 'production.view', area: 'Production', label: 'view production records', module: 'production' },
-  { key: 'production.record', area: 'Production', label: 'record and void production', module: 'production' },
+  { key: 'costs.view', area: 'Delivery costs', name: 'View delivery costs', description: 'See what each delivery cost and the cost report.', module: 'costs' },
+  { key: 'costs.record', area: 'Delivery costs', name: 'Record delivery costs', description: 'Add fuel, tolls, transport fees and other costs to a shipment.', module: 'costs' },
+  { key: 'costs.reverse', area: 'Delivery costs', name: 'Reverse delivery costs', description: 'Undo a cost entered by mistake.', module: 'costs' },
+  { key: 'costs.types', area: 'Delivery costs', name: 'Manage cost types', description: 'Add to the list of cost types, such as fuel or tolls.', module: 'costs', from: ['costs.record'] },
 
-  { key: 'vehicles.view', area: 'Vehicles', label: 'view vehicles, documents and maintenance', module: 'fleet' },
-  { key: 'vehicles.manage', area: 'Vehicles', label: 'manage vehicles, documents and maintenance', module: 'fleet' },
+  { key: 'dashboard.view', area: 'Dashboard, analytics and reports', name: 'View the dashboard', description: "See the home screen with today's numbers.", module: 'reports', from: ['reports.view'] },
+  { key: 'analytics.view', area: 'Dashboard, analytics and reports', name: 'View analytics', description: 'See business trends: orders, deliveries, on-time rate and costs over time.', module: 'reports' },
+  { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
+  { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
 
-  { key: 'tasks.view', area: 'Tasks', label: "see the tasks of everyone in your branches (your own are always shown)", module: null },
-  { key: 'tasks.manage', area: 'Tasks', label: 'add, give, change and delete tasks', module: null },
+  { key: 'alerts.view', area: 'Alerts', name: 'View alerts', description: 'See what needs attention.', module: 'alerts' },
+  { key: 'alerts.acknowledge', area: 'Alerts', name: 'Handle alerts', description: 'Take on an alert and close it when it is sorted out.', module: 'alerts' },
+  { key: 'alerts.configure', area: 'Alerts', name: 'Change alert rules', description: 'Choose what raises an alert and when.', module: 'alerts' },
 
-  { key: 'partners.view', area: 'Customers and suppliers', label: 'view customers and suppliers', module: null },
-  { key: 'partners.create', area: 'Customers and suppliers', label: 'add customers and suppliers', module: null },
-  { key: 'partners.edit', area: 'Customers and suppliers', label: 'edit or deactivate customers and suppliers', module: null },
+  { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'] },
+  { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
 
-  { key: 'roles.view', area: 'Roles', label: 'view roles', module: null },
-  { key: 'roles.manage', area: 'Roles', label: 'create roles and assign them to employees', module: null },
+  { key: 'tasks.view', area: 'Tasks', name: "View everyone's tasks", description: 'See the tasks of everyone in your branches. Your own are always shown.', module: null },
+  { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
+  { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
 ];
 
 export const PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);
 export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key === key);
+
+/** What a role saved at an older version should hold now. */
+export function upgradePermissions(held: string[], version: number): string[] {
+  const added = PERMISSIONS.filter((p) => (p.since ?? 1) > version && p.from?.every((k) => held.includes(k))).map((p) => p.key);
+  return [...new Set([...held, ...added])].filter((k) => PERMISSION_KEYS.includes(k));
+}
 
 export const ADMIN_ROLE_NAME = 'Administrator';

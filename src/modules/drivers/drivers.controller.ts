@@ -96,26 +96,26 @@ export class DriversController {
   }
 
   @Post(':id/suspend')
-  @RequirePermission('drivers.manage')
+  @RequirePermission('drivers.suspend')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspend a driver, with a reason' })
   async suspend(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SuspendDriverDto) {
-    return this.drivers.suspend(user, id, dto.reason, await this.scope(user, 'drivers.manage'));
+    return this.drivers.suspend(user, id, dto.reason, await this.scope(user, 'drivers.suspend'));
   }
 
   @Post(':id/reinstate')
-  @RequirePermission('drivers.manage')
+  @RequirePermission('drivers.suspend')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Make a suspended or inactive driver active again' })
   async reinstate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.drivers.reinstate(user, id, await this.scope(user, 'drivers.manage'));
+    return this.drivers.reinstate(user, id, await this.scope(user, 'drivers.suspend'));
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('drivers.manage')
+  @RequirePermission('drivers.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Deactivate a driver (not while on a trip)' })
   async deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.drivers.deactivate(user, id, await this.scope(user, 'drivers.manage'));
+    return this.drivers.deactivate(user, id, await this.scope(user, 'drivers.deactivate'));
   }
 }

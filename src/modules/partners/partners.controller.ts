@@ -80,7 +80,7 @@ export class PartnersController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a partner' })
   activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -88,7 +88,7 @@ export class PartnersController {
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a partner: stays on past records, can't be used on new ones" })
   deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {

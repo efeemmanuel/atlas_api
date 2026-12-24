@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry } from './catalog';
-import { UpdateOrganisationDto } from './dto/settings.dto';
+import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
@@ -54,7 +54,7 @@ export class SettingsService {
     return this.orgSettings.save(this.orgSettings.create(this.defaultsFor(tenantId, tenant.country, tenant.name)));
   }
 
-  async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto): Promise<OrganisationSettings> {
+  async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
     const current = await this.getOrganisation(user.tenantId);
 
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);

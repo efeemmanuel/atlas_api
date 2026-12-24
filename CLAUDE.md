@@ -21,6 +21,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create
   businesses, set packs, plans, features and limits, and suspend. Inside a business (x-atlas-tenant header) they have every permission,
   so a user id in a record may be a platform admin's: join `platform_admins` where names are shown.
+- Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise
+  `PERMISSIONS_VERSION` and use `since` + `from`, so existing roles keep what they could do.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.

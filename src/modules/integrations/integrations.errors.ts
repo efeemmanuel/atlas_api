@@ -2,15 +2,17 @@
 import { BadGatewayException, BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 export const IntegrationErrors = {
-  unknownProvider: (kind: string, provider: string) =>
-    new BadRequestException({ code: 'PROVIDER_UNKNOWN', message: `${provider} isn't a supported ${kind} provider.` }),
+  unknownProvider: (provider: string) => new NotFoundException({ code: 'PROVIDER_UNKNOWN', message: `${provider} isn't a service Atlas can connect to.` }),
   fieldRequired: (field: string) => new BadRequestException({ code: 'FIELD_REQUIRED', message: `${field} is required for this provider.` }),
   unknownField: (field: string) => new BadRequestException({ code: 'FIELD_UNKNOWN', message: `${field} isn't a setting for this provider.` }),
   keyMissing: () =>
     new ServiceUnavailableException({ code: 'INTEGRATIONS_KEY_MISSING', message: 'The server has no INTEGRATIONS_KEY set, so keys cannot be stored safely. Ask your administrator.' }),
-  notConnected: (kind: string) => new NotFoundException({ code: 'NOT_CONNECTED', message: `No ${kind} provider is connected.` }),
+  notConnected: (label: string) => new NotFoundException({ code: 'NOT_CONNECTED', message: `${label} isn't connected.` }),
+  testFirst: (label: string) => new ConflictException({ code: 'TEST_FIRST', message: `Test ${label} first. It can be used once a test works.` }),
+  changeRefused: (reason: string) => new BadRequestException({ code: 'CHANGE_REFUSED', message: `Nothing was changed, because the new details don't work. ${reason}` }),
+  noQuickCheck: (label: string) => new BadRequestException({ code: 'NO_QUICK_CHECK', message: `${label} can only be checked by sending a test.` }),
   notConfigured: (kind: string) =>
-    new ConflictException({ code: 'NOT_CONFIGURED', message: `No ${kind} provider is set up for your business yet. Connect one under Settings → Integrations.` }),
+    new ConflictException({ code: 'NOT_CONFIGURED', message: `No ${kind} provider is set up for your business yet. Connect one under Integrations.` }),
   providerFailed: (provider: string, detail: string) =>
     new BadGatewayException({ code: 'PROVIDER_FAILED', message: `${provider} refused the request: ${detail}` }),
   testTargetRequired: () => new BadRequestException({ code: 'TEST_TARGET_REQUIRED', message: 'Give a phone number to send the test SMS to.' }),

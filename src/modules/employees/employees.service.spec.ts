@@ -177,7 +177,7 @@ describe('EmployeesService', () => {
       access.requireScope.mockRejectedValue(new ForbiddenException({ code: 'PERMISSION_DENIED' }));
       const person = { fullName: 'Bisi Ade', email: 'bisi@chifoods.com' };
       await expectError(service.invite(staffUser, { ...person, access: { roles: ['Administrator'] } }), 'PERMISSION_DENIED');
-      expect(access.requireScope).toHaveBeenCalledWith(staffUser, 'roles.manage');
+      expect(access.requireScope).toHaveBeenCalledWith(staffUser, 'roles.assign');
       expect(invitations.rows).toHaveLength(0);
       expect(email).not.toHaveBeenCalled();
       await service.invite(staffUser, { ...person, access: { roles: [] } });

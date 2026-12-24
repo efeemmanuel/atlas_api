@@ -113,7 +113,7 @@ export class SyncService {
         // Offline, "received today" means the day it happened, not the day it synced.
         run: async (c) => {
           const tz = (await this.settings.getOrganisation(c.user.tenantId)).timezone;
-          return this.receipts.create(c.user, { receivedAt: dayOf(c.happenedAt, tz), ...c.body }, c.scope);
+          return this.receipts.create(c.user, { ...c.body, receivedAt: c.body.receivedAt ?? dayOf(c.happenedAt, tz) }, c.scope);
         },
       },
       'goods_receipt.post': { module: 'inventory', permission: 'inventory.receive', dto: NoBody, needsId: true, run: (c) => this.receipts.post(c.user, c.id, c.scope) },
@@ -133,10 +133,10 @@ export class SyncService {
           return this.transfers.receive(c.user, c.id, c.body, c.scope, view);
         },
       },
-      'shipment.ready': { module: 'shipments', permission: 'shipments.manage', dto: NoteDto, needsId: true, run: (c) => this.shipments.ready(c.user, c.id, c.body.note, c.scope) },
-      'shipment.in_transit': { module: 'shipments', permission: 'shipments.manage', dto: NoteDto, needsId: true, run: (c) => this.shipments.inTransit(c.user, c.id, c.body.note, c.scope) },
-      'shipment.fail': { module: 'shipments', permission: 'shipments.manage', dto: FailShipmentDto, needsId: true, run: (c) => this.shipments.fail(c.user, c.id, c.body.reasonId, c.body.note, c.scope) },
-      'shipment.deliver': { module: 'shipments', permission: 'shipments.manage', dto: DeliverShipmentDto, needsId: true, run: (c) => this.shipments.deliver(c.user, c.id, c.body, c.scope) },
+      'shipment.ready': { module: 'shipments', permission: 'shipments.dispatch', dto: NoteDto, needsId: true, run: (c) => this.shipments.ready(c.user, c.id, c.body.note, c.scope) },
+      'shipment.in_transit': { module: 'shipments', permission: 'shipments.dispatch', dto: NoteDto, needsId: true, run: (c) => this.shipments.inTransit(c.user, c.id, c.body.note, c.scope) },
+      'shipment.fail': { module: 'shipments', permission: 'shipments.deliver', dto: FailShipmentDto, needsId: true, run: (c) => this.shipments.fail(c.user, c.id, c.body.reasonId, c.body.note, c.scope) },
+      'shipment.deliver': { module: 'shipments', permission: 'shipments.deliver', dto: DeliverShipmentDto, needsId: true, run: (c) => this.shipments.deliver(c.user, c.id, c.body, c.scope) },
     };
   }
 
@@ -245,7 +245,7 @@ export class SyncService {
 
   /** Oldest first, 200 at most. With a key, only that one. */
   private async waiting(user: AuthUser, key?: string): Promise<WaitingRow[]> {
-    const manages = (await this.settings.isModuleEnabled(user.tenantId, 'shipments')) ? (await this.access.getAccess(user.tenantId, user.userId)).get('shipments.manage') : undefined;
+    const manages = (await this.settings.isModuleEnabled(user.tenantId, 'shipments')) ? (await this.access.getAccess(user.tenantId, user.userId)).get('shipments.deliver') : undefined;
     const params: unknown[] = [user.tenantId, user.userId];
     const param = (v: unknown) => `$${params.push(v)}`;
     const links = !manages ? '' : manages === 'all' ? 'OR s.id IS NOT NULL' : `OR s.branch_id = ANY(${param(manages)}::uuid[])`;

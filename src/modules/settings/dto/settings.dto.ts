@@ -2,7 +2,7 @@
  * Request DTOs for settings. Every field in the PATCH body is optional:
  * only the fields sent are changed.
  */
-import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { SectorPreset } from '../catalog';
@@ -34,7 +34,7 @@ export class OperationalSettingsDto {
 
 export const THEMES = ['glass', 'clean', 'midnight', 'command'] as const;
 
-export class UpdateOrganisationDto {
+class OrganisationFields {
   @ApiPropertyOptional({ enum: THEMES, description: 'Look and feel for everyone in the business' })
   @IsOptional() @IsIn([...THEMES], { message: 'Theme must be glass, clean, midnight or command.' })
   theme?: string;
@@ -100,3 +100,8 @@ export class UpdateOrganisationDto {
   @IsOptional() @ValidateNested() @Type(() => OperationalSettingsDto)
   settings?: OperationalSettingsDto;
 }
+
+const LOOK = ['theme', 'show3d', 'animations', 'brandColor', 'logoUrl'] as const;
+export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
+/** How the app looks; it has its own permission. */
+export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}

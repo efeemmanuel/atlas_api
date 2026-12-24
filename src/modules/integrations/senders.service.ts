@@ -15,27 +15,12 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
+import { call } from './provider-call';
 
-/** fetch, and a readable error from the provider's reply when it fails. */
-async function call(provider: string, url: string, init: RequestInit): Promise<any> {
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
-  } catch (e) {
-    throw IntegrationErrors.providerFailed(provider, (e as Error).message);
-  }
-  const text = await res.text();
-  let body: any = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    /* not JSON */
-  }
-  if (!res.ok) {
-    const detail = body?.error?.message ?? body?.message ?? body?.error?.details?.[0]?.message ?? body?.errors?.[0]?.message ?? (typeof body === 'string' ? body.slice(0, 200) : `HTTP ${res.status}`);
-    throw IntegrationErrors.providerFailed(provider, String(detail));
-  }
-  return body;
+interface SendOptions {
+  throwOnFail?: boolean;
+  /** Send with this connection instead of the live one (to test it before using it). */
+  using?: ResolvedIntegration;
 }
 
 export interface SendResult {
@@ -53,28 +38,32 @@ export class MessagingService {
     private readonly config: ConfigService,
   ) {}
 
-  async email(tenantId: string, to: string, subject: string, html: string, opts: { throwOnFail?: boolean } = {}): Promise<SendResult> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.EMAIL);
+  async email(tenantId: string, to: string, subject: string, html: string, opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.EMAIL));
     if (!p) return this.noProvider('email', to, `${subject}\n${html.replace(/<[^>]+>/g, ' ')}`);
     try {
       await this.sendEmail(p, to, subject, html);
+      await this.integrations.noteUse(p, null);
       return { sent: true, provider: p.provider, source: p.source };
     } catch (e) {
-      if (opts.throwOnFail) throw e;
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
       this.logger.error(`Email to ${to} via ${p.provider} failed: ${(e as Error).message}`);
       return { sent: false, provider: p.provider, source: p.source };
     }
   }
 
   /** `to` in international form (+234...). */
-  async sms(tenantId: string, to: string, text: string, opts: { throwOnFail?: boolean } = {}): Promise<SendResult> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.SMS);
+  async sms(tenantId: string, to: string, text: string, opts: SendOptions = {}): Promise<SendResult> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.SMS));
     if (!p) return this.noProvider('SMS', to, text);
     try {
       await this.sendSms(p, to, text);
+      await this.integrations.noteUse(p, null);
       return { sent: true, provider: p.provider, source: p.source };
     } catch (e) {
-      if (opts.throwOnFail) throw e;
+      if (opts.throwOnFail) throw e; // a test: the caller notes the result
+      await this.integrations.noteUse(p, e as Error);
       this.logger.error(`SMS to ${to} via ${p.provider} failed: ${(e as Error).message}`);
       return { sent: false, provider: p.provider, source: p.source };
     }
@@ -93,6 +82,12 @@ export class MessagingService {
         method: 'POST',
         headers: { Authorization: token, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ from: { address: s.fromEmail, name: s.fromName }, to: [{ email_address: { address: to } }], subject, htmlbody: html }),
+      });
+    } else if (provider === 'brevo') {
+      await call('Brevo', 'https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': secrets.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ sender: { email: s.fromEmail, name: s.fromName }, to: [{ email: to }], subject, htmlContent: html }),
       });
     } else if (provider === 'sendgrid') {
       await call('SendGrid', 'https://api.sendgrid.com/v3/mail/send', {
@@ -150,10 +145,10 @@ export class FilesService {
     @InjectRepository(StoredFile) private readonly files: Repository<StoredFile>,
   ) {}
 
-  async upload(user: AuthUser, file: UploadInput) {
+  async upload(user: AuthUser, file: UploadInput, using?: ResolvedIntegration) {
     if (!file) throw IntegrationErrors.fileRequired();
     if (!UPLOAD_TYPES.includes(file.mimetype)) throw IntegrationErrors.fileType();
-    const p = await this.integrations.resolve(user.tenantId, IntegrationKind.STORAGE);
+    const p = using ?? (await this.integrations.resolve(user.tenantId, IntegrationKind.STORAGE));
     if (!p) throw IntegrationErrors.notConfigured('file storage');
 
     // Cloudinary signed upload: SHA-1 of the sorted parameters + the API secret.
@@ -165,7 +160,11 @@ export class FilesService {
     form.append('api_key', p.secrets.apiKey);
     form.append('signature', createHash('sha1').update(toSign + p.secrets.apiSecret).digest('hex'));
     form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), file.originalname);
-    const res = await call('Cloudinary', `https://api.cloudinary.com/v1_1/${encodeURIComponent(p.settings.cloudName)}/auto/upload`, { method: 'POST', body: form });
+    const res = await call('Cloudinary', `https://api.cloudinary.com/v1_1/${encodeURIComponent(p.settings.cloudName)}/auto/upload`, { method: 'POST', body: form }).catch(async (e) => {
+      if (!using) await this.integrations.noteUse(p, e);
+      throw e;
+    });
+    if (!using) await this.integrations.noteUse(p, null);
 
     return this.files.save(
       this.files.create({
@@ -197,6 +196,8 @@ export interface AskImage {
 export interface AskOptions {
   system?: string;
   maxTokens?: number;
+  /** Ask with this connection instead of the live one (to test it before using it). */
+  using?: ResolvedIntegration;
   /** Pictures sent with the prompt (screenshots, waybills). */
   images?: AskImage[];
 }
@@ -205,14 +206,20 @@ export interface AskOptions {
 export class AiService {
   constructor(private readonly integrations: IntegrationsService) {}
 
-  /** Is AI set up for this business? (So screens can hide AI buttons.) */
-  async available(tenantId: string) {
-    return !!(await this.integrations.resolve(tenantId, IntegrationKind.AI));
+  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.AI));
+    if (!p) throw IntegrationErrors.notConfigured('AI');
+    try {
+      const text = await this.send(p, prompt, opts);
+      if (!opts.using) await this.integrations.noteUse(p, null);
+      return { text, provider: p.provider, model: p.settings.model };
+    } catch (e) {
+      if (!opts.using) await this.integrations.noteUse(p, e as Error);
+      throw e;
+    }
   }
 
-  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
-    const p = await this.integrations.resolve(tenantId, IntegrationKind.AI);
-    if (!p) throw IntegrationErrors.notConfigured('AI');
+  private async send(p: ResolvedIntegration, prompt: string, opts: AskOptions): Promise<string> {
     const { model } = p.settings;
     const maxTokens = opts.maxTokens ?? 1024;
     const images = opts.images ?? [];
@@ -253,6 +260,6 @@ export class AiService {
       });
       text = (r.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
     }
-    return { text, provider: p.provider, model };
+    return text;
   }
 }

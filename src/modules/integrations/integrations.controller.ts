@@ -1,27 +1,33 @@
 /**
- * Integration routes (signed in, under /api/v1).
+ * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary, anthropic.
  *
- *   GET    /integrations/providers         integrations.manage   what can be connected
- *   GET    /integrations                   integrations.manage   what's connected (keys shown as "…a4f2")
- *   PUT    /integrations/:kind             integrations.manage   connect or update
- *   DELETE /integrations/:kind             integrations.manage   back to the platform default
- *   POST   /integrations/:kind/test        integrations.manage   a real test send / upload / question
- *   POST   /files                          files.upload          multipart "file", up to 10 MB
- *   GET    /files/:id                      files.upload
+ *   GET    /integrations                    integrations.view   every service and its connection (keys as "…a4f2")
+ *   GET    /integrations/:provider          integrations.view   one, with health history and changes
+ *   PUT    /integrations/:provider          *                   connect or change
+ *   POST   /integrations/:provider/test     *                   a real test send / upload / question
+ *   POST   /integrations/:provider/check    *                   is the key still good? nothing is sent
+ *   POST   /integrations/:provider/use      *                   use it from now on
+ *   POST   /integrations/:provider/off      *                   stop using it, keep its details
+ *   DELETE /integrations/:provider          *                   remove it and its key
+ *   GET    /ai/status                       any user            is AI connected?
+ *   POST   /files                           files.upload        multipart "file", up to 10 MB
+ *   GET    /files/:id                       files.upload
+ *
+ *   * integrations.ai for AI services, integrations.manage for the others
  */
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseEnumPipe, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { SettingsService } from '../settings/settings.service';
 import { SaveIntegrationDto, TestIntegrationDto } from './dto/integration.dto';
 import { IntegrationKind } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
-import { IntegrationsService } from './integrations.service';
+import { IntegrationsService, ResolvedIntegration } from './integrations.service';
 import { AiService, FilesService, MessagingService, UPLOAD_MAX_BYTES, UploadInput } from './senders.service';
 
-const kindPipe = new ParseEnumPipe(IntegrationKind);
 /** A 1x1 PNG for the storage test. */
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -35,74 +41,111 @@ export class IntegrationsController {
     private readonly files: FilesService,
     private readonly ai: AiService,
     private readonly settings: SettingsService,
+    private readonly access: AccessService,
   ) {}
 
-  @Get('integrations/providers')
-  @RequirePermission('integrations.manage')
-  providers() {
-    return this.integrations.providers();
+  /** Connecting AI has its own permission; the other services share one. */
+  private async mayChange(user: AuthUser, provider: string) {
+    const { kind } = this.integrations.definition(provider);
+    await this.access.requireScope(user, kind === IntegrationKind.AI ? 'integrations.ai' : 'integrations.manage');
+    return kind;
   }
 
   @Get('integrations')
-  @RequirePermission('integrations.manage')
+  @RequirePermission('integrations.view')
   list(@CurrentUser() user: AuthUser) {
     return this.integrations.list(user.tenantId);
   }
 
-  @Put('integrations/:kind')
-  @RequirePermission('integrations.manage')
-  @ApiOperation({ summary: 'Connect or update a provider. Keys are encrypted and never shown again' })
-  save(@CurrentUser() user: AuthUser, @Param('kind', kindPipe) kind: IntegrationKind, @Body() dto: SaveIntegrationDto) {
-    return this.integrations.save(user, kind, dto);
+  @Get('integrations/:provider')
+  @RequirePermission('integrations.view')
+  get(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
+    return this.integrations.get(user.tenantId, provider);
   }
 
-  @Delete('integrations/:kind')
-  @RequirePermission('integrations.manage')
-  @ApiOperation({ summary: 'Disconnect; the platform default is used again (if there is one)' })
-  remove(@CurrentUser() user: AuthUser, @Param('kind', kindPipe) kind: IntegrationKind) {
-    return this.integrations.remove(user, kind);
+  @Put('integrations/:provider')
+  @ApiOperation({ summary: 'Connect, or change the details. Keys are encrypted and never shown again' })
+  async save(@CurrentUser() user: AuthUser, @Param('provider') provider: string, @Body() dto: SaveIntegrationDto) {
+    await this.mayChange(user, provider);
+    return this.integrations.save(user, provider, dto);
   }
 
-  @Post('integrations/:kind/test')
-  @RequirePermission('integrations.manage')
+  @Delete('integrations/:provider')
+  @ApiOperation({ summary: "Remove the connection and its key; Atlas's own account is used again (if there is one)" })
+  async remove(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
+    await this.mayChange(user, provider);
+    return this.integrations.remove(user, provider);
+  }
+
+  @Post('integrations/:provider/use')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Use it from now on, in place of any other of its kind. It must have passed a test' })
+  async use(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
+    await this.mayChange(user, provider);
+    return this.integrations.use(user, provider);
+  }
+
+  @Post('integrations/:provider/off')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop using it but keep its details' })
+  async off(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
+    await this.mayChange(user, provider);
+    return this.integrations.off(user, provider);
+  }
+
+  @Post('integrations/:provider/check')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Is the key still good? Nothing is sent' })
+  async check(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
+    await this.mayChange(user, provider);
+    return this.integrations.check(user.tenantId, provider);
+  }
+
+  @Post('integrations/:provider/test')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image. AI: asks for "OK"' })
-  async test(@CurrentUser() user: AuthUser, @Param('kind', kindPipe) kind: IntegrationKind, @Body() dto: TestIntegrationDto) {
+  async test(@CurrentUser() user: AuthUser, @Param('provider') provider: string, @Body() dto: TestIntegrationDto) {
+    const kind = await this.mayChange(user, provider);
+    if (kind === IntegrationKind.SMS && !dto.to) throw IntegrationErrors.testTargetRequired();
+    const using = await this.integrations.resolveOne(user.tenantId, provider);
     try {
-      const result = await this.runTest(user, kind, dto);
-      await this.integrations.markTested(user.tenantId, kind, true);
-      return { ok: true, ...result };
+      const { detail, ...result } = await this.runTest(user, kind, dto, using);
+      await this.integrations.noteTest(user.tenantId, provider, true, detail);
+      return { ok: true, detail, ...result };
     } catch (e) {
-      await this.integrations.markTested(user.tenantId, kind, false);
+      await this.integrations.noteTest(user.tenantId, provider, false, (e as Error).message);
       throw e;
     }
   }
 
-  private async runTest(user: AuthUser, kind: IntegrationKind, dto: TestIntegrationDto) {
+  private async runTest(user: AuthUser, kind: IntegrationKind, dto: TestIntegrationDto, using: ResolvedIntegration): Promise<{ detail: string; to?: string }> {
     switch (kind) {
       case IntegrationKind.EMAIL: {
         const to = dto.to || user.email;
-        const r = await this.messaging.email(user.tenantId, to, 'Atlas test email', '<p>Your email provider is working.</p>', { throwOnFail: true });
-        if (!r.provider) throw IntegrationErrors.notConfigured('email');
-        return { ...r, to };
+        await this.messaging.email(user.tenantId, to, 'Atlas test email', '<p>Your email provider is working.</p>', { throwOnFail: true, using });
+        return { detail: 'Test email sent.', to };
       }
       case IntegrationKind.SMS: {
-        if (!dto.to) throw IntegrationErrors.testTargetRequired();
         const org = await this.settings.getOrganisation(user.tenantId);
-        const to = this.settings.normalisePhone(dto.to, org.country)!;
-        const r = await this.messaging.sms(user.tenantId, to, 'Atlas test SMS: your SMS provider is working.', { throwOnFail: true });
-        if (!r.provider) throw IntegrationErrors.notConfigured('SMS');
-        return { ...r, to };
+        const to = this.settings.normalisePhone(dto.to!, org.country)!;
+        await this.messaging.sms(user.tenantId, to, 'Atlas test SMS: your SMS provider is working.', { throwOnFail: true, using });
+        return { detail: 'Test SMS sent.', to };
       }
       case IntegrationKind.STORAGE: {
-        const f = await this.files.upload(user, { buffer: TEST_PNG, originalname: 'atlas-test.png', mimetype: 'image/png', size: TEST_PNG.length });
-        return { url: f.url, fileId: f.id };
+        await this.files.upload(user, { buffer: TEST_PNG, originalname: 'atlas-test.png', mimetype: 'image/png', size: TEST_PNG.length }, using);
+        return { detail: 'Test picture uploaded.' };
       }
       case IntegrationKind.AI: {
-        const r = await this.ai.ask(user.tenantId, 'Reply with the single word OK.', { maxTokens: 20 });
-        return { reply: r.text.trim(), provider: r.provider, model: r.model };
+        const r = await this.ai.ask(user.tenantId, 'Reply with the single word OK.', { maxTokens: 20, using });
+        return { detail: `${r.model} answered.` };
       }
     }
+  }
+
+  /** Anyone signed in: the app shows whether AI is connected in the top bar. */
+  @Get('ai/status')
+  aiStatus(@CurrentUser() user: AuthUser) {
+    return this.integrations.aiStatus(user.tenantId);
   }
 
   @Post('files')

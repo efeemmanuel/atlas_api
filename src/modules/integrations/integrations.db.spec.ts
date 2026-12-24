@@ -6,7 +6,10 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { openTestDb } from '../../common/testing/test-db';
-import { Integration, IntegrationKind, StoredFile } from './integration.entity';
+import { AuditLog } from '../../common/audit/audit-log.entity';
+import { User } from '../auth/entities/user.entity';
+import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { Integration, IntegrationCheck, IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationsService } from './integrations.service';
 import { AiService, FilesService, MessagingService } from './senders.service';
 
@@ -31,11 +34,12 @@ describe('Integrations (real database, providers faked)', () => {
   };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_integrations', [Integration, StoredFile]);
+    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin]);
     env = { NODE_ENV: 'test', INTEGRATIONS_KEY: 'a-long-random-master-key-for-tests' };
     const config = { get: (k: string) => env[k] } as unknown as ConfigService;
-    audit = { record: jest.fn() };
-    integrations = new IntegrationsService(db.getRepository(Integration), config, audit as unknown as AuditService);
+    const real = new AuditService(db.getRepository(AuditLog));
+    audit = { record: jest.fn((e) => real.record(e)) };
+    integrations = new IntegrationsService(db.getRepository(Integration), config, audit as unknown as AuditService, db.getRepository(IntegrationCheck));
     messaging = new MessagingService(integrations, config);
     files = new FilesService(integrations, db.getRepository(StoredFile));
     ai = new AiService(integrations);
@@ -49,31 +53,46 @@ describe('Integrations (real database, providers faked)', () => {
 
   beforeEach(() => fetchMock.mockReset());
 
+  /** Connect, pass a check, and use it. */
+  const golive = async (provider: string, dto: { settings: Record<string, string>; secrets: Record<string, string> }) => {
+    reply({});
+    await integrations.save(ada, provider, dto);
+    return integrations.use(ada, provider);
+  };
+
   it('saves keys encrypted, never shows them, and keeps them when only settings change', async () => {
-    const saved: any = await integrations.save(ada, IntegrationKind.EMAIL, { provider: 'zeptomail', settings: { fromEmail: 'noreply@chifoods.com', fromName: 'Chi Foods' }, secrets: { token: 'zepto-secret-9f3a' } });
-    expect(saved).toMatchObject({ source: 'business', provider: 'zeptomail', secretHint: { token: '…9f3a' } });
-    expect(saved).not.toHaveProperty('secret');
-    expect(JSON.stringify(await integrations.list(T))).not.toContain('zepto-secret');
+    const saved: any = await integrations.save(ada, 'zeptomail', { settings: { fromEmail: 'noreply@chifoods.com', fromName: 'Chi Foods' }, secrets: { token: 'zepto-secret-9f3a' } });
+    expect(saved).toMatchObject({ key: 'zeptomail', canCheck: false, connection: { live: false, secretHint: { token: '…9f3a' }, lastTestOk: null } });
+    expect(JSON.stringify([saved, await integrations.list(T), await integrations.get(T, 'zeptomail')])).not.toContain('zepto-secret');
 
     const [raw] = await db.query(`SELECT secret FROM integrations WHERE tenant_id = $1`, [T]);
     expect(raw.secret).not.toContain('zepto-secret'); // stored encrypted
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain('zepto-secret'); // audit never has it
 
-    await integrations.save(ada, IntegrationKind.EMAIL, { provider: 'zeptomail', settings: { fromEmail: 'orders@chifoods.com', fromName: 'Chi Foods' } });
-    expect((await integrations.resolve(T, IntegrationKind.EMAIL))!.secrets.token).toBe('zepto-secret-9f3a');
+    await integrations.save(ada, 'zeptomail', { settings: { fromEmail: 'orders@chifoods.com', fromName: 'Chi Foods' } });
+    expect((await integrations.resolveOne(T, 'zeptomail')).secrets.token).toBe('zepto-secret-9f3a');
+  });
+
+  it('is not used until a test has worked and someone switches it on', async () => {
+    expect(await integrations.resolve(T, IntegrationKind.EMAIL)).toBeNull();
+    await expectError(integrations.use(ada, 'zeptomail'), 'TEST_FIRST');
+    await expectError(integrations.check(T, 'zeptomail'), 'NO_QUICK_CHECK');
+    await integrations.noteTest(T, 'zeptomail', true, 'Test email sent.');
+    expect(await integrations.use(ada, 'zeptomail')).toMatchObject({ connection: { live: true }, checks: [{ ok: true, source: 'test' }] });
+    expect(await integrations.resolve(T, IntegrationKind.EMAIL)).toMatchObject({ provider: 'zeptomail', source: 'business' });
   });
 
   it('checks each provider’s required and unknown fields', async () => {
-    await expectError(integrations.save(ada, IntegrationKind.EMAIL, { provider: 'termii', secrets: { apiKey: 'x' } }), 'PROVIDER_UNKNOWN');
-    await expectError(integrations.save(ada, IntegrationKind.SMS, { provider: 'termii', settings: {}, secrets: { apiKey: 'x' } }), 'FIELD_REQUIRED');
-    await expectError(integrations.save(ada, IntegrationKind.SMS, { provider: 'termii', settings: { senderId: 'ChiFoods', colour: 'red' }, secrets: { apiKey: 'x' } }), 'FIELD_UNKNOWN');
-    // Switching provider needs new keys: the old provider's aren't carried over.
-    await expectError(integrations.save(ada, IntegrationKind.EMAIL, { provider: 'sendgrid', settings: { fromEmail: 'a@chifoods.com', fromName: 'Chi' } }), 'FIELD_REQUIRED');
+    for (const bad of ['pigeon', 'constructor']) await expectError(integrations.save(ada, bad, { secrets: { apiKey: 'x' } }), 'PROVIDER_UNKNOWN');
+    await expectError(integrations.save(ada, 'termii', { settings: {}, secrets: { apiKey: 'x' } }), 'FIELD_REQUIRED');
+    await expectError(integrations.save(ada, 'termii', { settings: { senderId: 'ChiFoods', colour: 'red' }, secrets: { apiKey: 'x' } }), 'FIELD_UNKNOWN');
+    await expectError(integrations.save(ada, 'sendgrid', { settings: { fromEmail: 'a@chifoods.com', fromName: 'Chi' } }), 'FIELD_REQUIRED');
   });
 
   it('without INTEGRATIONS_KEY, keys cannot be saved', async () => {
     delete env.INTEGRATIONS_KEY;
-    await expectError(integrations.save(ada, IntegrationKind.AI, { provider: 'anthropic', settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'k' } }), 'INTEGRATIONS_KEY_MISSING');
+    reply({});
+    await expectError(integrations.save(ada, 'anthropic', { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'k' } }), 'INTEGRATIONS_KEY_MISSING');
     env.INTEGRATIONS_KEY = 'a-long-random-master-key-for-tests';
   });
 
@@ -92,25 +111,38 @@ describe('Integrations (real database, providers faked)', () => {
     expect(lastRequest().headers.Authorization).toBe('Zoho-enczapikey platform-token');
   });
 
-  it('a provider refusal: callers get sent:false, the test route gets PROVIDER_FAILED with the reason', async () => {
+  it('a refusal in real use is kept in the history; working again clears it', async () => {
     reply({ error: { message: 'Invalid API Token found' } }, 401);
     expect(await messaging.email(T, 'bisi@gmail.com', 'Hi', 'Hi')).toMatchObject({ sent: false });
+    expect(await integrations.get(T, 'zeptomail')).toMatchObject({ connection: { lastTestOk: false }, checks: [{ ok: false, source: 'use', detail: 'ZeptoMail refused the request: Invalid API Token found' }, {}] });
     reply({ error: { message: 'Invalid API Token found' } }, 401);
     const err: any = await messaging.email(T, 'bisi@gmail.com', 'Hi', 'Hi', { throwOnFail: true }).catch((e) => e);
     expect(err.getResponse()).toMatchObject({ code: 'PROVIDER_FAILED', message: 'ZeptoMail refused the request: Invalid API Token found' });
+    reply({});
+    await messaging.email(T, 'bisi@gmail.com', 'Hi', 'Hi');
+    expect((await integrations.get(T, 'zeptomail')).connection).toMatchObject({ lastTestOk: true });
   });
 
   it('SMS via Termii sends the number without "+"', async () => {
-    await integrations.save(ada, IntegrationKind.SMS, { provider: 'termii', settings: { senderId: 'ChiFoods' }, secrets: { apiKey: 'termii-key' } });
+    await golive('termii', { settings: { senderId: 'ChiFoods' }, secrets: { apiKey: 'termii-key' } });
     reply({ code: 'ok', message_id: '1' });
     expect(await messaging.sms(T, '+2348031234567', 'Your code is 123456')).toMatchObject({ sent: true, provider: 'termii' });
     expect(JSON.parse(lastRequest().body as string)).toMatchObject({ api_key: 'termii-key', to: '2348031234567', from: 'ChiFoods', sms: 'Your code is 123456' });
   });
 
+  it('one failed send does not make a service with a good key "not working"', async () => {
+    reply({ message: 'Invalid phone number' }, 400);
+    reply({ balance: 500, currency: 'NGN' });
+    expect(await messaging.sms(T, '+2340000', 'Hi')).toMatchObject({ sent: false });
+    const s = await integrations.get(T, 'termii');
+    expect(s.connection).toMatchObject({ lastTestOk: true });
+    expect(s.checks.slice(0, 2)).toMatchObject([{ ok: true, source: 'check', detail: 'Termii accepted the key. Balance: 500 NGN. No SMS was sent.' }, { ok: false, source: 'use' }]);
+  });
+
   it('uploads go to Cloudinary signed, in the business’s own folder, and are recorded', async () => {
     await expectError(files.upload(ada, { buffer: Buffer.from('x'), originalname: 'a.exe', mimetype: 'application/x-msdownload', size: 1 }), 'FILE_TYPE_NOT_ALLOWED');
     await expectError(files.upload(ada, { buffer: Buffer.from('x'), originalname: 'a.png', mimetype: 'image/png', size: 1 }), 'NOT_CONFIGURED');
-    await integrations.save(ada, IntegrationKind.STORAGE, { provider: 'cloudinary', settings: { cloudName: 'chifoods' }, secrets: { apiKey: '1234', apiSecret: 'shh' } });
+    await golive('cloudinary', { settings: { cloudName: 'chifoods' }, secrets: { apiKey: '1234', apiSecret: 'shh' } });
     reply({ secure_url: 'https://res.cloudinary.com/chifoods/image/upload/v1/pod.png', public_id: `atlas/${T}/pod` });
     const f = await files.upload(ada, { buffer: Buffer.from('png-bytes'), originalname: 'pod.png', mimetype: 'image/png', size: 9 });
     const r = lastRequest();
@@ -123,22 +155,48 @@ describe('Integrations (real database, providers faked)', () => {
     await expectError(files.get(OTHER, f.id), 'FILE_NOT_FOUND');
   });
 
-  it('AI uses the business’s own provider and model', async () => {
+  it('AI uses the business’s own provider and model; switching keeps the other one saved', async () => {
     await expectError(ai.ask(T, 'hi'), 'NOT_CONFIGURED');
-    await integrations.save(ada, IntegrationKind.AI, { provider: 'anthropic', settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'sk-ant-test' } });
+    expect(await integrations.aiStatus(T)).toEqual({ connected: false, working: null, key: null, provider: null, model: null });
+    reply({});
+    // Nothing did this job yet and the key works, so it is in use straight away.
+    await integrations.save(ada, 'anthropic', { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'sk-ant-test' } });
+    expect(await integrations.aiStatus(T)).toEqual({ connected: true, working: true, key: 'anthropic', provider: 'Anthropic (Claude)', model: 'claude-sonnet-5-6' });
     reply({ content: [{ type: 'text', text: 'OK' }] });
     expect(await ai.ask(T, 'Reply OK', { system: 'Be brief' })).toEqual({ text: 'OK', provider: 'anthropic', model: 'claude-sonnet-5-6' });
     const r = lastRequest();
     expect(r.headers['x-api-key']).toBe('sk-ant-test');
     expect(JSON.parse(r.body as string)).toMatchObject({ model: 'claude-sonnet-5-6', system: 'Be brief', messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }] });
 
-    await integrations.save(ada, IntegrationKind.AI, { provider: 'openai', settings: { model: 'gpt-5' }, secrets: { apiKey: 'sk-openai' } });
+    await golive('openai', { settings: { model: 'gpt-5' }, secrets: { apiKey: 'sk-openai' } });
     reply({ choices: [{ message: { content: 'OK' } }] });
     expect((await ai.ask(T, 'Reply OK')).provider).toBe('openai');
+    expect((await integrations.get(T, 'anthropic')).connection).toMatchObject({ live: false, lastTestOk: true });
+    expect((await integrations.aiStatus(OTHER)).connected).toBe(false);
   });
 
-  it('removing goes back to the platform default', async () => {
-    expect(await integrations.remove(ada, IntegrationKind.EMAIL)).toMatchObject({ source: 'platform', provider: 'zeptomail' });
-    await expectError(integrations.remove(ada, IntegrationKind.EMAIL), 'NOT_CONNECTED');
+  it('a service in use refuses new details that do not work, and keeps the old ones', async () => {
+    reply({ error: { message: 'Incorrect API key provided' } }, 401);
+    await expectError(integrations.save(ada, 'openai', { settings: { model: 'gpt-5' }, secrets: { apiKey: 'sk-wrong' } }), 'CHANGE_REFUSED');
+    expect((await integrations.resolve(T, IntegrationKind.AI))!.secrets.apiKey).toBe('sk-openai');
+  });
+
+  it('the half-hourly check notices a key that stopped working, and history stays at 50', async () => {
+    fetchMock.mockImplementation(async (url) => new Response('{"error":{"message":"Key revoked"}}', { status: String(url).includes('openai') ? 401 : 200 }));
+    await integrations.checkAll();
+    expect(await integrations.aiStatus(T)).toMatchObject({ connected: true, working: false });
+    expect((await integrations.get(T, 'cloudinary')).connection).toMatchObject({ lastTestOk: true });
+    for (let i = 0; i < 52; i++) await integrations.noteTest(T, 'openai', true, 'ok');
+    expect(await db.getRepository(IntegrationCheck).countBy({ integrationId: (await integrations.get(T, 'openai')).connection!.id })).toBe(50);
+  });
+
+  it('switching off keeps the details; removing goes back to the platform default', async () => {
+    expect(await integrations.off(ada, 'zeptomail')).toMatchObject({ connection: { live: false }, atlasDefault: true });
+    expect(await integrations.resolve(T, IntegrationKind.EMAIL)).toMatchObject({ source: 'platform' });
+    const after = await integrations.remove(ada, 'zeptomail');
+    expect(after).toMatchObject({ connection: null, atlasDefault: true });
+    expect(after.changes.map((c: { action: string }) => c.action)).toEqual(['integration.removed', 'integration.switched_off', 'integration.switched_on', 'integration.changed', 'integration.connected']);
+    await expectError(integrations.remove(ada, 'zeptomail'), 'NOT_CONNECTED');
+    await expectError(integrations.off({ ...ada, tenantId: OTHER }, 'openai'), 'NOT_CONNECTED'); // another business's
   });
 });

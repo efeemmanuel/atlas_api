@@ -2,11 +2,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { findPermission } from './permissions.catalog';
 
+/** "View orders" -> "view orders", to go inside a sentence. */
+const sentence = (name: string) => name[0].toLowerCase() + name.slice(1);
+
 export const AccessErrors = {
   permissionDenied: (key: string) =>
     new ForbiddenException({
       code: 'PERMISSION_DENIED',
-      message: `You don't have permission to ${findPermission(key)?.label ?? key}.`,
+      message: `You don't have permission to ${sentence(findPermission(key)?.name ?? key)}.`,
     }),
 
   roleNotFound: (name?: string) =>

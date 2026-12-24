@@ -12,7 +12,7 @@
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, ILike, In, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, ILike, In, LessThan, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { Tenant } from '../auth/entities/tenant.entity';
@@ -24,7 +24,7 @@ import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
-import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSION_KEYS } from './permissions.catalog';
+import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, upgradePermissions } from './permissions.catalog';
 
 /** Where a permission applies: every branch, or only these branch IDs. */
 export type BranchScope = 'all' | string[];
@@ -102,7 +102,7 @@ export class AccessService implements OnModuleInit {
       if (!p.module || (await this.settings.isModuleEnabled(tenantId, p.module))) visible.push(p);
     }
     const areas = [...new Set(visible.map((p) => p.area))];
-    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, label }) => ({ key, label })) }));
+    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, name, description }) => ({ key, name, description })) }));
   }
 
   async listRoles(tenantId: string) {
@@ -127,6 +127,7 @@ export class AccessService implements OnModuleInit {
         name: dto.name,
         description: dto.description ?? null,
         permissions: [...new Set(dto.permissions)],
+        permissionsVersion: PERMISSIONS_VERSION,
       }),
     );
     await this.record(user, 'role.created', 'role', role.id, { name: role.name, permissions: role.permissions });
@@ -301,6 +302,7 @@ export class AccessService implements OnModuleInit {
 
   /** Businesses registered before roles existed get an Administrator role, given to their owner. */
   async onModuleInit() {
+    await this.upgradeRoles();
     try {
       const withAdmin = await this.roles.find({ where: { isSystem: true }, select: { tenantId: true } });
       const done = new Set(withAdmin.map((r) => r.tenantId));
@@ -309,6 +311,15 @@ export class AccessService implements OnModuleInit {
     } catch (err) {
       this.logger.error(`Administrator backfill failed: ${err}`);
     }
+  }
+
+  /** Permissions split into finer ones go to the roles that held the old one, once per version. */
+  async upgradeRoles() {
+    const old = await this.roles.find({ where: { isSystem: false, permissionsVersion: LessThan(PERMISSIONS_VERSION) } });
+    for (const r of old) {
+      await this.roles.update({ id: r.id, tenantId: r.tenantId }, { permissions: upgradePermissions(r.permissions, r.permissionsVersion), permissionsVersion: PERMISSIONS_VERSION });
+    }
+    if (old.length) this.logger.log(`Brought ${old.length} roles up to the current permission list`);
   }
 
   private async ensureAdministrator(tenantId: string) {

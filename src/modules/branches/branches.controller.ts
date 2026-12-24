@@ -75,21 +75,21 @@ export class BranchesController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('branches.manage')
+  @RequirePermission('branches.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a branch' })
   @ApiConflictResponse({ description: 'BRANCH_ALREADY_ACTIVE' })
   async activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.branches.activate(user, id, await this.scope(user, 'branches.manage'));
+    return this.branches.activate(user, id, await this.scope(user, 'branches.deactivate'));
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('branches.manage')
+  @RequirePermission('branches.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Deactivate a branch: blocks new records, old ones stay visible' })
   @ApiConflictResponse({ description: 'BRANCH_ALREADY_INACTIVE' })
   @ApiUnprocessableEntityResponse({ description: 'BRANCH_IS_DEFAULT' })
   async deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.branches.deactivate(user, id, await this.scope(user, 'branches.manage'));
+    return this.branches.deactivate(user, id, await this.scope(user, 'branches.deactivate'));
   }
 }

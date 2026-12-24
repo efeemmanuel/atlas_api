@@ -74,18 +74,18 @@ export class LocationsController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('locations.manage')
+  @RequirePermission('locations.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a location' })
   async activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.locations.activate(user, id, await this.scope(user, 'locations.manage'));
+    return this.locations.activate(user, id, await this.scope(user, 'locations.deactivate'));
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('locations.manage')
+  @RequirePermission('locations.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a location: it can't receive or send stock" })
   async deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.locations.deactivate(user, id, await this.scope(user, 'locations.manage'));
+    return this.locations.deactivate(user, id, await this.scope(user, 'locations.deactivate'));
   }
 }

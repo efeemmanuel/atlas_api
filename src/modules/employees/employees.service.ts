@@ -157,7 +157,7 @@ export class EmployeesService {
   // ============================================================= invitations
 
   async invite(user: AuthUser, dto: InviteEmployeeDto & { access?: InvitationAccess }): Promise<InvitationSent> {
-    if (dto.access?.roles?.length) await this.access.requireScope(user, 'roles.manage');
+    if (dto.access?.roles?.length) await this.access.requireScope(user, 'roles.assign');
     await this.assertEmailFree(dto.email);
     // Roles and branches named on the invite must exist now (they are applied on accept).
     const problem = await this.access.findAccessProblem(user.tenantId, dto.access ?? {});

@@ -47,7 +47,6 @@ export class TrendsQueryDto extends DashboardQueryDto {
 @ApiTags('Dashboard and reports')
 @ApiBearerAuth()
 @RequireModule('reports')
-@RequirePermission('reports.view')
 @Controller()
 export class DashboardController {
   constructor(
@@ -59,16 +58,20 @@ export class DashboardController {
   @Get('dashboard')
   @ApiOperation({ summary: 'Every card for your branches; cards for modules that are off are null' })
   async get(@CurrentUser() user: AuthUser, @Query() q: DashboardQueryDto) {
-    return this.dashboard.get(user.tenantId, user.userId, await this.access.requireScope(user, 'reports.view'), q);
+    // The Analytics screen reads these totals too.
+    const scope = this.access.requireScope(user, 'dashboard.view').catch(() => this.access.requireScope(user, 'analytics.view'));
+    return this.dashboard.get(user.tenantId, user.userId, await scope, q);
   }
 
   @Get('analytics/trends')
+  @RequirePermission('analytics.view')
   @ApiOperation({ summary: 'Orders, deliveries, on-time and costs per day or week, for charts' })
   async trends(@CurrentUser() user: AuthUser, @Query() q: TrendsQueryDto) {
-    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'reports.view'), q);
+    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'analytics.view'), q);
   }
 
   @Get('reports/:name')
+  @RequirePermission('reports.view')
   @ApiOperation({ summary: 'A report table as JSON, or a CSV / Excel download' })
   async report(
     @CurrentUser() user: AuthUser,
@@ -76,6 +79,7 @@ export class DashboardController {
     @Query() q: ReportQueryDto,
   ) {
     const format = q.format ?? ReportFormat.JSON;
+    if (format !== ReportFormat.JSON) await this.access.requireScope(user, 'reports.export');
     const table = await this.reports.build(user.tenantId, await this.access.requireScope(user, 'reports.view'), name, q);
     return format === ReportFormat.JSON ? table : download(await this.reports.file(table, format));
   }

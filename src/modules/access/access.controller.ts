@@ -81,7 +81,7 @@ export class AccessController {
   }
 
   @Delete('roles/:id')
-  @RequirePermission('roles.manage')
+  @RequirePermission('roles.delete')
   @ApiOperation({ summary: 'Delete a role nobody has' })
   @ApiUnprocessableEntityResponse({ description: 'ROLE_IN_USE or ROLE_IS_SYSTEM' })
   deleteRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -96,7 +96,7 @@ export class AccessController {
   }
 
   @Post('employees/:id/roles')
-  @RequirePermission('roles.manage')
+  @RequirePermission('roles.assign')
   @ApiOperation({ summary: 'Give an employee a role, for all branches or some' })
   @ApiConflictResponse({ description: 'ROLE_ALREADY_ASSIGNED' })
   @ApiBadRequestResponse({ description: 'SCOPE_BRANCHES_REQUIRED' })
@@ -105,7 +105,7 @@ export class AccessController {
   }
 
   @Patch('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.manage')
+  @RequirePermission('roles.assign')
   @ApiOperation({ summary: 'Change which branches a role covers for this employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   updateAssignment(
@@ -118,7 +118,7 @@ export class AccessController {
   }
 
   @Delete('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.manage')
+  @RequirePermission('roles.assign')
   @ApiOperation({ summary: 'Take a role away from an employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   removeAssignment(

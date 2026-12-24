@@ -73,20 +73,20 @@ export class OrdersController {
   }
 
   @Patch(':id')
-  @RequirePermission(CREATE)
+  @RequirePermission('orders.edit')
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   @ApiConflictResponse({ description: 'ORDER_NOT_DRAFT' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateOrderDto) {
-    return this.orders.update(user, id, dto, await this.scope(user, CREATE));
+    return this.orders.update(user, id, dto, await this.scope(user, 'orders.edit'));
   }
 
   @Post(':id/confirm')
-  @RequirePermission(CREATE)
+  @RequirePermission('orders.confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Confirm: reserves stock per line, batches first expiry first' })
   @ApiConflictResponse({ description: 'STOCK_INSUFFICIENT or ORDER_INVALID_STATUS' })
   async confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.orders.confirm(user, id, await this.scope(user, CREATE));
+    return this.orders.confirm(user, id, await this.scope(user, 'orders.confirm'));
   }
 
   @Post(':id/cancel')

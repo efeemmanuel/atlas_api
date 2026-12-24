@@ -42,7 +42,7 @@ describe('Offline sync (real database)', () => {
   const shipments = { ready: jest.fn(), inTransit: jest.fn(), fail: jest.fn(), deliver: jest.fn() };
   const pod = { linkForSync: jest.fn(), receive: jest.fn(), confirmLoading: jest.fn() };
   const scopes: Record<string, Record<string, 'all' | string[]>> = {
-    [ada.userId]: Object.fromEntries(['inventory.receive', 'inventory.adjust', 'inventory.view', 'transfers.dispatch', 'transfers.receive', 'transfers.view', 'shipments.manage', 'shipments.view'].map((p) => [p, 'all'])),
+    [ada.userId]: Object.fromEntries(['inventory.receive', 'inventory.adjust', 'inventory.view', 'transfers.dispatch', 'transfers.receive', 'transfers.view', 'shipments.dispatch', 'shipments.deliver', 'shipments.view'].map((p) => [p, 'all'])),
     [kunle.userId]: { 'inventory.receive': [ABJ], 'inventory.view': [ABJ], 'transfers.view': [ABJ] },
   };
   const access = {
@@ -196,12 +196,12 @@ describe('Offline sync (real database)', () => {
 
     // Kunle has no shipments permission, then manages Abuja only: this one is Lagos.
     expect((await sync.officeAttention(kunle)).every((a) => a.sentBy === 'me')).toBe(true); // includes payloads that made no sense
-    scopes[kunle.userId]['shipments.manage'] = [ABJ];
+    scopes[kunle.userId]['shipments.deliver'] = [ABJ];
     expect((await sync.officeAttention(kunle)).some((a) => a.key === k)).toBe(false);
     await expect(sync.dismiss(kunle, k)).rejects.toMatchObject({ response: { code: 'NOTHING_TO_DISMISS' } });
-    scopes[kunle.userId]['shipments.manage'] = [LAG];
+    scopes[kunle.userId]['shipments.deliver'] = [LAG];
     expect((await sync.officeAttention(kunle)).some((a) => a.key === k)).toBe(true);
-    delete scopes[kunle.userId]['shipments.manage'];
+    delete scopes[kunle.userId]['shipments.deliver'];
 
     // A colleague's own rejected action stays theirs.
     expect((await sync.officeAttention(ada)).every((a) => a.sentBy !== 'me' || a.type !== 'goods_receipt.post')).toBe(true);

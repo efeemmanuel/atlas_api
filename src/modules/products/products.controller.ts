@@ -87,7 +87,7 @@ export class ProductsController {
   }
 
   @Post('products/:id/activate')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a product' })
   @ApiConflictResponse({ description: 'PRODUCT_ALREADY_ACTIVE' })
@@ -96,7 +96,7 @@ export class ProductsController {
   }
 
   @Post('products/:id/deactivate')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.deactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a product: it stays on past records but can't go on new orders" })
   @ApiConflictResponse({ description: 'PRODUCT_ALREADY_INACTIVE' })
@@ -114,7 +114,7 @@ export class ProductsController {
   }
 
   @Post('product-categories')
-  @RequirePermission('products.create')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Create a category or sub-category' })
   @ApiConflictResponse({ description: 'CATEGORY_NAME_TAKEN' })
   createCategory(@CurrentUser() user: AuthUser, @Body() dto: CreateCategoryDto) {
@@ -122,7 +122,7 @@ export class ProductsController {
   }
 
   @Patch('product-categories/:id')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Rename, move or (de)activate a category' })
   @ApiBadRequestResponse({ description: 'CATEGORY_PARENT_INVALID' })
   updateCategory(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCategoryDto) {
@@ -139,14 +139,14 @@ export class ProductsController {
   }
 
   @Post('units')
-  @RequirePermission('products.create')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Add your own unit, e.g. "Bag (50kg)"' })
   @ApiConflictResponse({ description: 'UNIT_CODE_TAKEN' })
   createUnit(@CurrentUser() user: AuthUser, @Body() dto: CreateUnitDto) {
     return this.products.createUnit(user, dto);
   }
   @Patch('units/:code')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.setup')
   @ApiOperation({ summary: 'Rename your own unit, or change whether it allows part quantities' })
   @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })
   updateUnit(@CurrentUser() user: AuthUser, @Param('code') code: string, @Body() dto: UpdateUnitDto) {
@@ -154,7 +154,7 @@ export class ProductsController {
   }
 
   @Delete('units/:code')
-  @RequirePermission('products.edit')
+  @RequirePermission('products.setup')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove your own unit, when no product uses it' })
   @ApiConflictResponse({ description: 'UNIT_STANDARD, UNIT_IN_USE' })

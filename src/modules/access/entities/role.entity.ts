@@ -22,4 +22,8 @@ export class Role extends TenantBaseEntity {
   /** Permission keys this role allows, e.g. ["branches.view", "employees.view"]. Empty for Administrator (it has all). */
   @Column({ type: 'jsonb', default: [] })
   permissions: string[];
+
+  /** Which version of the permission list this role was saved with (see permissions.catalog.ts). */
+  @Column({ name: 'permissions_version', type: 'int', default: 0 })
+  permissionsVersion: number;
 }

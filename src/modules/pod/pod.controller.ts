@@ -48,10 +48,10 @@ export class PodStaffController {
   }
 
   @Post('custody/:recordId/correct')
-  @RequirePermission('pod.record')
+  @RequirePermission('pod.correct')
   @ApiOperation({ summary: 'Correct a custody record (adds a new linked record; the original never changes)' })
   async correct(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('recordId', ParseUUIDPipe) recordId: string, @Body() dto: CorrectionDto) {
-    return this.pod.correct(user, id, recordId, dto, await this.access.requireScope(user, 'pod.record'));
+    return this.pod.correct(user, id, recordId, dto, await this.access.requireScope(user, 'pod.correct'));
   }
 }
 

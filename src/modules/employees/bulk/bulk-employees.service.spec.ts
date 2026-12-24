@@ -78,7 +78,7 @@ describe('BulkEmployeesService', () => {
       'ada@chifoods.com': { id: 'u-owner', email: 'ada@chifoods.com', status: UserStatus.ACTIVE, isOwner: true },
     };
     access = {
-      getAccess: jest.fn(async () => new Map([['roles.manage', 'all']])),
+      getAccess: jest.fn(async () => new Map([['roles.assign', 'all']])),
       isLastActiveAdmin: jest.fn(async () => false),
       findAccessProblem: jest.fn(async (_t: string, a: any) => (a.roles?.includes('Pilot') ? { code: 'ROLE_NOT_FOUND', message: 'nope' } : null)),
     };

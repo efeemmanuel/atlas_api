@@ -17,7 +17,7 @@ import {
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
-import { UpdateOrganisationDto } from './dto/settings.dto';
+import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { SettingsService } from './settings.service';
 
 @ApiTags('Settings')
@@ -65,6 +65,13 @@ export class SettingsController {
   @ApiBadRequestResponse({ description: 'INVALID_PHONE, INVALID_CURRENCY, INVALID_TIMEZONE or validation errors' })
   @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
   updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
+    return this.settings.updateOrganisation(user, dto);
+  }
+
+  @Patch('settings/appearance')
+  @RequirePermission('appearance.manage')
+  @ApiOperation({ summary: 'Theme, brand colour, logo, 3D and animations' })
+  updateAppearance(@CurrentUser() user: AuthUser, @Body() dto: UpdateAppearanceDto) {
     return this.settings.updateOrganisation(user, dto);
   }
 
