@@ -1,26 +1,31 @@
 /** The rules for which features a business ends up with, and authenticator codes. */
-import { MODULES, PRESETS } from '../settings/catalog';
+import { MODULES, PACKS } from '../settings/catalog';
 import { featuresOn, keepOn, resolveFeatures } from './features';
 import { matchTotp, newTotpSecret, seal, stepNow, totpAt, unseal } from './totp';
 
+const [LOGISTICS, SUPPLY] = PACKS.map((p) => p.features);
 const why = (c: Parameters<typeof resolveFeatures>[0], key: string) => resolveFeatures(c).find((f) => f.key === key);
 
 describe('features', () => {
+  it('every pack brings what its own features need', () => {
+    for (const p of PACKS) for (const k of p.features) expect(MODULES.find((m) => m.key === k)!.requires.filter((r) => !p.features.includes(r))).toEqual([]);
+  });
+
   it('adds the packs together, each feature once', () => {
-    const on = featuresOn({ packs: [PRESETS.transport, PRESETS.retailer], plan: null, own: {} });
-    expect([...on].sort()).toEqual([...new Set([...PRESETS.transport, ...PRESETS.retailer])].sort());
+    const on = featuresOn({ packs: [LOGISTICS, SUPPLY], plan: null, own: {} });
+    expect([...on].sort()).toEqual([...new Set([...LOGISTICS, ...SUPPLY])].sort());
   });
 
   it('nothing chosen gives nothing', () => expect(featuresOn({ packs: [], plan: null, own: {} })).toEqual([]));
 
   it('the plan holds back what it does not include', () => {
-    const c = { packs: [PRESETS.transport], plan: ['fleet', 'shipments'], own: {} };
+    const c = { packs: [LOGISTICS], plan: ['fleet', 'shipments'], own: {} };
     expect(featuresOn(c)).toEqual(['fleet', 'shipments']);
     expect(why(c, 'costs')).toMatchObject({ on: false, why: 'plan' });
   });
 
   it("the business's own changes win over packs and plan", () => {
-    const c = { packs: [PRESETS.transport], plan: ['fleet', 'shipments'], own: { costs: true, customers: false } };
+    const c = { packs: [LOGISTICS], plan: ['fleet', 'shipments'], own: { costs: true, customers: false } };
     expect(featuresOn(c)).toEqual(['fleet', 'shipments', 'costs']);
   });
 
@@ -31,7 +36,7 @@ describe('features', () => {
   });
 
   it('switching off a feature takes what needs it with it', () => {
-    const c = { packs: [PRESETS.distributor], plan: null, own: { products: false } };
+    const c = { packs: [SUPPLY], plan: null, own: { products: false } };
     const on = featuresOn(c);
     for (const k of ['products', 'inventory', 'transfers', 'orders']) expect(on).not.toContain(k);
     expect(why(c, 'inventory')).toMatchObject({ on: false, why: 'needs' });

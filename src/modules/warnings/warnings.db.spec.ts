@@ -48,7 +48,7 @@ describe('Early warnings (real database)', () => {
     for (const name of ['Eze Foods', 'Okoro Foods']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
-      for (const moduleKey of ['assistant', 'reports', 'inventory', 'shipments', 'invoices', 'costs']) await repo(TenantModule).save({ tenantId: t.id, moduleKey, enabled: true });
+      for (const moduleKey of ['warnings', 'analytics', 'reports', 'inventory', 'shipments', 'invoices', 'costs']) await repo(TenantModule).save({ tenantId: t.id, moduleKey, enabled: true });
       if (T) OTHER = t.id; else T = t.id;
     }
     const analytics = new AnalyticsService(db);
@@ -64,7 +64,7 @@ describe('Early warnings (real database)', () => {
   afterAll(() => db?.destroy());
   beforeEach(async () => {
     told = [];
-    rights = new Map([...['warnings.view', 'warnings.manage', 'chain.view', 'drivers.view', 'invoices.view', 'private.prices', 'analytics.view', 'inventory.view'].map((k) => [k, 'all'] as [string, any])]);
+    rights = new Map([...['warnings.view', 'warnings.manage', 'chain.view', 'drivers.view', 'shipments.view', 'invoices.view', 'private.prices', 'analytics.view', 'inventory.view'].map((k) => [k, 'all'] as [string, any])]);
     for (const e of [DayTotal, TripFact, StockMovement, StockCount, EarlyWarning, WarningLook, SalesInvoiceLine, SalesInvoice, SalesPayment, OrderLine, Order]) await repo(e).createQueryBuilder().delete().execute();
   });
 
@@ -155,7 +155,7 @@ describe('Early warnings (real database)', () => {
 
   it('looks at every business once a day, in its own morning, and only where the feature is on', async () => {
     const hour = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Africa/Lagos' }));
-    await repo(TenantModule).update({ tenantId: OTHER, moduleKey: 'assistant' }, { enabled: false });
+    await repo(TenantModule).update({ tenantId: OTHER, moduleKey: 'warnings' }, { enabled: false });
     const look = jest.spyOn(w, 'look');
     await w.lookAtAll(); await w.lookAtAll();
     expect(look.mock.calls).toEqual(hour % 24 >= 5 ? [[T]] : []);

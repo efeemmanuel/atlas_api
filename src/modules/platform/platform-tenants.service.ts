@@ -279,6 +279,8 @@ export class PlatformTenantsService {
   private async checkSetup(dto: SetupDto, before?: TenantSetup) {
     const packs = dto.packIds.length ? await this.db.getRepository(SectorPack).findBy({ id: In(dto.packIds) }) : [];
     if (packs.length !== dto.packIds.length) throw PlatformErrors.packNotFound();
+    // An add-on: by itself it would have nothing to look at.
+    if (packs.length && packs.every((p) => p.key === 'analytics')) throw PlatformErrors.analyticsAlone();
     const retired = packs.find((p) => p.status === CatalogStatus.RETIRED && !before?.packIds.includes(p.id));
     if (retired) throw PlatformErrors.retired(retired.name);
     const plan = dto.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.planId }) : null;

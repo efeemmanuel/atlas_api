@@ -1,5 +1,5 @@
 /**
- * Processes (under /api/v1). Every business has them, so no module switch.
+ * Processes (under /api/v1). module "plans".
  *   GET    /processes                                 processes.view
  *   GET    /processes/options                         processes.view     ready-made ones, and what can finish a step
  *   GET    /processes/:id                             processes.view     with every version
@@ -24,12 +24,14 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
+import { RequireModule } from '../settings/require-module.decorator';
 import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, WaysQuery } from './process.dto';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 
 @ApiTags('Processes')
 @ApiBearerAuth()
+@RequireModule('plans')
 @Controller('processes')
 export class ProcessesController {
   constructor(private readonly processes: ProcessesService) {}
@@ -98,6 +100,7 @@ export class ProcessesController {
 
 @ApiTags('Plans')
 @ApiBearerAuth()
+@RequireModule('plans')
 @Controller('process-runs')
 export class RunsController {
   constructor(

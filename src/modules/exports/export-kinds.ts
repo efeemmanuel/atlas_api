@@ -88,7 +88,7 @@ export const KINDS: Record<ExportName, ExportKind> = {
     columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Shipments', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
   },
   plans: {
-    title: 'Plans', area: 'processes', query: ListRunsQuery, names: { branches: ['branchId'] },
+    title: 'Plans', area: 'processes', module: 'plans', query: ListRunsQuery, names: { branches: ['branchId'] },
     columns: [text('Number', 'number'), text('Name', 'title'), text('Process', 'process'), text('Branch', (r, n) => n('branches', r.branchId)), text('Goods', (r) => r.goods.map((g: Row) => `${g.planned} ${g.unit} ${g.name}`.replace(/\s+/g, ' ').trim()).join(', ')), status(), day('Starts', 'startsOn'), day('Expected end', 'endsOn'), day('Finish by', 'dueOn'), day('Finished', 'finishedAt'), number('Steps', 'steps'), number('Steps finished', 'finished'), text('Now', 'step'), yes('Late', 'late'), yes('Problem', 'problem')],
   },
   transfers: {
@@ -120,15 +120,15 @@ export const KINDS: Record<ExportName, ExportKind> = {
     columns: [text('Group', 'label'), number('Cost', 'total'), number('Shipments', 'shipments'), number('Units delivered', 'unitsDelivered'), number('Cost per unit', 'costPerUnit')],
   },
   analytics: {
-    title: 'Analytics', area: 'analytics', module: 'reports', query: AnalyticsQuery,
+    title: 'Analytics', area: 'analytics', module: 'analytics', query: AnalyticsQuery,
     columns: [day('From', 'date'), ...FIGURES],
   },
   'analytics-list': {
-    title: 'Analytics side by side', area: 'analytics', module: 'reports', query: RankQuery,
+    title: 'Analytics side by side', area: 'analytics', module: 'analytics', query: RankQuery,
     columns: [text('Name', 'name'), ...FIGURES],
   },
   'analytics-trips': {
-    title: 'Analytics of trips', area: 'analytics', module: 'reports', query: TripsQuery,
+    title: 'Analytics of trips', area: 'analytics', module: 'analytics', query: TripsQuery,
     columns: [text('Name', 'name'), number('Trips', 'trips'), number('Delivered', 'delivered'), number('On time', 'onTime'), number('Late', 'late'), number('Failed', 'failed'), number('Usual minutes', 'minutes'), number('Km', 'km'), number('Km an hour', 'kmh'), secret('Best hour to leave', 'bestHour'), secret('Slowest hour to leave', 'worstHour'), secret('Delivery costs', 'deliveryCosts'), secret('Service', 'service'), secret('Short on arrival', 'missing'), secret('Worth of what was short', 'missingValue')],
   },
 };

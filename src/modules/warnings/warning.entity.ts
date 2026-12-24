@@ -1,6 +1,8 @@
 /** An early warning: something in the records that somebody should look at. Found by fixed rules, closed by a person, or by itself once it is over. */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
+export type Area = 'logistics' | 'supply_chain' | 'business';
+
 @Entity('early_warnings')
 @Index(['tenantId', 'status', 'lastSeenAt'])
 @Index(['tenantId', 'key'], { unique: true, where: `status = 'open'` })
@@ -11,6 +13,8 @@ export class EarlyWarning {
   @Column({ name: 'branch_id', type: 'uuid', nullable: true }) branchId: string | null;
   /** The rule and what it is about, e.g. "again:<warehouse>". One open warning each. */
   @Column({ length: 120 }) key: string;
+  /** The pack it belongs to: Logistics, Supply chain, or the business as a whole (Analytics, money). */
+  @Column({ length: 15, default: 'business' }) area: Area;
   @Column({ length: 10 }) tone: 'bad' | 'warn';
   @Column({ length: 300 }) title: string;
   @Column({ length: 700 }) why: string;

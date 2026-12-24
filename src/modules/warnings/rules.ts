@@ -5,11 +5,16 @@
  *
  * Every rule is one question to the database, $1 the business, $2 today (its own day), $3 its timezone.
  */
+import type { Area } from './warning.entity';
+
 export interface Hit {
   key: string; tone: 'bad' | 'warn'; title: string; why: string; next: string; href: string; needs: string[]; branchId?: string | null; aboutUserId?: string | null;
 }
 type Say = { cash: (n: number) => string; num: (n: number) => string };
 interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
+
+/** Whose warning it is, by the feature its records come from. */
+export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', shipments: 'logistics', costs: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 /** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count or a loss report). */
@@ -35,7 +40,7 @@ export const RULES: Rule[] = [
            WHERE s.trips >= 3 AND s.trips >= n.all_trips * 0.2 AND $3::text IS NOT NULL`,
     hit: (r, { num }) => ({
       key: `short:${r.id}`, tone: 'bad', branchId: r.branch, title: `Goods were short on arrival on ${r.trips} days with ${r.name}.`, why: `${num(r.units)} units in the last 30 days${r.all > r.trips ? `, on ${r.trips} of the ${r.all} days with deliveries` : ''}. This does not say where they went: it can also be the loading, or the count at the door.`,
-      next: 'Count with two people when this vehicle is loaded. Then it is clear on which side they go missing.', href: `/drivers/${r.id}`, needs: ['chain.view', 'drivers.view'],
+      next: 'Count with two people when this vehicle is loaded. Then it is clear on which side they go missing.', href: `/drivers/${r.id}`, needs: ['shipments.view', 'drivers.view'],
     }),
   },
   {

@@ -38,7 +38,7 @@ const KINDS: Kind[] = [
   { type: 'driver', table: 'drivers', permission: 'drivers.view', module: 'fleet', title: 'full_name', note: 'code', also: ['code', 'phone', 'licence_number'], branches: ['branch_id'] },
   { type: 'goods_receipt', table: 'goods_receipts', permission: 'inventory.view', module: 'inventory', title: 'number', note: 'status::text', also: ['reference'], branches: ['branch_id'] },
   { type: 'production', table: 'production_receipts', permission: 'production.view', module: 'production', title: 'number', note: 'status::text', also: ['batch_number'], branches: ['branch_id'] },
-  { type: 'job', table: 'process_runs', permission: 'processes.view', title: 'title', note: "number || ' · ' || status", also: ['number'], branches: ['branch_id'] },
+  { type: 'job', table: 'process_runs', permission: 'processes.view', module: 'plans', title: 'title', note: "number || ' · ' || status", also: ['number'], branches: ['branch_id'] },
   { type: 'employee', table: 'users', permission: 'employees.view', title: 'full_name', note: 'email', also: ['email'] },
 ];
 

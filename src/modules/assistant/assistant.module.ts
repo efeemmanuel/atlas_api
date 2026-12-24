@@ -1,6 +1,5 @@
 import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessModule } from '../access/access.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
@@ -19,16 +18,9 @@ import { AssistantQuestion } from './question.entity';
   providers: [AssistantService, LookupsService],
 })
 export class AssistantModule implements OnModuleInit {
-  constructor(private readonly db: DataSource, private readonly jobs: JobsService, private readonly assistant: AssistantService) {}
+  constructor(private readonly jobs: JobsService, private readonly assistant: AssistantService) {}
 
-  /** The feature is newer than the businesses: once, everybody with reports gets it, and so do their packs. After that the Atlas team decides. */
-  async onModuleInit() {
+  onModuleInit() {
     this.jobs.every('assistant.tidy', 24 * 3_600_000, () => this.assistant.tidy());
-    const [{ n }] = await this.db.query(`SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = 'assistant'`);
-    if (n) return;
-    await this.db.transaction(async (m) => {
-      await m.query(`UPDATE sector_packs SET features = array_append(features, 'assistant') WHERE 'reports' = ANY(features) AND NOT 'assistant' = ANY(features)`);
-      await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT tenant_id, 'assistant', true FROM tenant_modules WHERE module_key = 'reports' AND enabled ON CONFLICT DO NOTHING`);
-    });
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Product catalogue kept in code (it only changes when the product changes):
  *  - MODULES: every feature a business can switch on or off, and what it needs first
- *  - PRESETS: which modules each sector starts with
+ *  - PACKS: the three sector packs and the modules in each
  *  - COUNTRIES: defaults filled in when a business registers
  */
 
@@ -28,10 +28,13 @@ export const MODULES: ModuleDef[] = [
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
-  { key: 'reports', name: 'Reports', requires: [] },
+  { key: 'plans', name: 'Plans and work steps', requires: [] },
+  { key: 'reports', name: 'Dashboard and reports', requires: [] },
+  { key: 'analytics', name: 'Analytics and forecasts', requires: ['reports'] },
+  { key: 'warnings', name: 'Early warnings', requires: [] },
   { key: 'alerts', name: 'Notifications', requires: [] },
   { key: 'staff', name: 'Staff management', requires: [] },
-  { key: 'assistant', name: 'Ask Atlas and early warnings', requires: ['reports'] },
+  { key: 'assistant', name: 'Ask Atlas', requires: ['analytics'] },
   { key: 'ai_orders', name: 'AI order capture', requires: ['orders'] },
   { key: 'ai_paperwork', name: 'AI paperwork reading', requires: [] },
 ];
@@ -43,6 +46,7 @@ export const findModule = (key: string) => MODULES.find((m) => m.key === key);
 /** Modules that need `key` (switching `key` off is blocked while these are on). */
 export const dependentsOf = (key: string) => MODULES.filter((m) => m.requires.includes(key)).map((m) => m.key);
 
+/** Kept for businesses from before the packs. */
 export enum SectorPreset {
   DISTRIBUTOR = 'distributor',
   TRANSPORT = 'transport',
@@ -51,13 +55,35 @@ export enum SectorPreset {
   CUSTOM = 'custom',
 }
 
-/** Every preset's list must satisfy the "requires" rules above (a test checks this). */
-export const PRESETS: Record<Exclude<SectorPreset, SectorPreset.CUSTOM>, string[]> = {
-  distributor: ['products', 'locations', 'inventory', 'transfers', 'customers', 'orders', 'invoices', 'fleet', 'shipments', 'costs', 'reports', 'assistant', 'alerts'],
-  transport: ['customers', 'invoices', 'fleet', 'shipments', 'costs', 'reports', 'assistant', 'alerts'],
-  manufacturer: ['products', 'locations', 'inventory', 'transfers', 'suppliers', 'purchasing', 'production', 'customers', 'orders', 'invoices', 'reports', 'assistant', 'alerts'],
-  retailer: ['products', 'locations', 'inventory', 'customers', 'orders', 'invoices', 'suppliers', 'purchasing', 'reports', 'assistant', 'alerts'],
-};
+/**
+ * The three sector packs. A business has Logistics, Supply chain, or both; Analytics goes on top of either.
+ * Each brings its own intelligence: Logistics suggests routes and watches deliveries and vehicles, Supply chain watches the goods,
+ * and Analytics answers questions about the whole business.
+ */
+export type PackKey = 'logistics' | 'supply_chain' | 'analytics';
+/** Every pack's list must satisfy the "requires" rules above (a test checks this). */
+export const PACKS: { key: PackKey; name: string; description: string; art: string; color: string; features: string[] }[] = [
+  {
+    key: 'logistics', name: 'Logistics', description: 'Drivers, vehicles, deliveries and routes, followed live on the map.', art: 'truck', color: '#2563eb',
+    features: ['branches', 'customers', 'fleet', 'shipments', 'costs', 'reports', 'alerts', 'warnings'],
+  },
+  {
+    key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
+    features: ['branches', 'products', 'locations', 'inventory', 'counts', 'transfers', 'customers', 'orders', 'plans', 'reports', 'alerts', 'warnings'],
+  },
+  {
+    key: 'analytics', name: 'Analytics', description: 'Forecasts, comparisons and Ask Atlas, over everything the business does. Goes on top of the other packs.', art: 'parcel', color: '#7c3aed',
+    features: ['reports', 'analytics', 'assistant'],
+  },
+];
+
+/** The packs there were before these three, and what a business that had one gets now. */
+export const OLD_PACKS: { preset: SectorPreset; name: string; now: PackKey[] }[] = [
+  { preset: SectorPreset.DISTRIBUTOR, name: 'Distributor', now: ['logistics', 'supply_chain', 'analytics'] },
+  { preset: SectorPreset.TRANSPORT, name: 'Transport company', now: ['logistics', 'analytics'] },
+  { preset: SectorPreset.MANUFACTURER, name: 'Manufacturer', now: ['supply_chain', 'analytics'] },
+  { preset: SectorPreset.RETAILER, name: 'Retailer', now: ['supply_chain', 'analytics'] },
+];
 
 export interface CountryDef {
   code: string;

@@ -1,5 +1,5 @@
 /**
- * Early warnings (signed in, module "assistant").
+ * Early warnings (signed in, module "warnings").
  *   GET /warnings              warnings.view      open ones, or closed
  *   POST /warnings/look        warnings.manage    look again now
  *   POST /warnings/:id/handle  warnings.manage    close it with what was found
@@ -30,7 +30,7 @@ class HandleWarningDto {
 
 @ApiTags('Early warnings')
 @ApiBearerAuth()
-@RequireModule('assistant')
+@RequireModule('warnings')
 @Controller('warnings')
 export class WarningsController {
   constructor(private readonly warnings: WarningsService) {}

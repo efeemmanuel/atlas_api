@@ -7,10 +7,10 @@
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, EntityTarget, ILike, In, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { MODULES, PRESETS, SectorPreset } from '../settings/catalog';
+import { MODULES, OLD_PACKS, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
@@ -20,14 +20,6 @@ import { CatalogStatus, SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
 import { FeatureChoice, featuresOn, keepOn, resolveFeatures } from './features';
 import { PlatformErrors } from './platform.errors';
-
-/** The packs Atlas starts with. After that they are ordinary packs, changed on the screen. */
-const FIRST_PACKS: { preset: Exclude<SectorPreset, SectorPreset.CUSTOM>; name: string; description: string; art: string; color: string }[] = [
-  { preset: SectorPreset.DISTRIBUTOR, name: 'Distributor', description: 'Buys in bulk, stores it and delivers to customers.', art: 'warehouse', color: '#0f766e' },
-  { preset: SectorPreset.TRANSPORT, name: 'Transport company', description: 'Moves other people’s goods with its own fleet.', art: 'truck', color: '#2563eb' },
-  { preset: SectorPreset.MANUFACTURER, name: 'Manufacturer', description: 'Turns materials into products and sells them.', art: 'parcel', color: '#c2410c' },
-  { preset: SectorPreset.RETAILER, name: 'Retailer', description: 'Sells from shops and keeps them stocked.', art: 'store', color: '#7c3aed' },
-];
 
 @Injectable()
 export class PlatformCatalogService implements OnModuleInit {
@@ -198,11 +190,9 @@ export class PlatformCatalogService implements OnModuleInit {
 
   // ================================================================= startup
 
-  /** Puts in the first packs, and gives businesses from before packs existed a setup that keeps what they have. */
   async onModuleInit() {
-    if (!(await this.packs.count())) {
-      await this.packs.save(FIRST_PACKS.map(({ preset, ...p }, position) => this.packs.create({ ...p, position, status: CatalogStatus.ACTIVE, features: [...PRESETS[preset]] })));
-    }
+    await this.threePacks();
+    // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(
       `SELECT t.id AS "tenantId", o.sector_preset::text AS preset,
               coalesce((SELECT array_agg(m.module_key::text) FROM tenant_modules m WHERE m.tenant_id = t.id AND m.enabled), '{}') AS on
@@ -210,13 +200,55 @@ export class PlatformCatalogService implements OnModuleInit {
         WHERE NOT EXISTS (SELECT 1 FROM tenant_setups s WHERE s.tenant_id = t.id)`,
     );
     for (const { tenantId, preset, on } of old) {
-      const name = FIRST_PACKS.find((p) => p.preset === preset)?.name;
-      const pack = name ? await this.packs.findOneBy({ name }) : null;
-      const packIds = pack ? [pack.id] : [];
-      const features = keepOn(on, { packs: pack ? [pack.features] : [], plan: null, own: {} });
-      await this.db.getRepository(TenantSetup).save({ tenantId, packIds, planId: null, features, limits: {} });
+      const packs = await this.packs.findBy({ key: In(OLD_PACKS.find((p) => p.preset === preset)?.now ?? []) });
+      const features = keepOn(on, { packs: packs.map((p) => p.features), plan: null, own: {} });
+      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), planId: null, features, limits: {} });
     }
     if (old.length) this.logger.log(`Gave ${old.length} existing businesses a setup.`);
+  }
+
+  /**
+   * Once: Atlas is sold as Logistics, Supply chain and Analytics. The four packs from before are retired, and the businesses that had one move over.
+   * Features nobody has any more are switched off, never deleted: the Atlas team can give one back to a business in its setup.
+   */
+  private async threePacks() {
+    await this.db.transaction(async (m) => {
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`); // two servers may start together
+      if (await m.exists(SectorPack, { where: { key: Not(IsNull()) } })) return;
+
+      // These were part of others until now, so everybody keeps them: businesses, plans, and packs the Atlas team made.
+      const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
+      for (const [added, of] of split) {
+        for (const table of ['sector_packs', 'plans']) await m.query(`UPDATE ${table} SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
+        await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);
+      }
+
+      const before = await m.find(SectorPack, { where: { name: In(OLD_PACKS.map((p) => p.name)) } });
+      await m.query(`UPDATE sector_packs SET position = position + $1`, [PACKS.length]);
+      const packs = new Map<string, string>();
+      for (const [position, { key, name, ...p }] of PACKS.entries()) {
+        const taken = await m.exists(SectorPack, { where: { name: ILike(name) } });
+        packs.set(key, (await m.save(SectorPack, m.create(SectorPack, { ...p, key, name: taken ? `${name} (Atlas)` : name, position, status: CatalogStatus.ACTIVE }))).id);
+      }
+      if (before.length) await m.update(SectorPack, { id: In(before.map((p) => p.id)) }, { status: CatalogStatus.RETIRED });
+
+      const oldIds = new Map(before.map((p) => [p.id, OLD_PACKS.find((o) => o.name === p.name)!.now]));
+      let moved = 0;
+      for (const s of await m.find(TenantSetup)) {
+        if (!s.packIds.some((id) => oldIds.has(id))) {
+          // No old pack: on exactly what it had. Only what was split off is noted down with it.
+          const on = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
+          s.features = keepOn(on, await this.choice(m, s));
+          await m.save(TenantSetup, s);
+          continue;
+        }
+        s.packIds = [...new Set(s.packIds.flatMap((id) => oldIds.get(id)?.map((k) => packs.get(k)!) ?? [id]))];
+        await this.saveSetup(m, s, null);
+        await this.audit.record({ tenantId: s.tenantId, action: 'platform.packs_replaced', entityType: 'tenant', entityId: s.tenantId }, m);
+        moved++;
+      }
+      this.logger.log(`Three sector packs are in place. ${moved} businesses moved to them.`);
+    });
   }
 }
 

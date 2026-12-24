@@ -19,7 +19,7 @@ import { InsightsService } from './insights.service';
 
 @ApiTags('Analytics')
 @ApiBearerAuth()
-@RequireModule('reports')
+@RequireModule('analytics')
 @RequirePermission('analytics.view')
 @Controller('analytics')
 export class AnalyticsController {

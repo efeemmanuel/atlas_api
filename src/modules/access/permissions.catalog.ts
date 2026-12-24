@@ -180,12 +180,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'costs.export', area: 'Delivery costs', name: 'Save delivery costs to a file', description: 'Download delivery costs as an Excel or CSV file. Each download is recorded.', module: 'costs', since: 3, needs: ['costs.view'] },
 
   { key: 'dashboard.view', area: 'Dashboard, analytics and reports', name: 'View the dashboard', description: "See the home screen with today's numbers.", module: 'reports', from: ['reports.view'] },
-  { key: 'analytics.view', area: 'Dashboard, analytics and reports', name: 'View analytics', description: 'See business trends: orders, deliveries, on-time rate and costs over time.', module: 'reports' },
-  { key: 'analytics.sales', area: 'Dashboard, analytics and reports', name: 'See orders in analytics', description: 'Orders over time and by branch. Order value also needs "See prices and totals".', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
-  { key: 'analytics.deliveries', area: 'Dashboard, analytics and reports', name: 'See deliveries in analytics', description: 'Deliveries over time, and who is on time or late: branches, drivers and transport companies.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
-  { key: 'analytics.costs', area: 'Dashboard, analytics and reports', name: 'See costs in analytics', description: 'What deliveries cost over time, and the cost of each one.', module: 'reports', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
-  { key: 'analytics.stock', area: 'Dashboard, analytics and reports', name: 'See stock and losses in analytics', description: 'What was made, bought, damaged and went missing, where and why. What that is worth also needs "See cost prices".', module: 'reports', since: 12, from: ['chain.view', 'analytics.view'], needs: ['analytics.view'] },
-  { key: 'analytics.export', area: 'Dashboard, analytics and reports', name: 'Save analytics to a file', description: 'Download the figures as an Excel or CSV file: only the parts this role can see. Each download is recorded.', module: 'reports', since: 3, needs: ['analytics.view'] },
+  { key: 'analytics.view', area: 'Dashboard, analytics and reports', name: 'View analytics', description: 'See business trends: orders, deliveries, on-time rate and costs over time.', module: 'analytics' },
+  { key: 'analytics.sales', area: 'Dashboard, analytics and reports', name: 'See orders in analytics', description: 'Orders over time and by branch. Order value also needs "See prices and totals".', module: 'analytics', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.deliveries', area: 'Dashboard, analytics and reports', name: 'See deliveries in analytics', description: 'Deliveries over time, and who is on time or late: branches, drivers and transport companies.', module: 'analytics', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.costs', area: 'Dashboard, analytics and reports', name: 'See costs in analytics', description: 'What deliveries cost over time, and the cost of each one.', module: 'analytics', since: 3, from: ['analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.stock', area: 'Dashboard, analytics and reports', name: 'See stock and losses in analytics', description: 'What was made, bought, damaged and went missing, where and why. What that is worth also needs "See cost prices".', module: 'analytics', since: 12, from: ['chain.view', 'analytics.view'], needs: ['analytics.view'] },
+  { key: 'analytics.export', area: 'Dashboard, analytics and reports', name: 'Save analytics to a file', description: 'Download the figures as an Excel or CSV file: only the parts this role can see. Each download is recorded.', module: 'analytics', since: 3, needs: ['analytics.view'] },
   { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
   { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
 
@@ -194,8 +194,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'alerts.configure', area: 'Notifications', name: 'Change notification rules', description: 'Choose what raises a notification and when.', module: 'alerts' },
 
   { key: 'ai.ask', area: 'AI', name: 'Ask Atlas', description: 'Ask questions about the business in plain words. Answers hold only what this role may see anyway. With an AI connected, the question and the figures behind the answer go to it.', module: 'assistant', since: 13, from: ['analytics.view'] },
-  { key: 'warnings.view', area: 'AI', name: 'See early warnings', description: 'What Atlas noticed in the records: losses that keep happening, rising costs, money never charged. Only the ones whose figures this role may see.', module: 'assistant', since: 13, from: ['analytics.view'] },
-  { key: 'warnings.manage', area: 'AI', name: 'Close early warnings', description: 'Write what was found and close a warning, or let Atlas look again.', module: 'assistant', since: 13, from: ['analytics.view', 'losses.approve'], needs: ['warnings.view'] },
+  { key: 'warnings.view', area: 'AI', name: 'See early warnings', description: 'What Atlas noticed in the records: losses that keep happening, rising costs, money never charged. Only the ones whose figures this role may see.', module: 'warnings', since: 13, from: ['analytics.view'] },
+  { key: 'warnings.manage', area: 'AI', name: 'Close early warnings', description: 'Write what was found and close a warning, or let Atlas look again.', module: 'warnings', since: 13, from: ['analytics.view', 'losses.approve'], needs: ['warnings.view'] },
   { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'], needs: ['private.prices'] },
   { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
 
@@ -203,12 +203,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
   { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
 
-  { key: 'processes.view', area: 'Plans and processes', name: 'View plans and processes', description: 'See how work is meant to go, and how far each plan is.', module: null },
-  { key: 'processes.manage', area: 'Plans and processes', name: 'Create and change processes', description: 'Write a process or ask for a change. Somebody else approves it before it is used.', module: null },
-  { key: 'processes.approve', area: 'Plans and processes', name: 'Approve processes and check steps', description: "Say yes or no to other people's changes, check finished steps, and switch a process on or off.", module: null },
-  { key: 'processes.start', area: 'Plans and processes', name: 'Make and share plans', description: 'Plan work with a target and a day, change it, share its progress with the customer, or cancel it.', module: null },
-  { key: 'processes.update', area: 'Plans and processes', name: 'Move plans along', description: 'Mark steps done or skipped, add notes, report problems and link records.', module: null },
-  { key: 'processes.export', area: 'Plans and processes', name: 'Save plans to a file', description: 'Download plans as an Excel or CSV file. Each download is recorded.', module: null, since: 11, needs: ['processes.view'] },
+  { key: 'processes.view', area: 'Plans and processes', name: 'View plans and processes', description: 'See how work is meant to go, and how far each plan is.', module: 'plans' },
+  { key: 'processes.manage', area: 'Plans and processes', name: 'Create and change processes', description: 'Write a process or ask for a change. Somebody else approves it before it is used.', module: 'plans' },
+  { key: 'processes.approve', area: 'Plans and processes', name: 'Approve processes and check steps', description: "Say yes or no to other people's changes, check finished steps, and switch a process on or off.", module: 'plans' },
+  { key: 'processes.start', area: 'Plans and processes', name: 'Make and share plans', description: 'Plan work with a target and a day, change it, share its progress with the customer, or cancel it.', module: 'plans' },
+  { key: 'processes.update', area: 'Plans and processes', name: 'Move plans along', description: 'Mark steps done or skipped, add notes, report problems and link records.', module: 'plans' },
+  { key: 'processes.export', area: 'Plans and processes', name: 'Save plans to a file', description: 'Download plans as an Excel or CSV file. Each download is recorded.', module: 'plans', since: 11, needs: ['processes.view'] },
 
   { key: 'billing.view', area: 'Atlas bills', name: 'View Atlas bills', description: 'See what this business pays for Atlas, its invoices, and get told when one is due.', module: null, from: ['settings.manage'], since: 2 },
   { key: 'billing.pay', area: 'Atlas bills', name: 'Tell Atlas about a payment', description: 'Say an Atlas invoice was paid, with the date and reference.', module: null, from: ['settings.manage'], since: 2 },

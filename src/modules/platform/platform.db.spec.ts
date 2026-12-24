@@ -20,7 +20,7 @@ import { BranchesService } from '../branches/branches.service';
 import { Branch } from '../branches/entities/branch.entity';
 import { EmployeesService } from '../employees/employees.service';
 import { Invitation } from '../employees/entities/invitation.entity';
-import { PRESETS } from '../settings/catalog';
+import { PACKS } from '../settings/catalog';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { SettingsService } from '../settings/settings.service';
@@ -88,7 +88,7 @@ describe('Platform admin', () => {
   let n = 0;
   const bringIn = async (change: Partial<CreateTenantDto> = {}) => {
     n++;
-    const dto = { name: `Business ${n}`, country: 'NG', setup: { packIds: [(await pack('Distributor')).id] }, admin: { fullName: 'Ada Okafor', email: `ada${n}@business.example.com` }, ...change };
+    const dto = { name: `Business ${n}`, country: 'NG', setup: { packIds: [(await pack('Supply chain')).id] }, admin: { fullName: 'Ada Okafor', email: `ada${n}@business.example.com` }, ...change };
     return { ...(await tenants.create(efe, dto as CreateTenantDto)), email: dto.admin.email };
   };
   const tokenIn = (html: string) => decodeURIComponent(/token=([^"]+)"/.exec(html)![1]);
@@ -141,10 +141,10 @@ describe('Platform admin', () => {
 
   describe('bringing in a business', () => {
     it('sets it up from its packs, together, and the first person to join is the owner with every permission', async () => {
-      const t = await bringIn({ setup: { packIds: [(await pack('Transport company')).id, (await pack('Retailer')).id] }, branding: { brandColor: '#7c3aed' } });
+      const t = await bringIn({ setup: { packIds: [(await pack('Logistics')).id, (await pack('Supply chain')).id] }, branding: { brandColor: '#7c3aed' } });
       expect(t.invitation).toMatchObject({ emailSent: true });
       expect(t.invitation).not.toHaveProperty('link');
-      expect(await on(t.id)).toEqual([...new Set([...PRESETS.transport, ...PRESETS.retailer])].sort());
+      expect(await on(t.id)).toEqual([...new Set([...PACKS[0].features, ...PACKS[1].features])].sort());
       expect((await settings.getOrganisation(t.id))).toMatchObject({ currency: 'NGN', brandColor: '#7c3aed', theme: 'glass' });
       expect(await tenants.get(t.id)).toMatchObject({ state: 'waiting', owner: null });
 
@@ -203,7 +203,7 @@ describe('Platform admin', () => {
 
     it('a plan holds back features, and "only new" keeps the old price and limits', async () => {
       const plan = await catalog.createPlan(efe, { name: 'Growth', price: 50000, maxUsers: 5, features: ['fleet', 'shipments'] });
-      const t = await bringIn({ setup: { packIds: [(await pack('Transport company')).id], planId: plan.id } });
+      const t = await bringIn({ setup: { packIds: [(await pack('Logistics')).id], planId: plan.id } });
       expect(await on(t.id)).toEqual(['fleet', 'shipments']);
       await catalog.updatePlan(efe, plan.id, { price: 80000, maxUsers: 3, features: null, applyTo: 'new' });
       expect(await tenants.get(t.id)).toMatchObject({ price: 50000, use: { maxUsers: 5 } });
@@ -215,7 +215,7 @@ describe('Platform admin', () => {
 
     it('themes come with the plan, or are given to one business; a look it loses comes back with the plan', async () => {
       const plan = await catalog.createPlan(efe, { name: 'Starter', price: 20000, themes: ['glass', 'clean'] });
-      const packIds = [(await pack('Distributor')).id];
+      const packIds = [(await pack('Supply chain')).id];
       expect(await code(bringIn({ setup: { packIds, planId: plan.id }, branding: { theme: 'tower' } }))).toBe('THEME_NOT_IN_PLAN');
       const t = await bringIn({ setup: { packIds, planId: plan.id }, branding: { theme: 'clean' } });
       const as = { ...efe, tenantId: t.id };
@@ -281,6 +281,45 @@ describe('Platform admin', () => {
       expect(await code(catalog.createPack(efe, { name: 'HAULAGE', features: [] }))).toBe('NAME_TAKEN');
     });
 
+    it('analytics goes on top of another pack, never alone', async () => {
+      const analytics = (await pack('Analytics')).id;
+      expect(await code(bringIn({ setup: { packIds: [analytics] } }))).toBe('ANALYTICS_ALONE');
+      const t = await bringIn({ setup: { packIds: [(await pack('Logistics')).id, analytics] } });
+      expect(await on(t.id)).toEqual(expect.arrayContaining(['analytics', 'assistant', 'fleet']));
+    });
+
+    it('the packs from before give way to the three, once, and nobody else changes', async () => {
+      const three = (await catalog.listPacks()).filter((p) => p.key);
+      const [had, own, bare] = [await bringIn(), await bringIn({ setup: { packIds: [], features: { reports: true, orders: true } } }), await bringIn({ setup: { packIds: [] } })];
+      const before = await db.getRepository(TenantSetup).find();
+      await db.getRepository(SectorPack).update(three.map((p) => p.id), { key: null });
+      await db.query(`UPDATE sector_packs SET name = name || ' before' WHERE id = ANY($1)`, [three.map((p) => p.id)]);
+      const old = await db.getRepository(SectorPack).save({ name: 'Transport company', features: ['customers', 'fleet', 'shipments', 'costs', 'reports', 'invoices'] });
+      const plan = await catalog.createPlan(efe, { name: 'Old plan', price: 1, features: ['fleet', 'shipments', 'reports'] });
+      await db.getRepository(TenantSetup).update({ tenantId: had.id }, { packIds: [old.id], planId: plan.id });
+      await db.query(`DELETE FROM tenant_modules WHERE module_key IN ('analytics','assistant','warnings','plans')`);
+      await db.transaction((m) => m.query(`UPDATE tenant_modules SET enabled = false WHERE tenant_id = $1`, [had.id]));
+      const kept = await on(own.id);
+      await catalog.onModuleInit();
+
+      const now = (await tenants.get(had.id)).setup.packIds;
+      expect(now).toEqual([(await pack('Logistics')).id, (await pack('Analytics')).id]);
+      expect(await on(had.id)).toEqual(['analytics', 'assistant', 'fleet', 'reports', 'shipments', 'warnings']); // what its plan allows, and the parts split off it
+      expect((await pack('Transport company')).status).toBe('retired');
+      expect(await on(own.id)).toEqual([...new Set([...kept, 'analytics', 'assistant', 'plans', 'warnings'])].sort());
+      expect(await on(bare.id)).toEqual(['plans']);
+
+      // Again, as on every start: nothing moves.
+      const after = await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: had.id });
+      await catalog.onModuleInit();
+      expect(await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: had.id })).toEqual(after);
+
+      // Back to where the other tests expect it.
+      await db.getRepository(TenantSetup).save(before);
+      await db.query(`DELETE FROM sector_packs WHERE key IS NOT NULL OR id = $1`, [old.id]);
+      for (const p of three) await db.getRepository(SectorPack).update(p.id, { key: p.key, name: p.name, position: p.position, features: p.features });
+    });
+
     it('a business from before packs existed keeps exactly what it had', async () => {
       const t = await bringIn();
       await db.getRepository(TenantSetup).delete({ tenantId: t.id });
@@ -288,7 +327,7 @@ describe('Platform admin', () => {
       await db.transaction((m) => settings.setModules(m, t.id, ['fleet', 'shipments', 'products'], null));
       await catalog.onModuleInit();
       const { setup } = await tenants.get(t.id);
-      expect(setup.packIds).toEqual([(await pack('Transport company')).id]);
+      expect(setup.packIds).toEqual([(await pack('Logistics')).id, (await pack('Analytics')).id]);
       await tenants.changeSetup(efe, t.id, setup); // worked out again from the setup: the same
       expect(await on(t.id)).toEqual(['fleet', 'products', 'shipments']);
     });
@@ -376,8 +415,8 @@ describe('Platform admin', () => {
     expect((await q({ status: 'waiting' })).data.every((r: any) => r.people === 0)).toBe(true);
     await db.query(`UPDATE refresh_tokens SET created_at = now() - interval '40 days' WHERE tenant_id = $1`, [t.id]);
     expect((await q({ status: 'quiet' })).data.map((r: any) => r.id)).toEqual([t.id]);
-    const byPack = await q({ packId: (await pack('Distributor')).id, sort: 'name', limit: 100 });
-    expect(byPack.total).toBe((await pack('Distributor')).tenants);
+    const byPack = await q({ packId: (await pack('Supply chain')).id, sort: 'name', limit: 100 });
+    expect(byPack.total).toBe((await pack('Supply chain')).tenants);
 
     const o = await tenants.overview();
     expect(o.active + o.quiet + o.waiting + o.suspended).toBe(o.total);
@@ -393,7 +432,7 @@ describe('Platform admin', () => {
 
   it('activity: says what changed by name, filters, and counts', async () => {
     const t = await bringIn({ name: 'Zobo 5% Drinks' });
-    const [food, plan] = [await pack('Distributor'), await catalog.createPlan(efe, { name: 'Steady', currency: 'NGN', price: 1000 } as any)];
+    const [food, plan] = [await pack('Supply chain'), await catalog.createPlan(efe, { name: 'Steady', currency: 'NGN', price: 1000 } as any)];
     await tenants.changeSetup(efe, t.id, { packIds: [food.id], planId: plan.id, features: {}, limits: { maxUsers: 9, themes: null } } as any);
     await tenants.changeSetup(efe, t.id, { packIds: [], planId: null, features: {}, limits: {} } as any);
     const page = { page: 1, limit: 25 };
@@ -401,7 +440,7 @@ describe('Platform admin', () => {
     expect(into.changes).toEqual(expect.arrayContaining([
       { label: 'Plan', from: 'No plan', to: 'Steady' }, { label: 'People limit', from: 'As its plan', to: '9' }, { label: 'Themes', from: 'As its plan', to: 'All' },
     ]));
-    expect(out.changes).toEqual(expect.arrayContaining([{ label: 'Sector packs', added: [], removed: ['Distributor'] }, { label: 'Plan', from: 'Steady', to: 'No plan' }]));
+    expect(out.changes).toEqual(expect.arrayContaining([{ label: 'Sector packs', added: [], removed: ['Supply chain'] }, { label: 'Plan', from: 'Steady', to: 'No plan' }]));
     expect((await activity.list({ ...page, q: '5% dr' })).data.every((e: any) => e.tenant === 'Zobo 5% Drinks')).toBe(true); // a % is just a character
     expect((await activity.list({ ...page, tenantId: t.id, until: '2020-01-01T00:00:00Z' })).total).toBe(0);
     const all = await activity.list({ ...page, tenantId: t.id });

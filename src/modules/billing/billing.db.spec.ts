@@ -73,7 +73,7 @@ describe('Billing', () => {
       const b = await business(0, { themes: ['glass'], scenePacks: ['city'], features: ['fleet'], addOns }, { extras: Object.keys(addOns), prices: { 'theme:tower': 4000 } });
       expect((await billing.accounts({ state: 'not_billed', q: b.name, page: 1, limit: 5 } as never)).total).toBe(1); // a free plan, but it has something to pay
       const next = async () => (await billing.account(b.id)).next;
-      expect(await next()).toMatchObject({ total: 9000, lines: [{ text: 'Reports', amount: 2000 }, { text: 'Night city 3D pack', amount: 3000 }, { text: 'Control Tower theme', amount: 4000 }] });
+      expect(await next()).toMatchObject({ total: 9000, lines: [{ text: 'Dashboard and reports', amount: 2000 }, { text: 'Night city 3D pack', amount: 3000 }, { text: 'Control Tower theme', amount: 4000 }] });
       const monthly = async () => ((await billing.summary()).money.find((m) => m.currency === 'NGN') as { monthly?: number } | undefined)?.monthly ?? 0;
       const before = await monthly();
       await start(b.id);

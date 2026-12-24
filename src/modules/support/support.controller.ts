@@ -119,9 +119,10 @@ export class NotificationsController {
     // A platform admin inside a business has their own bell for support.
     const replies = may.has('support.use') && !user.platform ? await this.support.unread(user, NEWEST) : null;
     const bills = may.has('billing.view') && !user.platform ? await this.billing.waiting(user.tenantId) : [];
-    const changes = may.has('processes.approve') && may.has('processes.view') ? await this.processes.waitingFor(user) : [];
+    const plans = await this.settings.isModuleEnabled(user.tenantId, 'plans');
+    const changes = plans && may.has('processes.approve') && may.has('processes.view') ? await this.processes.waitingFor(user) : [];
     const jobScope = may.get('processes.view');
-    const jobs = jobScope && (may.has('processes.update') || may.has('processes.approve')) ? await this.runs.needing(user.tenantId, jobScope, may.get('processes.approve') ?? null, user.userId) : [];
+    const jobs = plans && jobScope && (may.has('processes.update') || may.has('processes.approve')) ? await this.runs.needing(user.tenantId, jobScope, may.get('processes.approve') ?? null, user.userId) : [];
     const own = user.platform ? { total: 0, rows: [] } : await this.notices.unread(user.tenantId, user.userId, NEWEST);
     const items = [
       ...own.rows.map((x) => ({ id: x.id, kind: 'notice' as const, title: x.title, detail: x.detail, severity: 'info', at: x.createdAt, href: x.href })),

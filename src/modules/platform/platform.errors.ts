@@ -32,6 +32,7 @@ export const PlatformErrors = {
   personNotFound: () => new NotFoundException({ code: 'PERSON_NOT_FOUND', message: 'Person not found in this business.' }),
   personNotActive: (name: string) => new ConflictException({ code: 'PERSON_NOT_ACTIVE', message: `${name}'s account is deactivated.` }),
 
+  analyticsAlone: () => new BadRequestException({ code: 'ANALYTICS_ALONE', message: 'Analytics needs records to work on. Choose Logistics or Supply chain with it.' }),
   packNotFound: () => new NotFoundException({ code: 'PACK_NOT_FOUND', message: 'Sector pack not found.' }),
   planNotFound: () => new NotFoundException({ code: 'PLAN_NOT_FOUND', message: 'Plan not found.' }),
   retired: (name: string) => new ConflictException({ code: 'RETIRED', message: `${name} is retired, so it can't be given to a business.` }),

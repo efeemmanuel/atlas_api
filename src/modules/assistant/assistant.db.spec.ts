@@ -50,7 +50,7 @@ describe('Ask Atlas (real database)', () => {
   beforeEach(async () => {
     for (const e of [DayTotal, AssistantQuestion, Shipment, SalesInvoice, StockBalance]) await repo(e).createQueryBuilder().delete().execute();
     rights = new Map(ALL.map((k) => [k, 'all'] as [string, any]));
-    modules = new Set(['reports', 'assistant', 'products', 'customers', 'orders', 'inventory', 'invoices', 'shipments', 'fleet', 'costs', 'locations']);
+    modules = new Set(['reports', 'analytics', 'warnings', 'assistant', 'products', 'customers', 'orders', 'inventory', 'invoices', 'shipments', 'fleet', 'costs', 'locations']);
     connected = true; replies = []; asked = [];
     await sold(1, 1_250_000); await sold(400, 1);
   });
