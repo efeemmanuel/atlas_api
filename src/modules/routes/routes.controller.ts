@@ -2,7 +2,7 @@
  * Routes (signed in, under /api/v1): one vehicle, many stops. Part of the "Shipments" module.
  *
  *   GET  /routes, /routes/:id                                    shipments.view
- *   GET  /routes/waiting      POST /routes/preview, /routes      shipments.assign
+ *   GET  /routes/waiting      POST /routes/preview, /suggest, /routes   shipments.assign
  *   PUT  /routes/:id          POST /routes/:id/cancel            shipments.assign
  *   POST /routes/:id/dispatch                                    shipments.dispatch
  */
@@ -12,7 +12,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { ListRoutesQuery, PreviewRouteDto, SaveRouteDto, WaitingQuery } from './routes.dto';
+import { ListRoutesQuery, PreviewRouteDto, SaveRouteDto, SuggestRoutesDto, WaitingQuery } from './routes.dto';
 import { RoutesService, Sees } from './routes.service';
 
 @ApiTags('Routes')
@@ -40,6 +40,11 @@ export class RoutesController {
   @Post('preview') @RequirePermission('shipments.assign') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The best order, times, load and warnings. Saves nothing' })
   async preview(@CurrentUser() user: AuthUser, @Body() dto: PreviewRouteDto) {
     return this.routes.preview(user.tenantId, dto, await this.scope(user), await this.sees(user));
+  }
+
+  @Post('suggest') @RequirePermission('shipments.assign') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Which waiting deliveries to put together for a day, with which vehicle and driver, and why. Saves nothing' })
+  async suggest(@CurrentUser() user: AuthUser, @Body() dto: SuggestRoutesDto) {
+    return this.routes.suggest(user.tenantId, dto, await this.scope(user), await this.sees(user));
   }
 
   @Post() @RequirePermission('shipments.assign') @ApiOperation({ summary: 'Plan it: all the shipments go to this driver and vehicle' })

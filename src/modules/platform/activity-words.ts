@@ -74,6 +74,8 @@ const DID: Record<string, string> = {
   'process.adopted': 'started using the ready-made process {it}',
   'process_run.planned': 'planned {it} for later',
   'process_run.changed': 'changed the plan {it}',
+  'assistant.asked': 'asked Atlas a question',
+  'warning.handled': 'closed the early warning {it}',
   'route.planned': 'planned the route {it}',
   'route.changed': 'changed the route {it}',
   'route.cancelled': 'cancelled the route {it}',

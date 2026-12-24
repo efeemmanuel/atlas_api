@@ -46,6 +46,8 @@ export class Route extends TenantBaseEntity {
   @Column({ length: 10 }) source: 'traffic' | 'learned' | 'guess';
   @Column({ type: 'jsonb', nullable: true }) path: Point[] | null;
   @Column({ type: 'varchar', length: 500, nullable: true }) note: string | null;
+  /** Atlas put these deliveries together and somebody (createdBy) accepted it as it was. */
+  @Column({ default: false }) suggested: boolean;
   @Column({ name: 'created_by', type: 'uuid' }) createdBy: string;
   @Column({ name: 'cancelled_at', type: 'timestamptz', nullable: true }) cancelledAt: Date | null;
 }
