@@ -166,6 +166,7 @@ export class InventoryController {
   // ---------------------------------------------------------- goods receipts
 
   @Get('goods-receipts')
+  @RequireModule('stock_records')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Goods receipts, newest first' })
   async receiptsList(@CurrentUser() user: AuthUser, @Query() q: ListReceiptsQuery) {
@@ -173,6 +174,7 @@ export class InventoryController {
   }
 
   @Post('goods-receipts')
+  @RequireModule('stock_records')
   @RequirePermission(RECEIVE)
   @ApiOperation({ summary: 'Create a draft goods receipt (nothing in stock until posted)' })
   async receiptCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateReceiptDto) {
@@ -180,6 +182,7 @@ export class InventoryController {
   }
 
   @Get('goods-receipts/:id')
+  @RequireModule('stock_records')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One goods receipt with its lines' })
   async receiptGet(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -187,6 +190,7 @@ export class InventoryController {
   }
 
   @Patch('goods-receipts/:id')
+  @RequireModule('stock_records')
   @RequirePermission(RECEIVE)
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   @ApiConflictResponse({ description: 'RECEIPT_NOT_DRAFT' })
@@ -195,6 +199,7 @@ export class InventoryController {
   }
 
   @Post('goods-receipts/:id/post')
+  @RequireModule('stock_records')
   @RequirePermission(RECEIVE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Post the receipt: adds the stock' })
@@ -204,6 +209,7 @@ export class InventoryController {
   }
 
   @Post('goods-receipts/:id/void')
+  @RequireModule('stock_records')
   @RequirePermission('inventory.void')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Void: cancels a draft, or reverses a posted receipt' })
@@ -220,6 +226,7 @@ export class InventoryController {
   // ------------------------------------------------------------- adjustments
 
   @Get('stock-adjustments')
+  @RequireModule('stock_records')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Stock adjustments, newest first' })
   async adjustmentsList(@CurrentUser() user: AuthUser, @Query() q: ListAdjustmentsQuery) {
@@ -227,6 +234,7 @@ export class InventoryController {
   }
 
   @Post('stock-adjustments')
+  @RequireModule('stock_records')
   @RequirePermission(ADJUST)
   @ApiOperation({ summary: 'Count, damage, loss or found. Posted at once; stock never goes below zero.' })
   @ApiUnprocessableEntityResponse({ description: 'NEGATIVE_STOCK_NOT_ALLOWED' })
@@ -236,6 +244,7 @@ export class InventoryController {
   }
 
   @Get('stock-adjustments/:id')
+  @RequireModule('stock_records')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One adjustment with its lines' })
   async adjustmentGet(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -243,6 +252,7 @@ export class InventoryController {
   }
 
   @Get('adjustment-reasons')
+  @RequireModule('stock_records')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Adjustment reasons for this business (defaults created the first time)' })
   reasons(@CurrentUser() user: AuthUser) {
@@ -250,6 +260,7 @@ export class InventoryController {
   }
 
   @Post('adjustment-reasons')
+  @RequireModule('stock_records')
   @RequirePermission('settings.lists')
   @ApiOperation({ summary: 'Add an adjustment reason' })
   reasonCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateReasonDto) {
@@ -257,6 +268,7 @@ export class InventoryController {
   }
 
   @Patch('adjustment-reasons/:id')
+  @RequireModule('stock_records')
   @RequirePermission('settings.lists')
   @ApiOperation({ summary: 'Rename or switch off an adjustment reason' })
   reasonUpdate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateReasonDto) {

@@ -103,7 +103,8 @@ export class ProcessesService {
       params.push(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
       where += ` AND (p.name ILIKE $2 OR p.number ILIKE $2 OR p.description ILIKE $2)`;
     }
-    if (q.show === 'ready') where += ' AND p.is_active AND p.current_version_id IS NOT NULL';
+    if (q.show === 'ready' || q.show === 'plain') where += ' AND p.is_active AND p.current_version_id IS NOT NULL';
+    if (q.show === 'plain') where += ` AND NOT EXISTS (SELECT 1 FROM process_versions v, jsonb_array_elements(v.steps) s WHERE v.id = p.current_version_id AND s->>'goods' IS NOT NULL)`;
     if (q.show === 'waiting') where += ' AND w.id IS NOT NULL';
     if (q.show === 'off') where += ' AND NOT p.is_active';
     const from = `FROM processes p LEFT JOIN process_versions v ON v.id = p.current_version_id LEFT JOIN process_versions w ON w.process_id = p.id AND w.status = 'waiting' WHERE ${where}`;

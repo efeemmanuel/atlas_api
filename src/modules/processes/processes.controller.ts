@@ -25,7 +25,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, WaysQuery } from './process.dto';
+import { ActiveDto, CancelRunDto, ChangeRunDto, DecideDto, EstimateDto, LinkDto, ListProcessesQuery, ListRunsQuery, RecordsQuery, RunSummaryQuery, SaveProcessDto, StartRunDto, StepActionDto, PlacesQuery, WaysQuery } from './process.dto';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 
@@ -133,6 +133,13 @@ export class RunsController {
   @ApiOperation({ summary: "How a plan can go: the business's own processes and the ready-made ones" })
   ways(@CurrentUser() user: AuthUser, @Query() q: WaysQuery) {
     return this.processes.ways(user.tenantId, q.q, q.limit);
+  }
+
+  @Get('places')
+  @RequirePermission('processes.view')
+  @ApiOperation({ summary: 'Warehouses goods of a process can come into or go to: names only, also for people who may not open warehouses' })
+  async places(@CurrentUser() user: AuthUser, @Query() q: PlacesQuery) {
+    return this.runs.places(user.tenantId, q, q.mine ? await this.access.requireScope(user, 'processes.start') : 'all');
   }
 
   @Post('estimate')

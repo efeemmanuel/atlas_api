@@ -38,21 +38,21 @@ export class ProtectionController {
   }
 
   @Get('losses')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @ApiOperation({ summary: 'Reported damage, losses and finds, newest first' })
   list(@CurrentUser() user: AuthUser, @Query() q: ListLossesQuery) {
     return this.losses.list(user, q);
   }
 
   @Get('losses/summary')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @ApiOperation({ summary: 'How many wait for you, are open, and were decided in the last 30 days' })
   summary(@CurrentUser() user: AuthUser, @Query() q: LossSummaryQuery) {
     return this.losses.summary(user, q.branchId);
   }
 
   @Post('losses/photos')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @RequirePermission('inventory.adjust')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PHOTO_BYTES + 1, files: 1 } }))
   @ApiConsumes('multipart/form-data')
@@ -63,7 +63,7 @@ export class ProtectionController {
   }
 
   @Post('losses')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @RequirePermission('inventory.adjust')
   @ApiOperation({ summary: 'Report damage, a loss or goods found. Stock changes only when somebody else approves' })
   async report(@CurrentUser() user: AuthUser, @Body() dto: ReportLossDto) {
@@ -71,14 +71,14 @@ export class ProtectionController {
   }
 
   @Get('losses/:id')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @ApiOperation({ summary: 'One report, and what you can do about it' })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.losses.get(user, id);
   }
 
   @Get('losses/:id/photos/:photoId')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @Header('Cache-Control', 'private, max-age=3600')
   @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({ summary: 'A photo of a report' })
@@ -88,7 +88,7 @@ export class ProtectionController {
   }
 
   @Post('losses/:id/confirm')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'You looked at the goods: is it true or not' })
   confirm(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmLossDto) {
@@ -96,7 +96,7 @@ export class ProtectionController {
   }
 
   @Post('losses/:id/decide')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Approve (stock changes) or refuse (what was held is free again)' })
   decide(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecideLossDto) {
@@ -104,7 +104,7 @@ export class ProtectionController {
   }
 
   @Post('losses/:id/cancel')
-  @RequireModule('inventory')
+  @RequireModule('stock_records')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Take back your own report, until somebody confirmed it' })
   cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {

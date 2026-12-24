@@ -15,6 +15,10 @@ const may = (held: Held, permission: string, branchId: string) => { const s = he
 const blindTo = (user: AuthUser, held: Held, run: Pick<ProcessRun, 'startedBy'>, c: Pick<ProcessCount, 'kind' | 'status' | 'branchId'>) =>
   c.status === 'open' && may(held, 'processes.count', c.branchId) && !(c.kind === 'in' && run.startedBy === user.userId);
 
+/** Counts, but neither approves nor closes: until a process is closed, such a person learns no number but their own. */
+export const onlyCounts = (user: AuthUser, held: Held, run: Pick<ProcessRun, 'branchId' | 'status' | 'startedBy'>) =>
+  (run.status === 'planned' || run.status === 'running') && run.startedBy !== user.userId && may(held, 'processes.count', run.branchId) && !may(held, 'processes.approve', run.branchId) && !may(held, 'processes.close', run.branchId);
+
 export async function goodsView(m: EntityManager | DataSource, user: AuthUser, run: ProcessRun, held: Held, steps: ProcessRunStep[]) {
   if (!run.hasGoods) return null;
   const T = run.tenantId;
@@ -41,10 +45,16 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
 
   const hidden = shown.filter((c) => blindTo(user, held, run, c));
   const hides = (...kinds: CountKind[]) => hidden.some((c) => kinds.includes(c.kind));
+  const only = onlyCounts(user, held, run);
+  /** What was counted before tells what should be there now, so it is kept back too. */
+  const secret = only || hides('count', 'arrive') || (hides('in') && !book.length);
+  const orderFor = (o: any) => (only || hidden.some((c) => c.orderId === o.id) ? { ...o, stillToGo: null, more: o.stillToGo > 0 } : { ...o, more: o.stillToGo > 0 });
   const step = (c: ProcessCount) => steps.find((s) => s.id === c.stepId);
 
   const sheets = shown.map((c) => {
-    const blind = hidden.includes(c);
+    // Whoever approved it knows it already.
+    const masked = only || (secret && c.status === 'approved' && c.approvedBy !== user.userId);
+    const blind = hidden.includes(c) || masked;
     const knows = (c.kind === 'in' && run.startedBy === user.userId) || (c.kind === 'arrive' && counts.some((x) => x.kind === 'send' && x.recordId === c.recordId && x.countedBy === user.userId));
     const settled = c.status === 'approved';
     const worth = settled && c.kind !== 'out' && c.kind !== 'send' && held.has('private.costs') ? c.lines.reduce<number | null>((n, l) => {
@@ -52,9 +62,9 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
       return gapOf(l) >= 0 ? n : cost == null || n === null ? null : n - gapOf(l) * cost;
     }, 0) : undefined;
     return {
-      id: c.id, stepId: c.stepId, step: step(c)?.name ?? '', kind: c.kind, status: c.status, place: place(c.locationId), other: place(c.otherLocationId), order: orders.find((o: any) => o.id === c.orderId) ?? null, note: c.note,
-      lines: c.lines.map((l) => ({ ...l, expected: blind ? null : l.expected, gap: blind || l.counted === null ? null : gapOf(l) })),
-      countedBy: name(c.countedBy), countedAt: c.countedAt, approvedBy: name(c.approvedBy), approvedAt: c.approvedAt, gapReason: c.gapReason, payer: c.payer, payerName: c.payerName, payAmount: c.payAmount, paidAt: c.paidAt, worth,
+      id: c.id, stepId: c.stepId, step: step(c)?.name ?? '', kind: c.kind, status: c.status, place: place(c.locationId), other: place(c.otherLocationId), order: orders.filter((o: any) => o.id === c.orderId).map(orderFor)[0] ?? null, note: c.note,
+      lines: c.lines.map((l) => ({ ...l, expected: blind ? null : l.expected, ...(masked && c.countedBy !== user.userId && { counted: null, entries: undefined }), gap: blind || l.counted === null ? null : gapOf(l) })),
+      countedBy: name(c.countedBy), countedAt: c.countedAt, approvedBy: name(c.approvedBy), approvedAt: c.approvedAt, ...(masked ? { gapReason: null, payer: null, payerName: null, payAmount: null, paidAt: null } : { gapReason: c.gapReason, payer: c.payer, payerName: c.payerName, payAmount: c.payAmount, paidAt: c.paidAt, worth }),
       record: c.recordId && c.recordType ? { type: c.recordType, id: c.recordId, number: documents.find((d: any) => d.id === c.recordId)?.number ?? '' } : null,
       // The numbers of an earlier count would give away what was wrong with it.
       rounds: c.rounds.map((r) => ({ by: name(r.by), at: r.at, sentBackBy: name(r.sentBackBy), why: r.why, lines: blind ? [] : r.lines })),
@@ -65,13 +75,13 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
         approve: c.status === 'counted' && may(held, 'processes.approve', c.branchId) && (c.countedBy !== user.userId || soloApprove),
         own: c.status === 'counted' && c.countedBy === user.userId && !soloApprove,
         drop: (c.kind === 'send' || c.kind === 'out') && (c.status === 'open' || c.status === 'counted') && may(held, 'processes.update', run.branchId),
-        pay: settled && !!c.payer && c.payer !== 'business' && may(held, 'processes.close', run.branchId),
+        pay: settled && !masked && !!c.payer && c.payer !== 'business' && may(held, 'processes.close', run.branchId),
       },
     };
   });
 
   // Every product's way through the process. Hidden while this person could still count what is there.
-  const flow = hides('count', 'arrive') || (hides('in') && !book.length) ? null : [...new Map(book.map((b: any) => [b.productId, b])).values()].map((p: any) => {
+  const flow = secret ? null : [...new Map(book.map((b: any) => [b.productId, b])).values()].map((p: any) => {
     const of = (...kinds: string[]) => round3(book.filter((b: any) => b.productId === p.productId && kinds.includes(b.kind)).reduce((n: number, b: any) => n + b.quantity, 0));
     const inCounts = (kinds: CountKind[], f: (l: ProcessCount['lines'][number]) => number) => round3(shown.filter((c) => c.status === 'approved' && kinds.includes(c.kind)).flatMap((c) => c.lines).filter((l) => l.productId === p.productId).reduce((n, l) => n + f(l), 0));
     const lost = (l: ProcessCount['lines'][number]) => Math.max(0, -gapOf(l));
@@ -83,11 +93,15 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
     };
   });
   const going = run.status === 'running';
+  /** What is where, so goods can be moved on. Without the amounts while those are hidden. */
+  const here = places.map((x: any) => ({ id: x.id, name: x.name, goods: [...new Map(book.map((b: any) => [b.productId, b])).values()].map((p: any) => ({
+    productId: p.productId, name: p.name, unit: p.unit, quantity: round3(book.filter((b: any) => b.productId === p.productId && b.locationId === x.id).reduce((n: number, b: any) => n + b.quantity, 0)),
+  })).filter((g) => g.quantity > 0).map((g) => ({ ...g, quantity: flow ? g.quantity : null })) })).filter((x: any) => x.goods.length);
   return {
-    comesFrom: run.comesFrom, supplier: supplier ?? null, sheets, flow, orders,
-    joins: joins.map((j: any) => ({ id: j.id, number: j.number, title: j.title, from: j.kind === 'joined', quantity: j.quantity })),
+    comesFrom: run.comesFrom, supplier: supplier ?? null, sheets, flow, here, orders: orders.map(orderFor),
+    joins: joins.map((j: any) => ({ id: j.id, number: j.number, title: j.title, from: j.kind === 'joined', quantity: secret ? null : j.quantity })),
     closedBy: name(run.closedBy),
-    hidesPlanned: hides('in'),
+    hidesPlanned: only || hides('in'),
     you: {
       open: run.status === 'planned' && may(held, 'processes.open', run.branchId) && (run.startedBy !== user.userId || !(await othersCan(m, T, user.userId, 'processes.open', run.branchId))),
       ownDraft: run.status === 'planned' && run.startedBy === user.userId,

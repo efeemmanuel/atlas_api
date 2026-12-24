@@ -51,7 +51,7 @@ export class GoodsService {
   // =================================================================== counting
 
   async count(user: AuthUser, runId: string, countId: string, dto: CountDto) {
-    const tell = await this.db.transaction(async (m) => {
+    await this.db.transaction(async (m) => {
       const { run, c } = await this.lock(m, user, runId, countId, 'processes.count');
       if (c.status !== 'open') throw ProcessErrors.notNow();
       // Whoever wrote down what should come already knows the answer; whoever counted the goods away does too.
@@ -81,10 +81,7 @@ export class GoodsService {
       const step = await m.findOneByOrFail(ProcessRunStep, { id: c.stepId });
       await this.runs.note(m, run, 'counted', step.name, dto.note ?? null, user.userId);
       await this.runs.log(m, user, 'process_run.counted', run, { step: step.name, lines: lines.map((l) => `${l.counted} ${l.unit} ${l.name}`) });
-      const approvers = (await holdersOf(m, user.tenantId, 'processes.approve', c.branchId)).map((p) => p.id).filter((id) => id !== user.userId);
-      return () => this.notices.tell(user.tenantId, approvers, { title: `A count waits for approval: ${run.title}`, detail: `${step.name}, ${run.number}`, href: `/plans/${run.id}` });
     });
-    await tell();
     return this.seen(user, runId);
   }
 

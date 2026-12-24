@@ -199,7 +199,7 @@ export class PlatformCatalogService implements OnModuleInit {
       await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`); // two servers may start together
       if (!(await m.exists(SectorPack, { where: { key: Not(IsNull()) } }))) {
         // These were part of others until now, so everybody keeps them: businesses, and what plans allow.
-        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
+        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', ''], ['stock_records', 'inventory']];
         for (const [added, of] of split) {
           await m.query(`UPDATE plans SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
           await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);

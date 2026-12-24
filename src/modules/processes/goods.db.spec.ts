@@ -173,7 +173,10 @@ describe('Goods of a process (real database)', () => {
     expect(JSON.stringify(seen)).not.toMatch(/[: "]100[,}. "]/); // nowhere else either
     await expect(count(r, 98, tunde)).rejects.toMatchObject(code('KNOWS_THE_NUMBER'));
     await expect(count(r, 9.5)).rejects.toBeDefined();
+    const waits = async (u: any) => (await runs.counting(u, 'all', 'all')).map((x) => x.status);
+    expect([await waits(bisi), await waits(tunde)]).toEqual([['open'], []]);
     r = await count(r, 98);
+    expect([await waits(bisi), await waits(tunde)]).toEqual([[], ['counted']]);
     expect(await onHand(lagos)).toBe(0); // nothing moves before somebody approves
     await expect(agree(r, {}, bisi)).rejects.toMatchObject(code('OWN_COUNT'));
     await expect(agree(r)).rejects.toMatchObject(code('REASON_NEEDED'));
@@ -351,5 +354,32 @@ describe('Goods of a process (real database)', () => {
     expect((await runs.cancel(ada, d.id, 'Written twice', 'all')).status).toBe('cancelled');
     const r = await opened(5);
     await expect(runs.change(ada, r.id, { title: 'More rice', locationId: lagos.id, goods: [{ productId: rice.id, planned: 9 }] } as any, 'all')).rejects.toMatchObject(code('GOODS_FIXED'));
+  });
+
+  it('who only counts learns no number but their own, until it is closed', async () => {
+    const ngozi = { ...bisi, userId: randomUUID() };
+    held.set(ngozi.userId, new Map(['processes.view', 'processes.count', 'orders.view'].map((k) => [k, 'all' as const])));
+    const looks = async (id: string) => JSON.stringify(await runs.get(ngozi, id, 'all'));
+    const d = await draft(731);
+    expect(await looks(d.id)).not.toContain('731');
+    let r = await runs.begin(ada, d.id, 'all');
+    r = await both(r, 729, { gapReason: 'Two not on the truck', payer: 'supplier', payerName: 'Kano Rice Mill', payAmount: 5000 });
+    expect(await looks(r.id)).not.toMatch(/731|729|Kano/); // the next step expects 729
+    r = await goods.count(ngozi, r.id, sheet(r).id, { lines: [{ productId: rice.id, quantity: 729 }] });
+    expect(r.counting!.sheets.at(-1)!.lines[0]).toMatchObject({ counted: 729, expected: null, gap: null });
+    r = await agree(await runs.get(ada, r.id, 'all'));
+    r = await step(r, 'skip', 'It stays here');
+    await link(r, await order(312));
+    r = await runs.get(ada, r.id, 'all');
+    const mine = await runs.get(ngozi, r.id, 'all');
+    expect([mine.counting!.flow, mine.goods[0].planned, mine.counting!.orders[0].stillToGo]).toEqual([null, null, null]);
+    expect(JSON.stringify(mine)).not.toContain('312');
+    expect((await runs.list(ngozi, { page: 1, limit: 20 } as any, 'all')).data.find((x: any) => x.id === r.id)!.goods[0].planned).toBeNull();
+    expect(r.counting!.flow).toMatchObject([{ came: 729 }]); // whoever approves sees it
+    r = await both(r, 312);
+    r = await step(r, 'done');
+    r = await both(r, 417);
+    r = await goods.close(ada, r.id, null);
+    expect((await runs.get(ngozi, r.id, 'all')).counting!.flow).toMatchObject([{ expected: 731, came: 729, out: 312, left: 417 }]);
   });
 });

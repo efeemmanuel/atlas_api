@@ -63,8 +63,8 @@ export class ListProcessesQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;
 
-  @ApiPropertyOptional({ enum: ['ready', 'waiting', 'off'] }) @IsOptional() @IsIn(['ready', 'waiting', 'off'])
-  show?: 'ready' | 'waiting' | 'off';
+  @ApiPropertyOptional({ enum: ['ready', 'plain', 'waiting', 'off'], description: 'plain: ready, and without goods to count' }) @IsOptional() @IsIn(['ready', 'plain', 'waiting', 'off'])
+  show?: 'ready' | 'plain' | 'waiting' | 'off';
 
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   page: number = 1;
@@ -125,7 +125,7 @@ export class EstimateDto {
 }
 
 export class StartRunDto extends EstimateDto {
-  @ApiProperty({ example: 'Rice for Mama Ngozi' }) @IsString() @MinLength(2, { message: 'Give the plan a name.' }) @MaxLength(150) @Transform(trim)
+  @ApiProperty({ example: 'Rice for Mama Ngozi' }) @IsString() @MinLength(2, { message: 'Give the process a name.' }) @MaxLength(150) @Transform(trim)
   title: string;
 
   @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsUUID()
@@ -151,6 +151,13 @@ export class WaysQuery {
   q?: string;
   @ApiPropertyOptional({ default: 30, maximum: 30 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(30)
   limit: number = 30;
+}
+
+export class PlacesQuery extends WaysQuery {
+  @ApiPropertyOptional({ enum: ['true'], description: 'Only where this person may start a process' }) @IsOptional() @IsIn(['true'])
+  mine?: 'true';
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
 }
 
 export const STEP_ACTIONS = ['done', 'check', 'send_back', 'skip', 'reopen', 'problem', 'solved', 'note'] as const;

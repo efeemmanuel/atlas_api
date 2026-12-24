@@ -16,11 +16,11 @@ import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
 import { SettingsService } from '../settings/settings.service';
 import { actualsOf, Facts, factsOf, shipmentsOf } from './facts';
-import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
+import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, PlacesQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
 import { LinkType, PlannedGoods, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion, RunEventKind, StepDef } from './process.entity';
 import { openCounts } from './goods.book';
 import { ProcessCount, ProcessGoods } from './goods.entity';
-import { goodsView } from './goods.view';
+import { goodsView, onlyCounts } from './goods.view';
 import { ProcessErrors } from './processes.errors';
 import { PlansService, TimedStep } from './plans.service';
 import { namesOf, othersCan, othersCanApprove, ProcessesService } from './processes.service';
@@ -31,7 +31,7 @@ const RECORDS: Record<LinkType, { table: string; permission: string; module: str
   order: { table: 'orders', permission: 'orders.view', module: 'orders', branches: ['branch_id'], lines: ['order_lines', 'order_id', 'quantity'] },
   shipment: { table: 'shipments', permission: 'shipments.view', module: 'shipments', branches: ['branch_id'], lines: ['shipment_lines', 'shipment_id', 'quantity_planned'] },
   transfer: { table: 'transfers', permission: 'transfers.view', module: 'transfers', branches: ['source_branch_id', 'destination_branch_id'], lines: ['transfer_lines', 'transfer_id', 'quantity_requested'] },
-  goods_receipt: { table: 'goods_receipts', permission: 'inventory.view', module: 'inventory', branches: ['branch_id'] },
+  goods_receipt: { table: 'goods_receipts', permission: 'inventory.view', module: 'stock_records', branches: ['branch_id'] },
   production: { table: 'production_receipts', permission: 'production.view', module: 'production', branches: ['branch_id'] },
   handover: { table: 'handovers', permission: 'handovers.make', module: 'production', branches: ['branch_id'], only: `stage::text = 'production'` },
 };
@@ -93,8 +93,8 @@ export class RunsService {
       params,
     );
     // How many should come isn't told to whoever may still count them.
-    const counts = (await this.access.getAccess(tenantId, user.userId)).has('processes.count');
-    const rows = data.map(({ comingIn, startedBy, ...r }: any) => ({ ...r, goods: comingIn && counts && startedBy !== user.userId ? r.goods.map((g: PlannedGoods) => ({ ...g, planned: null })) : r.goods }));
+    const held = await this.access.getAccess(tenantId, user.userId), counts = held.has('processes.count');
+    const rows = data.map(({ comingIn, startedBy, ...r }: any) => ({ ...r, goods: (comingIn && counts && startedBy !== user.userId) || onlyCounts(user, held, { ...r, startedBy }) ? r.goods.map((g: PlannedGoods) => ({ ...g, planned: null })) : r.goods }));
     return { data: rows, total, page: q.page, limit: q.limit };
   }
 
@@ -106,11 +106,18 @@ export class RunsService {
     if (q.show) where.push(SHOW[q.show]);
     const from = `FROM process_counts c JOIN process_runs r ON r.id = c.run_id JOIN process_run_steps s ON s.id = c.step_id JOIN organisation_settings os ON os.tenant_id = r.tenant_id CROSS JOIN LATERAL jsonb_array_elements(c.lines) l WHERE c.status = 'approved' AND ${where.join(' AND ')}`;
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
-    const data = await this.db.query(
-      `SELECT r.number, r.title, s.name AS step, c.branch_id AS "branchId", c.location_id AS "locationId", (SELECT number FROM orders WHERE id = c.order_id AND tenant_id = c.tenant_id) AS "order", l->>'name' AS product, l->>'unit' AS unit, (l->>'expected')::float8 AS expected, (l->>'counted')::float8 AS counted,
+    const rows: { countId: string; gap: number; reason: string | null; payer: string | null }[] = await this.db.query(
+      `SELECT c.id AS "countId", r.number, r.title, s.name AS step, c.branch_id AS "branchId", c.location_id AS "locationId", (SELECT number FROM orders WHERE id = c.order_id AND tenant_id = c.tenant_id) AS "order", l->>'name' AS product, l->>'unit' AS unit, (l->>'expected')::float8 AS expected, (l->>'counted')::float8 AS counted,
               round((l->>'counted')::numeric - (l->>'expected')::numeric, 3)::float8 AS gap, (SELECT full_name FROM users WHERE id = c.counted_by) AS "countedBy", c.counted_at AS "countedAt", (SELECT full_name FROM users WHERE id = c.approved_by) AS "approvedBy", c.approved_at AS "approvedAt",
               jsonb_array_length(c.rounds) + 1 AS times, c.gap_reason AS reason, c.payer, c.payer_name AS "payerName", c.pay_amount::float8 AS "payAmount", c.paid_at AS "paidAt"
          ${from} ORDER BY c.approved_at DESC, c.id, l->>'name' LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
+    // Reason and payer belong to what differs, never to goods that were all there. One amount covers a whole count, so it is written once.
+    const paid = new Set<string>();
+    const data = rows.map(({ countId, ...x }) => {
+      const first = x.gap < 0 && !paid.has(countId);
+      if (first) paid.add(countId);
+      return { ...x, ...(!x.gap && { reason: null }), ...(x.gap >= 0 && { payer: null, payerName: null, paidAt: null }), ...(!first && { payAmount: null }) };
+    });
     return { data, total, page: q.page, limit: q.limit };
   }
 
@@ -118,7 +125,7 @@ export class RunsService {
     const { params, where } = this.filter(tenantId, scope, branchId);
     const [row] = await this.db.query(
       `SELECT count(*) FILTER (WHERE r.status = 'planned')::int AS planned, count(*) FILTER (WHERE r.status = 'running')::int AS running, count(*) FILTER (WHERE ${LATE})::int AS late, count(*) FILTER (WHERE ${PROBLEM})::int AS problem,
-              count(*) FILTER (WHERE ${CHECKING})::int AS checking, count(*) FILTER (WHERE r.status = 'done' AND r.finished_at > now() - interval '30 days')::int AS "done30"
+              count(*) FILTER (WHERE ${CHECKING})::int AS checking, count(*) FILTER (WHERE ${COUNTS('open')})::int AS "toCount", count(*) FILTER (WHERE ${COUNTS('counted')})::int AS "toApprove", count(*) FILTER (WHERE r.status = 'done' AND r.finished_at > now() - interval '30 days')::int AS "done30"
          FROM process_runs r JOIN organisation_settings os ON os.tenant_id = r.tenant_id WHERE ${where.join(' AND ')}`,
       params,
     );
@@ -126,6 +133,21 @@ export class RunsService {
   }
 
   /** For the bell: problems and steps to check, in the branches this person may act in. */
+  /** For the bell: counts this person can make, or approve. */
+  async counting(user: AuthUser, count: BranchScope | null, approve: BranchScope | null): Promise<{ id: string; countId: string; title: string; step: string; status: string; at: Date }[]> {
+    if (!count && !approve) return [];
+    const branches = (s: BranchScope | null) => (s === 'all' ? null : (s ?? []));
+    return this.db.query(
+      `SELECT r.id, c.id AS "countId", r.title, s.name AS step, c.status, c.updated_at AS at FROM process_counts c JOIN process_runs r ON r.id = c.run_id JOIN process_run_steps s ON s.id = c.step_id
+        WHERE c.tenant_id = $1 AND r.status = 'running' AND (
+              (c.status = 'open' AND ($3::uuid[] IS NULL OR c.branch_id = ANY($3)) AND NOT (c.kind = 'in' AND r.started_by IS NOT DISTINCT FROM $2)
+                AND NOT (c.kind = 'arrive' AND EXISTS (SELECT 1 FROM process_counts x WHERE x.run_id = c.run_id AND x.kind = 'send' AND x.record_id = c.record_id AND x.counted_by = $2)))
+           OR (c.status = 'counted' AND c.counted_by IS DISTINCT FROM $2 AND ($4::uuid[] IS NULL OR c.branch_id = ANY($4))))
+        ORDER BY c.updated_at DESC LIMIT 20`,
+      [user.tenantId, user.userId, branches(count), branches(approve)],
+    );
+  }
+
   async needing(tenantId: string, scope: BranchScope, checks: BranchScope | null, userId: string): Promise<{ id: string; stepId: string; title: string; step: string; problem: string | null; at: Date }[]> {
     return this.db.query(
       `SELECT r.id, x.id AS "stepId", r.title, x.name AS step, x.problem, coalesce(x.problem_at, x.done_at, x.updated_at) AS at
@@ -163,7 +185,7 @@ export class RunsService {
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
       hasGoods: run.hasGoods, counting: goods,
-      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), productId: g.productId, name: g.name })),
+      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), ...(goods && !goods.flow && { made: null, received: null, left: null, delivered: null }), productId: g.productId, name: g.name })),
       steps: steps.map((s) => ({
         id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, goods: s.goods, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
         doneBy: name(s.doneBy), automatic: s.automatic, problem: s.problem, problemAt: s.problemAt,
@@ -174,7 +196,7 @@ export class RunsService {
       /** What drives for it: linked, or of a linked order or transfer. */
       shipments,
       links: links.map((l) => ({ id: l.id, recordType: l.recordType, recordId: l.recordId, label: l.label })),
-      history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: hides && e.kind === 'changed' ? null : e.note, by: name(e.actorId), at: e.at })),
+      history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: (hides && e.kind === 'changed') || (goods && !goods.flow && e.kind === 'approved') ? null : e.note, by: name(e.actorId), at: e.at })),
       shareUrl: run.shareToken && this.shareUrl(run.shareToken),
     };
   }
@@ -338,6 +360,13 @@ export class RunsService {
     await this.note(m, run, 'started', null, null, user?.userId ?? null);
     if (user) await this.log(m, user, 'process_run.started', run);
     await this.moveOn(m, run, (await factsOf(m, [run.id])).get(run.id));
+  }
+
+  /** Any warehouse of the business: goods can go to another branch, which counts what arrives. */
+  async places(tenantId: string, { q = '', branchId, limit }: PlacesQuery, scope: 'all' | string[]): Promise<{ data: { id: string; name: string; code: string; branchId: string }[] }> {
+    return { data: await this.db.query(
+      `SELECT id, name, code, branch_id AS "branchId" FROM locations WHERE tenant_id = $1 AND status = 'active' AND ($2::uuid IS NULL OR branch_id = $2) AND (name ILIKE $3 OR code ILIKE $3) AND ($5::uuid[] IS NULL OR branch_id = ANY($5)) ORDER BY name, id LIMIT $4`,
+      [tenantId, branchId ?? null, `%${q.replace(/[\\%_]/g, '\\$&')}%`, limit, scope === 'all' ? null : scope]) };
   }
 
   private async version(m: EntityManager, p: Process) {

@@ -123,16 +123,18 @@ export class NotificationsController {
     const changes = plans && may.has('processes.approve') && may.has('processes.view') ? await this.processes.waitingFor(user) : [];
     const jobScope = may.get('processes.view');
     const jobs = plans && jobScope && (may.has('processes.update') || may.has('processes.approve')) ? await this.runs.needing(user.tenantId, jobScope, may.get('processes.approve') ?? null, user.userId) : [];
+    const counts = plans && jobScope ? await this.runs.counting(user, may.get('processes.count') ?? null, may.get('processes.approve') ?? null) : [];
     const own = user.platform ? { total: 0, rows: [] } : await this.notices.unread(user.tenantId, user.userId, NEWEST);
     const items = [
       ...own.rows.map((x) => ({ id: x.id, kind: 'notice' as const, title: x.title, detail: x.detail, severity: 'info', at: x.createdAt, href: x.href })),
       ...(alerts?.data ?? []).map((a) => ({ id: a.id, kind: 'alert' as const, title: a.title, detail: a.message, severity: a.severity as string, at: a.openedAt })),
       ...(replies?.rows ?? []).map((r) => ({ id: r.id, kind: 'support' as const, title: `Atlas replied to ${r.number}`, detail: r.subject, severity: 'info', at: r.lastMessageAt })),
       ...bills.map((b) => ({ id: b.id, kind: 'bill' as const, title: b.overdue ? `Atlas bill ${b.number} is late` : `Atlas bill ${b.number} is due soon`, detail: `${cash(b.left, b.currency)} to pay`, severity: b.overdue ? 'critical' : 'info', at: b.overdue ? new Date(`${b.dueOn}T23:59:59Z`) : b.createdAt })),
-      ...changes.map((c) => ({ id: c.processId, kind: 'process' as const, title: c.version === 1 ? 'A new process needs approval' : 'A change to a process needs approval', detail: c.name, severity: 'info', at: c.at })),
+      ...changes.map((c) => ({ id: c.processId, kind: 'process' as const, title: c.version === 1 ? 'A new template needs approval' : 'A change to a template needs approval', detail: c.name, severity: 'info', at: c.at })),
       ...jobs.map((j) => ({ id: j.id, kind: 'job' as const, title: j.problem ? `Problem: ${j.title}` : `Step to check: ${j.title}`, detail: j.problem ? `${j.step}: ${j.problem}` : j.step, severity: j.problem ? 'critical' : 'info', at: j.at })),
+      ...counts.map((c) => ({ id: c.id, kind: 'job' as const, title: `${c.status === 'open' ? 'Goods to count' : 'Count to approve'}: ${c.title}`, detail: c.step, severity: 'info', at: c.at })),
     ].sort((a, b) => +new Date(b.at) - +new Date(a.at));
-    return { count: own.total + (alerts?.total ?? 0) + (replies?.total ?? 0) + bills.length + changes.length + jobs.length, items: items.slice(0, NEWEST) };
+    return { count: own.total + (alerts?.total ?? 0) + (replies?.total ?? 0) + bills.length + changes.length + jobs.length + counts.length, items: items.slice(0, NEWEST) };
   }
 
   @Post('read') @HttpCode(HttpStatus.OK)

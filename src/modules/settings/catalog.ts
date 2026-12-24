@@ -18,6 +18,8 @@ export const MODULES: ModuleDef[] = [
   { key: 'locations', name: 'Warehouses', requires: [] },
   { key: 'inventory', name: 'Inventory', requires: ['products', 'locations'] },
   { key: 'counts', name: 'Stock counts', requires: ['inventory'] },
+  // In no pack: a process counts goods in and out by itself. For a business that also wants these as records of their own.
+  { key: 'stock_records', name: 'Separate stock records', requires: ['inventory'] },
   { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
   { key: 'orders', name: 'Orders', requires: ['customers', 'products'] },
@@ -28,7 +30,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
-  { key: 'plans', name: 'Plans and work steps', requires: [] },
+  { key: 'plans', name: 'Processes', requires: [] },
   { key: 'reports', name: 'Dashboard and reports', requires: [] },
   { key: 'analytics', name: 'Analytics and forecasts', requires: ['reports'] },
   { key: 'warnings', name: 'Early warnings', requires: [] },
@@ -69,7 +71,7 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
-    features: ['branches', 'products', 'locations', 'inventory', 'counts', 'transfers', 'customers', 'orders', 'invoices', 'plans', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'products', 'locations', 'inventory', 'transfers', 'suppliers', 'customers', 'orders', 'invoices', 'plans', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'analytics', name: 'Analytics', description: 'Forecasts, comparisons and Ask Atlas, over everything the business does. Goes on top of the other packs.', art: 'parcel', color: '#7c3aed',

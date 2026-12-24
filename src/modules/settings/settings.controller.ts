@@ -42,7 +42,7 @@ export class SettingsController {
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, modules, themes, scenePacks] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId)]);
+    const [o, rules, modules, themes, scenePacks] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -62,15 +62,15 @@ export class SettingsController {
       modules: modules.filter((m) => m.enabled).map((m) => m.key),
       /** Steps that need a maker and a checker, so the app offers a handover instead of the direct step. */
       checks: {
-        production: !!o.settings.checkProduction,
-        transferDispatch: !!o.settings.checkTransferDispatch,
-        transferReceive: !!o.settings.checkTransferReceive,
-        shipmentLoading: !!o.settings.checkShipmentLoading,
+        production: !!rules.checkProduction,
+        transferDispatch: !!rules.checkTransferDispatch,
+        transferReceive: !!rules.checkTransferReceive,
+        shipmentLoading: !!rules.checkShipmentLoading,
       },
       /** How those counts are done. */
-      counting: { apart: !!o.settings.countStagesApart, pick: !!o.settings.pickChecker, supervisor: (o.settings.supervisorAfter ?? 0) > 0 },
+      counting: { apart: !!rules.countStagesApart, pick: !!rules.pickChecker, supervisor: rules.supervisorAfter > 0 },
       /** Theft protection, so the app offers a report, a discount request or a code instead of the direct step. */
-      protection: { losses: !!o.settings.lossReports, photo: !!o.settings.lossPhoto, witness: !!o.settings.lossWitness, outside: !!o.settings.lossOutside, prices: !!o.settings.fixedPrices, code: !!o.settings.codeToCustomer },
+      protection: { losses: !!rules.lossReports, photo: !!rules.lossPhoto, witness: !!rules.lossWitness, outside: !!rules.lossOutside, prices: !!rules.fixedPrices, code: !!rules.codeToCustomer },
     };
   }
 

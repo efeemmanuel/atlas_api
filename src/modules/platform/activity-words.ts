@@ -73,8 +73,17 @@ const DID: Record<string, string> = {
   'payment.reversed': 'took back payment {it}',
   'product.cost_changed': 'changed what {it} costs the business',
   'process.adopted': 'started using the ready-made process {it}',
-  'process_run.planned': 'planned {it} for later',
-  'process_run.changed': 'changed the plan {it}',
+  'process_run.planned': 'wrote the process {it}',
+  'process_run.changed': 'changed the process {it}',
+  'process_run.counted': 'counted the goods of {it}',
+  'process_run.recount': 'asked for a new count of {it}',
+  'process_run.count_approved': 'approved a count of {it}',
+  'process_run.count_dropped': 'dropped a count of {it}',
+  'process_run.move_asked': 'asked to move goods of {it} to another warehouse',
+  'process_run.joined': 'joined the goods left over from another process to {it}',
+  'process_run.closed': 'closed {it}',
+  'process_run.gap_paid': 'noted that missing goods of {it} were paid for',
+  'process_run.gap_unpaid': 'took back that missing goods of {it} were paid for',
   'assistant.asked': 'asked Atlas a question',
   'warning.handled': 'closed the early warning {it}',
   'route.planned': 'planned the route {it}',
@@ -118,7 +127,7 @@ const DID: Record<string, string> = {
   'settings.organisation_updated': 'changed the settings of {biz}',
 };
 const NOUN: Record<string, string> = {
-  partner: 'customer or supplier', location: 'warehouse', cost: 'delivery cost', unit: 'unit of measure', alert: 'notification', alert_rules: 'notification rules', bulk_job: 'import', process_run: 'plan', custody: 'handover',
+  partner: 'customer or supplier', location: 'warehouse', cost: 'delivery cost', unit: 'unit of measure', alert: 'notification', alert_rules: 'notification rules', bulk_job: 'import', process_run: 'process', custody: 'handover',
   location_zone: 'zone', order_capture: 'order from a picture', document_capture: 'document from a picture',
 };
 /** 'order.created' = 'created the order {it}'; 'vehicle.maintenance_started' = 'vehicle {it}: maintenance started'. */

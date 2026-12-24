@@ -25,6 +25,8 @@ import { LossReport } from '../protection/protection.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { ProcessCount, ProcessGoods } from '../processes/goods.entity';
+import { ProcessRun, ProcessRunStep } from '../processes/process.entity';
 import { EarlyWarning, WarningLook } from './warning.entity';
 import { WarningsService } from './warnings.service';
 
@@ -44,7 +46,7 @@ describe('Early warnings (real database)', () => {
   const keys = async () => (await w.list(user(), {})).data.map((x: any) => x.title);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_warnings', [Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, StockCount, LossReport, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook]);
+    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, StockCount, LossReport, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook]);
     for (const name of ['Eze Foods', 'Okoro Foods']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -140,6 +142,23 @@ describe('Early warnings (real database)', () => {
     expect(await keys()).toEqual(['Goods were short on arrival on 3 days with Yetunde Ojo.']);
     rights.delete('drivers.view');
     expect(await keys()).toEqual([]);
+  });
+
+  it('processes: short again and again, a count nobody approves, a step that takes too long, goods left behind', async () => {
+    await repo(TenantModule).save({ tenantId: T, moduleKey: 'plans', enabled: true });
+    rights.set('processes.view', 'all');
+    const run = (title: string, more: object = {}) => repo(ProcessRun).save({ tenantId: T, processId: randomUUID(), versionId: randomUUID(), number: title, title, branchId: LAGOS, status: 'running', hasGoods: true, ...more });
+    const [week, old] = [await run('Rice week'), await run('Last month', { status: 'done', finishedAt: new Date(Date.now() - 9 * 86_400_000) })];
+    const step = await repo(ProcessRunStep).save({ tenantId: T, runId: week.id, position: 0, name: 'Count', minutes: 60, status: 'active', goods: 'count', startedAt: new Date(Date.now() - 3 * 86_400_000) });
+    const count = (counted: number, status = 'approved') => repo(ProcessCount).save({ tenantId: T, runId: week.id, stepId: step.id, kind: 'count', status, locationId: ikeja, branchId: LAGOS, lines: [{ productId: rice, name: 'Rice', unit: 'bag', batched: false, expires: false, expected: 10, counted }], countedAt: new Date(Date.now() - 2 * 86_400_000), approvedAt: status === 'approved' ? new Date() : null });
+    await count(9); await count(8); await count(10);
+    await w.look(T);
+    expect(await keys()).toEqual(['Rice week is stuck at "Count".']);
+    await count(7); await count(10, 'counted');
+    await repo(ProcessGoods).save({ tenantId: T, runId: old.id, originRunId: old.id, productId: rice, locationId: ikeja, kind: 'in', quantity: 4 });
+    await w.look(T);
+    expect((await keys()).sort()).toEqual(['A count of Rice week waits for approval.', 'Counts keep coming up short at Ikeja Store.', 'Goods of Last month are still in the warehouse.', 'Rice week is stuck at "Count".']);
+    await repo(TenantModule).delete({ tenantId: T, moduleKey: 'plans' });
   });
 
   it('each branch its own; what is about the whole business only for who sees all of it', async () => {

@@ -48,12 +48,14 @@ export class CustodyController {
   }
 
   @Get('handovers')
+  @RequireModule('stock_records')
   @ApiOperation({ summary: 'Handovers in your branches. mine=true: waiting for you to count' })
   async list(@CurrentUser() user: AuthUser, @Query() q: ListHandoversQuery) {
     return this.handovers.list(user, q, await this.anyScope(user));
   }
 
   @Post('handovers')
+  @RequireModule('stock_records')
   @RequirePermission('handovers.make')
   @ApiOperation({ summary: "Start a handover with the maker's count (no stock moves yet)" })
   async start(@CurrentUser() user: AuthUser, @Body() dto: StartHandoverDto) {
@@ -61,6 +63,7 @@ export class CustodyController {
   }
 
   @Get('handovers/readiness')
+  @RequireModule('stock_records')
   @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Are there enough people to count in each branch, under the rules as they are set' })
   readiness(@CurrentUser() user: AuthUser) {
@@ -68,12 +71,14 @@ export class CustodyController {
   }
 
   @Get('handovers/:id')
+  @RequireModule('stock_records')
   @ApiOperation({ summary: "One handover. Other people's figures are hidden until it is confirmed" })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.handovers.get(user, id, await this.anyScope(user));
   }
 
   @Post('handovers/:id/check')
+  @RequireModule('stock_records')
   @RequirePermission('handovers.check')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Blind count by a different person. Agree: stock moves. Differ: both recount' })
@@ -83,6 +88,7 @@ export class CustodyController {
   }
 
   @Post('handovers/:id/recount')
+  @RequireModule('stock_records')
   @RequirePermission('handovers.make')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "The maker's recount after a mismatch" })
@@ -91,6 +97,7 @@ export class CustodyController {
   }
 
   @Post('handovers/:id/settle')
+  @RequireModule('stock_records')
   @RequirePermission('handovers.decide')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'A supervisor counts too, blind; that count decides and the owners are told' })
@@ -99,6 +106,7 @@ export class CustodyController {
   }
 
   @Post('handovers/:id/swap')
+  @RequireModule('stock_records')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Have somebody else picked to check' })
   async swap(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SwapDto) {
@@ -106,6 +114,7 @@ export class CustodyController {
   }
 
   @Post('handovers/:id/cancel')
+  @RequireModule('stock_records')
   @HttpCode(HttpStatus.OK)
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelHandoverDto) {
     return this.handovers.cancel(user, id, dto.reason, await this.anyScope(user));

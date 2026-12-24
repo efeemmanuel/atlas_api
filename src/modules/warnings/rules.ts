@@ -14,14 +14,62 @@ type Say = { cash: (n: number) => string; num: (n: number) => string };
 interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
 
 /** Whose warning it is, by the feature its records come from. */
-export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', shipments: 'logistics', costs: 'logistics', invoices: 'business' };
+export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-/** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count or a loss report). */
+/** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count, a loss report or a count of a process). */
 const BY_HAND = `m.tenant_id = $1 AND m.type::text = 'adjustment' AND m.quantity < 0
-  AND NOT EXISTS (SELECT 1 FROM stock_counts a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id) AND NOT EXISTS (SELECT 1 FROM loss_reports a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id)`;
+  AND NOT EXISTS (SELECT 1 FROM stock_counts a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id) AND NOT EXISTS (SELECT 1 FROM loss_reports a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id)
+  AND NOT EXISTS (SELECT 1 FROM process_counts a WHERE a.tenant_id = $1 AND a.record_id = m.source_id)`;
+
+/** A step's usual time: what it took before in the same process, else what the process says. */
+const STEP_USUAL = `coalesce((SELECT CASE WHEN count(*) >= 5 THEN percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM p.done_at - p.started_at) / 60) END FROM process_run_steps p JOIN process_runs q ON q.id = p.run_id
+             WHERE q.tenant_id = $1 AND q.process_id = r.process_id AND p.name = s.name AND p.status = 'done' AND p.started_at IS NOT NULL), s.minutes, 1440)`;
 
 export const RULES: Rule[] = [
+  {
+    // The same step of the same process comes up short, again and again.
+    module: 'plans',
+    sql: `SELECT x.kind, x.location_id AS id, l.name, l.branch_id AS branch, x.n, x.short FROM (
+             SELECT c.kind, c.location_id, count(*)::int AS n, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(c.lines) i WHERE (i->>'counted')::numeric < (i->>'expected')::numeric))::int AS short
+               FROM process_counts c WHERE c.tenant_id = $1 AND c.status = 'approved' AND c.kind IN ('in','count','arrive') AND c.approved_at > $2::date - 30 AND $3::text IS NOT NULL GROUP BY 1, 2) x
+            JOIN locations l ON l.id = x.location_id AND l.tenant_id = $1 WHERE x.short >= 3 AND x.short >= x.n * 0.3`,
+    hit: (r) => ({
+      key: `gap:${r.kind}:${r.id}`, tone: 'bad', branchId: r.branch, title: `${{ in: 'Goods coming in', count: 'Counts', arrive: 'Goods arriving from other warehouses' }[r.kind as 'in']} keep coming up short at ${r.name}.`,
+      why: `${r.short} of ${r.n} counts in the last 30 days found less than there should be. This does not say where the goods went.`,
+      next: 'Open those processes and see whose hands the goods were in just before.', href: '/plans?show=done', needs: ['processes.view', 'chain.view'],
+    }),
+  },
+  {
+    // Counted, and nobody looks at it: stock is wrong until somebody does.
+    module: 'plans',
+    sql: `SELECT r.id, r.title, r.number, r.branch_id AS branch, floor(extract(epoch FROM now() - min(c.counted_at)) / 86400)::int AS days FROM process_counts c JOIN process_runs r ON r.id = c.run_id
+           WHERE c.tenant_id = $1 AND c.status = 'counted' AND r.status = 'running' AND c.counted_at < now() - interval '1 day' AND $2::date IS NOT NULL AND $3::text IS NOT NULL GROUP BY r.id`,
+    hit: (r) => ({
+      key: `approve:${r.id}`, tone: 'warn', branchId: r.branch, title: `A count of ${r.title} waits for approval.`, why: `For ${r.days === 1 ? 'a day' : `${r.days} days`} already. Until then stock does not change and the next step can't start.`,
+      next: 'Look at the count and approve it, or send it back.', href: `/plans/${r.id}`, needs: ['processes.view'],
+    }),
+  },
+  {
+    // A step that takes much longer than it does otherwise.
+    module: 'plans',
+    sql: `SELECT * FROM (SELECT r.id, r.title, r.branch_id AS branch, s.name AS step, extract(epoch FROM now() - s.started_at) / 60 AS took, ${STEP_USUAL}::float8 AS usual FROM process_run_steps s JOIN process_runs r ON r.id = s.run_id
+             WHERE r.tenant_id = $1 AND r.has_goods AND r.status = 'running' AND s.status = 'active' AND s.started_at IS NOT NULL AND $2::date IS NOT NULL AND $3::text IS NOT NULL) x WHERE x.took > greatest(x.usual * 2, 1440)`,
+    hit: (r, { num }) => ({
+      key: `slow:${r.id}:${r.step}`.slice(0, 100), tone: 'warn', branchId: r.branch, title: `${r.title} is stuck at "${r.step}".`, why: `${num(Math.round(r.took / 144) / 10)} days at this step. It usually takes ${r.usual < 1440 ? `${num(Math.max(1, Math.round(r.usual / 60)))} hours` : `${num(Math.round(r.usual / 144) / 10)} days`}.`,
+      next: 'Ask what holds it up, or write it down as a problem.', href: `/plans/${r.id}`, needs: ['processes.view'],
+    }),
+  },
+  {
+    // Goods of a closed process nobody took further.
+    module: 'plans',
+    sql: `SELECT r.id, r.title, r.number, r.branch_id AS branch, extract(day FROM now() - r.finished_at)::int AS days FROM process_runs r WHERE r.tenant_id = $1 AND r.has_goods AND r.status = 'done' AND r.finished_at < now() - interval '7 days' AND $2::date IS NOT NULL AND $3::text IS NOT NULL
+             AND EXISTS (SELECT 1 FROM process_goods g WHERE g.run_id = r.id GROUP BY g.product_id HAVING sum(g.quantity) > 0)`,
+    hit: (r) => ({
+      key: `left:${r.id}`, tone: 'warn', branchId: r.branch, title: `Goods of ${r.title} are still in the warehouse.`, why: `It was closed ${r.days} days ago with goods left, and no other process has them. Nobody counts them any more.`,
+      next: 'Join them to the next process, so they are counted and leave first.', href: `/plans/${r.id}`, needs: ['processes.view'],
+    }),
+  },
   {
     // The same warehouse, again and again.
     module: 'inventory',

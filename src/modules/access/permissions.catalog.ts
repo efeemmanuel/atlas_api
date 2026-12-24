@@ -130,11 +130,11 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'transfers.export', area: 'Transfers', name: 'Save transfers to a file', description: 'Download transfers as an Excel or CSV file. Each download is recorded.', module: 'transfers', since: 3, needs: ['transfers.view'] },
 
   { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches, goods receipts and the stock ledger.', module: 'inventory' },
-  { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
-  { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'inventory', from: ['inventory.receive'] },
-  { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'inventory' },
-  { key: 'losses.confirm', area: 'Inventory', name: 'Confirm damage and losses', description: 'Look at the goods somebody else reported as damaged, missing or found, and say whether it is true.', module: 'inventory', since: 8, from: ['inventory.adjust'] },
-  { key: 'losses.approve', area: 'Inventory', name: 'Approve damage and losses', description: 'Decide whether reported damage, losses and finds change the stock. Never about your own report. Can be limited to people from outside the branch.', module: 'inventory', since: 8, needs: ['inventory.view'] },
+  { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'stock_records' },
+  { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'stock_records', from: ['inventory.receive'] },
+  { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'stock_records' },
+  { key: 'losses.confirm', area: 'Inventory', name: 'Confirm damage and losses', description: 'Look at the goods somebody else reported as damaged, missing or found, and say whether it is true.', module: 'stock_records', since: 8, from: ['inventory.adjust'] },
+  { key: 'losses.approve', area: 'Inventory', name: 'Approve damage and losses', description: 'Decide whether reported damage, losses and finds change the stock. Never about your own report. Can be limited to people from outside the branch.', module: 'stock_records', since: 8, needs: ['inventory.view'] },
   { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.recall', area: 'Inventory', name: 'Recall batches', description: 'Block a batch and see everywhere it went.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
@@ -146,9 +146,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'counts.approve', area: 'Stock counts', name: 'Approve stock counts', description: 'Put the stock right after a count, or ask for a recount. Never for a count of your own. Line managers decide about their own people without this.', module: 'counts', since: 5, from: ['inventory.adjust'], needs: ['counts.view'] },
   { key: 'counts.export', area: 'Stock counts', name: 'Save stock counts to a file', description: 'Download stock counts as an Excel or CSV file. Each download is recorded.', module: 'counts', since: 5, from: ['inventory.export'], needs: ['counts.view'] },
 
-  { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'inventory' },
-  { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'inventory' },
-  { key: 'handovers.decide', area: 'Chain of custody', name: 'Settle counts that differ', description: 'Count the goods yourself when two people keep getting different figures. Your count decides, and the owners are told. Also have somebody else picked to check, or cancel such a handover.', module: 'inventory', since: 7 },
+  { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'stock_records' },
+  { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'stock_records' },
+  { key: 'handovers.decide', area: 'Chain of custody', name: 'Settle counts that differ', description: 'Count the goods yourself when two people keep getting different figures. Your count decides, and the owners are told. Also have somebody else picked to check, or cancel such a handover.', module: 'stock_records', since: 7 },
   { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See where all goods are and what is missing (Goods matching), who held them at each step, and check that no record was changed.', module: 'inventory' },
   { key: 'chain.export', area: 'Chain of custody', name: 'Save goods matching to a file', description: 'Download where all goods are, and what is missing, as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 6, from: ['inventory.export'], needs: ['chain.view'] },
 
@@ -204,15 +204,15 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
   { key: 'tasks.delete', area: 'Tasks', name: 'Delete tasks', description: 'Remove a task for good.', module: null, from: ['tasks.manage'] },
 
-  { key: 'processes.view', area: 'Plans and processes', name: 'View plans and processes', description: 'See how work is meant to go, and how far each plan is.', module: 'plans' },
-  { key: 'processes.manage', area: 'Plans and processes', name: 'Create and change processes', description: 'Write a process or ask for a change. Somebody else approves it before it is used.', module: 'plans' },
-  { key: 'processes.approve', area: 'Plans and processes', name: 'Approve processes and check steps', description: "Say yes or no to other people's changes, check finished steps, and switch a process on or off.", module: 'plans' },
-  { key: 'processes.start', area: 'Plans and processes', name: 'Make and share plans', description: 'Plan work with a target and a day, change it, share its progress with the customer, or cancel it.', module: 'plans' },
-  { key: 'processes.update', area: 'Plans and processes', name: 'Move plans along', description: 'Mark steps done or skipped, add notes, report problems and link records.', module: 'plans' },
-  { key: 'processes.open', area: 'Plans and processes', name: 'Open processes', description: 'Look at a draft somebody else wrote and open it, so its goods can come in.', module: 'plans', since: 15, from: ['processes.start'], needs: ['processes.view'] },
-  { key: 'processes.count', area: 'Plans and processes', name: 'Count the goods of a process', description: 'Write down how many there are. They are not told how many there should be.', module: 'plans', since: 15, from: ['processes.update'], needs: ['processes.view'] },
-  { key: 'processes.close', area: 'Plans and processes', name: 'Close processes', description: 'End a process when everything was counted, hear about missing goods, and note when they were paid for.', module: 'plans', since: 15, from: ['processes.approve'], needs: ['processes.view'] },
-  { key: 'processes.export', area: 'Plans and processes', name: 'Save plans to a file', description: 'Download plans as an Excel or CSV file. Each download is recorded.', module: 'plans', since: 11, needs: ['processes.view'] },
+  { key: 'processes.view', area: 'Processes', name: 'View processes', description: 'See every process, its steps and its counts, and the templates they follow.', module: 'plans' },
+  { key: 'processes.manage', area: 'Processes', name: 'Create and change templates', description: 'Write the steps work should follow, or ask for a change. Somebody else approves it before it is used.', module: 'plans' },
+  { key: 'processes.approve', area: 'Processes', name: 'Approve counts, steps and templates', description: "Agree with goods somebody else counted, check finished steps, and say yes or no to changes of a template.", module: 'plans' },
+  { key: 'processes.start', area: 'Processes', name: 'Start and share processes', description: 'Write a new process, change it, join goods left over, share its progress with the customer, or cancel it.', module: 'plans' },
+  { key: 'processes.update', area: 'Processes', name: 'Move processes along', description: 'Finish or skip steps, ask for goods to be moved, add orders and notes, and report problems.', module: 'plans' },
+  { key: 'processes.open', area: 'Processes', name: 'Open processes', description: 'Look at a draft somebody else wrote and open it, so its goods can come in.', module: 'plans', since: 15, from: ['processes.start'], needs: ['processes.view'] },
+  { key: 'processes.count', area: 'Processes', name: 'Count the goods of a process', description: 'Write down how many there are. They are not told how many there should be.', module: 'plans', since: 15, from: ['processes.update'], needs: ['processes.view'] },
+  { key: 'processes.close', area: 'Processes', name: 'Close processes', description: 'End a process when everything was counted, hear about missing goods, and note when they were paid for.', module: 'plans', since: 15, from: ['processes.approve'], needs: ['processes.view'] },
+  { key: 'processes.export', area: 'Processes', name: 'Save processes to a file', description: 'Download processes, and every count with its difference, as an Excel or CSV file. Each download is recorded.', module: 'plans', since: 11, needs: ['processes.view'] },
 
   { key: 'billing.view', area: 'Atlas bills', name: 'View Atlas bills', description: 'See what this business pays for Atlas, its invoices, and get told when one is due.', module: null, from: ['settings.manage'], since: 2 },
   { key: 'billing.pay', area: 'Atlas bills', name: 'Tell Atlas about a payment', description: 'Say an Atlas invoice was paid, with the date and reference.', module: null, from: ['settings.manage'], since: 2 },
@@ -226,7 +226,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
+const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'processes.open', 'processes.close', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock|ask)$/.test(key) ? 'see' : 'change';
 
