@@ -8,7 +8,7 @@
  *                  (ZeptoMail email, Cloudinary storage), else null
  *   check…         every half hour each live one is checked with a request that sends nothing
  */
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
@@ -21,7 +21,6 @@ import { IntegrationErrors } from './integrations.errors';
 import { canCheck, checkConnection } from './provider-call';
 import { PROVIDERS } from './providers';
 
-const CHECK_EVERY_MS = 30 * 60_000;
 /** Checks kept per connection. */
 const KEEP = 50;
 const WITH_SECRET = { id: true, tenantId: true, kind: true, provider: true, settings: true, secret: true, live: true } as const;
@@ -36,9 +35,8 @@ export interface ResolvedIntegration {
 }
 
 @Injectable()
-export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
+export class IntegrationsService {
   private readonly logger = new Logger(IntegrationsService.name);
-  private timer: NodeJS.Timeout;
 
   constructor(
     @InjectRepository(Integration) private readonly integrations: Repository<Integration>,
@@ -213,15 +211,6 @@ export class IntegrationsService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       this.logger.warn(`Could not note the health of ${p.provider}: ${(e as Error).message}`);
     }
-  }
-
-  onModuleInit() {
-    this.timer = setInterval(() => void this.checkAll(), CHECK_EVERY_MS);
-    this.timer.unref();
-  }
-
-  onModuleDestroy() {
-    clearInterval(this.timer);
   }
 
   /** Every service in use, in every business, a few at a time. */

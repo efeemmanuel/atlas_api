@@ -13,6 +13,7 @@ import { isPhoneNumber } from 'class-validator';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
@@ -46,7 +47,11 @@ export class SettingsService {
     await repo.save(repo.create(this.defaultsFor(tenantId, country, tradingName)));
   }
 
-  async getOrganisation(tenantId: string): Promise<OrganisationSettings> {
+  getOrganisation(tenantId: string): Promise<OrganisationSettings> {
+    return oncePerRequest(`organisation:${tenantId}`, () => this.findOrganisation(tenantId));
+  }
+
+  private async findOrganisation(tenantId: string): Promise<OrganisationSettings> {
     const found = await this.orgSettings.findOne({ where: { tenantId } });
     if (found) return found;
 
@@ -180,7 +185,7 @@ export class SettingsService {
 
   /** Used by ModuleGuard on routes marked @RequireModule(). */
   async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
-    return this.tenantModules.exists({ where: { tenantId, moduleKey: key, enabled: true } });
+    return (await this.enabledKeys(tenantId)).has(key);
   }
 
   /** With Stock counts on, a count can't be posted by one person alone: somebody else approves it there. */
@@ -190,9 +195,8 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
-  private async enabledKeys(tenantId: string): Promise<Set<string>> {
-    const rows = await this.tenantModules.find({ where: { tenantId, enabled: true } });
-    return new Set(rows.map((r) => r.moduleKey));
+  private enabledKeys(tenantId: string): Promise<Set<string>> {
+    return oncePerRequest(`features:${tenantId}`, async () => new Set((await this.tenantModules.find({ where: { tenantId, enabled: true } })).map((r) => r.moduleKey)));
   }
 
   private defaultsFor(tenantId: string, countryCode: string, tradingName: string): Partial<OrganisationSettings> {

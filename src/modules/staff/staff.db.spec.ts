@@ -48,7 +48,7 @@ describe('Staff management (real database)', () => {
     db = await openTestDb('atlas_test_staff', [Tenant, User, Role, RoleAssignment, PlatformAdmin, PlatformRole, Branch, Task, Notice, TenantSequence, ...STAFF_ENTITIES]);
     [T, OTHER] = await Promise.all(['Eze Foods', 'Okoro Riders'].map(async (name) => (await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' })).id));
     const settings: any = { getOrganisation: async () => ({ timezone: 'Africa/Lagos' }), isModuleEnabled: async () => moduleOn };
-    const messaging: any = { email: async (_t: string, to: string, subject: string) => { mail.push({ to, subject }); return { sent: true }; } };
+    const messaging: any = { emailLater: async (_t: string, to: string, subject: string) => { mail.push({ to, subject }); return { sent: true }; } };
     const audit: any = { record: async () => undefined };
     work = new WorkplaceService(db, {} as any, settings);
     const told = new NoticesService(db, messaging, { get: () => undefined } as any);

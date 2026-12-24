@@ -1,0 +1,155 @@
+/** The permanent figures, against a real Postgres database (atlas_test_facts), with sums small enough to check by hand. */
+import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
+import { openTestDb } from '../../common/testing/test-db';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { CostType, DeliveryCost } from '../costs/cost.entity';
+import { Handover } from '../custody/handover.entity';
+import { StockMovement } from '../inventory/entities/stock.entity';
+import { Location } from '../locations/entities/location.entity';
+import { Order, OrderLine } from '../orders/order.entity';
+import { Product } from '../products/entities/product.entity';
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { Shipment, ShipmentEvent, ShipmentLine } from '../shipments/shipment.entity';
+import { ShipmentArrival, VehicleTrail } from '../tracking/position.entity';
+import { Vehicle, ServiceRecord } from '../vehicles/entities/vehicle.entity';
+import { DayTotal, FactProgress, RoadSpeed, TripFact } from './facts.entity';
+import { FactsService } from './facts.service';
+
+jest.setTimeout(60_000);
+const [BRANCH, P1, P2, CUSTOMER, DRIVER, USER] = Array.from({ length: 6 }, () => randomUUID());
+
+describe('Permanent figures (real database)', () => {
+  let db: DataSource, facts: FactsService, T: string, OTHER: string, n = 0;
+  const repo = (e: any) => db.getRepository<any>(e);
+  const totals = (kind: string, tenantId = T) => repo(DayTotal).find({ where: { tenantId, kind }, order: { day: 'ASC', amount: 'ASC' } });
+  const order = async (total: number, extra: object = {}, tenantId = T) => {
+    const o = await repo(Order).save({ tenantId, number: `ORD-${++n}`, branchId: BRANCH, customerPartnerId: CUSTOMER, deliveryAddress: {}, orderDate: '2026-11-02', currency: 'NGN', createdBy: USER, status: 'confirmed', total, subtotal: total, ...extra });
+    await repo(OrderLine).save({ tenantId, orderId: o.id, lineNumber: 1, productId: P1, shipFromLocationId: BRANCH, quantity: total / 100, unitPrice: 100, lineTotal: total });
+    return o;
+  };
+  const vehicle = () => repo(Vehicle).save({ tenantId: T, branchId: BRANCH, code: `V-${++n}`, registrationNumber: `LSR-${n}-XA`, type: 'truck' });
+  const trip = async (extra: any = {}) => {
+    const v = await vehicle();
+    const s = await repo(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: BRANCH, sourceType: 'direct', customerPartnerId: CUSTOMER, driverId: DRIVER, vehicleId: v.id, status: 'delivered', destinationAddress: { city: 'Ikeja', latitude: 6.6, longitude: 3.35 }, dispatchedAt: new Date('2026-11-02T23:30:00Z'), deliveredAt: new Date('2026-11-03T00:30:00Z'), onTime: true, ...extra });
+    await repo(ShipmentLine).save([{ tenantId: T, shipmentId: s.id, lineNumber: 1, productId: P1, quantityPlanned: 10, quantityLoaded: 8 }, { tenantId: T, shipmentId: s.id, lineNumber: 2, productId: P2, quantityPlanned: 5 }]);
+    return s;
+  };
+  /** North along one road: 0.01 degree is 1.112 km. */
+  const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
+
+  beforeAll(async () => {
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, DayTotal, TripFact, RoadSpeed, FactProgress]);
+    facts = new FactsService(db);
+    for (const name of ['Eze Foods', 'Okoro Riders']) {
+      const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
+      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+      if (T) OTHER = t.id;
+      else T = t.id;
+    }
+    await repo(Product).save([{ id: P1, tenantId: T, sku: 'RICE', name: 'Rice', unitCode: 'bag', weightKg: 50, createdBy: USER }, { id: P2, tenantId: T, sku: 'SALT', name: 'Salt', unitCode: 'bag', weightKg: 2, createdBy: USER }]);
+  });
+  beforeEach(async () => {
+    for (const e of [DayTotal, TripFact, RoadSpeed, FactProgress, OrderLine, Order, StockMovement, DeliveryCost, ShipmentArrival, VehicleTrail, ShipmentLine, Shipment]) await repo(e).createQueryBuilder().delete().execute();
+  });
+  afterAll(() => db?.destroy());
+
+  it('adds up each day, and works a day out again when something in it changes', async () => {
+    const a = await order(1000);
+    await order(500);
+    await order(300, { status: 'draft' });
+    await order(700, {}, OTHER);
+    await facts.refresh();
+    await facts.refresh(); // twice must not count twice
+    expect(await totals('orders')).toMatchObject([{ day: '2026-11-02', branchId: BRANCH, partnerId: CUSTOMER, count: 2, amount: 1500 }]);
+    expect(await totals('sales')).toMatchObject([{ productId: P1, quantity: 15, amount: 1500 }]);
+    expect(await totals('orders', OTHER)).toMatchObject([{ count: 1, amount: 700 }]);
+
+    await repo(Order).update(a.id, { status: 'cancelled' });
+    await facts.refresh();
+    expect(await totals('orders')).toMatchObject([{ count: 1, amount: 500 }]);
+    expect(await totals('sales')).toMatchObject([{ quantity: 5, amount: 500 }]);
+    expect(await totals('orders.cancelled')).toMatchObject([{ count: 1, amount: 1000 }]);
+  });
+
+  it('at night, a record that moved to another day leaves the old one', async () => {
+    const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+    const o = await order(1000, { orderDate: day(5) });
+    await facts.refresh();
+    await repo(Order).update(o.id, { orderDate: day(3) });
+    await facts.refresh();
+    await facts.again();
+    expect((await totals('orders')).map((t: any) => t.day)).toEqual([day(3)]);
+  });
+
+  it('stock goes on the business’s own day, and a reversed cost is worth nothing', async () => {
+    // Half past eleven at night in London is the next day in Lagos.
+    await repo(StockMovement).insert([['adjustment', -2, 'Damaged'], ['adjustment', -1, 'Damaged'], ['production', 100, null]].map(([type, quantity, reasonCode]) => ({ tenantId: T, productId: P1, locationId: BRANCH, branchId: BRANCH, type, quantity, reasonCode, sourceType: 'test', sourceId: USER, occurredAt: new Date('2026-11-02T23:30:00Z'), createdBy: USER })));
+    const s = await trip();
+    const fuel = await repo(CostType).save({ tenantId: T, name: 'Fuel' });
+    const cost = (amount: number, more = {}) => repo(DeliveryCost).save({ tenantId: T, shipmentId: s.id, costTypeId: fuel.id, amount, currency: 'NGN', costDate: '2026-11-03', recordedBy: USER, ...more });
+    await cost(9000);
+    const wrong = await cost(5000);
+    await cost(-5000, { reversesId: wrong.id });
+    await facts.refresh();
+    expect(await totals('stock.adjustment')).toMatchObject([{ day: '2026-11-03', reason: 'Damaged', count: 2, quantity: -3 }]);
+    expect(await totals('stock.production')).toMatchObject([{ quantity: 100 }]);
+    expect(await totals('cost')).toMatchObject([{ reason: 'Fuel', driverId: DRIVER, count: 1, amount: 9000 }]);
+  });
+
+  it('keeps each trip for good: distance, standing still, traffic, weight, and when it left', async () => {
+    const s = await trip();
+    // 2 km, ten minutes at a standstill, 2 km.
+    for (const [at, lat] of [['23:35', 6.5], ['23:40', 6.51], ['23:45', 6.52], ['23:50', 6.52], ['23:55', 6.5201]] as const) await seen(s, `2026-11-02T${at}:00Z`, lat);
+    await seen(s, '2026-11-03T00:00:00Z', 6.54);
+    await seen(s, '2026-11-03T02:00:00Z', 6.9); // after the delivery: not part of it
+    await repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: s.deliveredAt, kmLeft: 1, trafficMinutes: 0, source: 'traffic', checkedAt: s.deliveredAt, firstArrivesAt: new Date('2026-11-03T00:15:00Z'), firstCheckedAt: new Date('2026-11-02T23:32:00Z'), mostTrafficMinutes: 12 });
+    await facts.refresh();
+    const [t] = await repo(TripFact).find();
+    expect(t).toMatchObject({ outcome: 'delivered', day: '2026-11-03', weekday: 2, hour: 0, minutes: 60, expectedMinutes: 45, onTime: true, area: 'Ikeja', partnerId: CUSTOMER, vehicleType: 'truck', stillMinutes: 10, trafficMinutes: 12, units: 13, weightKg: 410 });
+    expect(t.km).toBeCloseTo(4.45, 1);
+    expect(t.path).toHaveLength(6);
+    expect(await totals('trips')).toMatchObject([{ day: '2026-11-03', driverId: DRIVER, count: 1, quantity: 13 }]);
+
+    // The positions are gone and somebody corrects the shipment: what they taught stays.
+    await repo(VehicleTrail).createQueryBuilder().delete().execute();
+    await repo(ShipmentArrival).createQueryBuilder().delete().execute();
+    await repo(Shipment).update(s.id, { onTime: false });
+    await facts.refresh();
+    const [later] = await repo(TripFact).find();
+    expect(later).toMatchObject({ onTime: false, km: t.km, path: t.path, expectedMinutes: 45, trafficMinutes: 12 });
+    expect(await totals('trips')).toEqual([]);
+    expect(await totals('trips.late')).toMatchObject([{ count: 1 }]);
+  });
+
+  it('a failed trip ends when it failed, and one without positions has no distance', async () => {
+    const s = await trip({ status: 'returned', deliveredAt: null, onTime: null });
+    await repo(ShipmentEvent).insert({ tenantId: T, shipmentId: s.id, fromStatus: 'in_transit', toStatus: 'delivery_failed', actorType: 'user', actorId: USER, occurredAt: new Date('2026-11-03T01:00:00Z') });
+    await trip({ status: 'in_transit', deliveredAt: null });
+    await facts.refresh();
+    expect(await repo(TripFact).find()).toMatchObject([{ outcome: 'failed', minutes: 90, km: null, stillMinutes: null, path: null }]);
+  });
+
+  it('learns how fast each stretch of road is, once, and only from moving', async () => {
+    const [a, b] = [await trip(), await trip()];
+    await seen(a, '2026-11-02T07:00:00Z', 6.501);
+    await seen(a, '2026-11-02T07:02:00Z', 6.509); // 0.89 km in 2 minutes
+    await seen(b, '2026-11-02T07:00:00Z', 6.501);
+    await seen(b, '2026-11-02T07:04:00Z', 6.509); // the same in 4
+    await seen(b, '2026-11-02T07:09:00Z', 6.509); // parked
+    await seen(b, '2026-11-02T08:30:00Z', 6.7); // too long ago to say anything
+    await facts.refresh();
+    await facts.refresh();
+    const rows = await repo(RoadSpeed).find();
+    expect(rows).toMatchObject([{ tenantId: T, lat: 650, lng: 335, month: '2026-11-01', weekday: 1, hour: 8, passes: 2, minutes: 6 }]);
+    expect(rows[0].km).toBeCloseTo(1.78, 1);
+  });
+
+  it('one part that fails leaves the others right', async () => {
+    await order(1000);
+    const broken = jest.spyOn(facts, 'trips').mockRejectedValueOnce(new Error('no'));
+    await expect(facts.refresh()).rejects.toThrow('trips');
+    broken.mockRestore();
+    expect(await totals('orders')).toHaveLength(1);
+  });
+});

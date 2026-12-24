@@ -33,9 +33,10 @@ export class NoticesService {
       await this.db.getRepository(Notice).insert(people.map((p) => ({ tenantId, userId: p.id, title: cut(what.title, 160), detail: cut(what.detail ?? '', 300), href: what.href })));
       if (!what.email) return;
       const url = `${(this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001').replace(/\/$/, '')}${what.href}`;
-      // Nobody waits for the post: the answer goes back while the emails leave.
-      void Promise.all(people.map((p) => this.messaging.email(tenantId, p.email, what.title, `<p>Hello ${html(p.name)},</p><p><strong>${html(what.title)}</strong>${what.detail ? `<br>${html(what.detail)}` : ''}</p><p><a href="${html(url)}">Open it in Atlas</a></p>`)))
-        .catch((e) => this.logger.error(`Emailing a notice failed: ${e}`));
+      // In the background: nobody waits for the post.
+      for (const p of people) {
+        await this.messaging.emailLater(tenantId, p.email, what.title, `<p>Hello ${html(p.name)},</p><p><strong>${html(what.title)}</strong>${what.detail ? `<br>${html(what.detail)}` : ''}</p><p><a href="${html(url)}">Open it in Atlas</a></p>`);
+      }
     } catch (e) {
       this.logger.error(`Telling people "${what.title}" failed: ${e}`);
     }

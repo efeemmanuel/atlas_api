@@ -11,7 +11,7 @@
  *   action   = invite | activate | deactivate | resend_invite
  *   branches = "LAG;ABJ" or "ALL"
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isEmail } from 'class-validator';
 import { Repository } from 'typeorm';
@@ -37,13 +37,17 @@ const TEMPLATE_EXAMPLES: SheetRow[] = [
 type RowCheck = Omit<CheckedRow, 'rowNumber' | 'data'>;
 
 @Injectable()
-export class BulkEmployeesService {
+export class BulkEmployeesService implements OnModuleInit {
   constructor(
     private readonly bulk: BulkJobsService,
     @InjectRepository(Branch) private readonly branches: Repository<Branch>,
     private readonly employees: EmployeesService,
     private readonly access: AccessService,
   ) {}
+
+  onModuleInit() {
+    this.bulk.runs(TYPE, (user, d) => this.runRow(user, d));
+  }
 
   template(format: FileFormat) {
     return this.bulk.template(TEMPLATE_COLUMNS, TEMPLATE_EXAMPLES, format, 'employees');
@@ -116,7 +120,7 @@ export class BulkEmployeesService {
   }
 
   confirm(user: AuthUser, id: string) {
-    return this.bulk.confirm(user, TYPE, id, (d) => this.runRow(user, d));
+    return this.bulk.confirm(user, TYPE, id);
   }
 
   /** Runs straight away (used by tests; confirm() runs it in the background). */

@@ -2,41 +2,30 @@
  * What billing does by itself, checked every hour: makes the invoices that are due, sends them and their reminders,
  * and (only if the settings say so) locks out a business that has not paid. Safe with several servers running: each step takes its own row.
  */
-import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { Tenant, TenantStatus } from '../auth/entities/tenant.entity';
 import { BillingAccount, BillingInvoice, BillingSettings, InvoiceStatus } from './billing.entity';
-import { BillingService, nextLines } from './billing.service';
+import { BillingService, MAIL_AGAIN, nextLines } from './billing.service';
 import { addDays, addMonths, daysBetween, todayIn } from './days';
 import { MailKind } from './invoice-email';
 
-const HOUR = 3_600_000;
 /** After a long stop, no more than this many missed invoices for one business in one go. */
 const CATCH_UP = 12;
 
 @Injectable()
-export class BillingRunner implements OnModuleInit, OnApplicationShutdown {
+export class BillingRunner {
   private readonly logger = new Logger(BillingRunner.name);
-  private timer?: NodeJS.Timeout;
 
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly billing: BillingService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService,
+    private readonly jobs: JobsService,
   ) {}
-
-  onModuleInit() {
-    if (this.config.get('NODE_ENV') === 'test') return;
-    this.timer = setInterval(() => void this.run().catch((e) => this.logger.error(`Billing run failed: ${e}`)), HOUR);
-    this.timer.unref();
-  }
-  onApplicationShutdown() {
-    if (this.timer) clearInterval(this.timer);
-  }
 
   /** today is passed in only by tests. */
   async run(today?: string) {
@@ -94,7 +83,10 @@ export class BillingRunner implements OnModuleInit, OnApplicationShutdown {
       const kind = mailFor(i, s, today);
       if (!kind) continue;
       const mine = await this.db.createQueryBuilder().update(BillingInvoice).set({ remindedOn: today }).where('id = :id AND reminded_on IS DISTINCT FROM :today', { id: i.id, today }).execute();
-      if (mine.affected && (await this.billing.email(i.id, kind))) sent++;
+      if (!mine.affected) continue;
+      const to = await this.billing.email(i.id, kind);
+      if (to) sent++;
+      else if (to === false) await this.jobs.add(MAIL_AGAIN, { id: i.id, kind }, { tenantId: i.tenantId, key: `billing.email:${i.id}`, inSeconds: 600 });
     }
     return sent;
   }

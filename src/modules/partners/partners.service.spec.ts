@@ -27,6 +27,7 @@ function matches(row: any, where: any = {}): boolean {
 
 let clock = 0;
 class FakeRepo {
+  count = async ({ where }: any) => (await this.find({ where } as any)).length;
   rows: any[] = [];
   constructor(private readonly defaults: object = {}) {}
   create = (d: any) => ({ ...this.defaults, ...d });
@@ -178,7 +179,7 @@ describe('PartnersService', () => {
     beforeEach(async () => {
       jobs = new FakeRepo({ status: BulkJobStatus.READY, successCount: 0, failedCount: 0 });
       rows = new FakeRepo();
-      bulk = new BulkPartnersService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService), service, settings, branches as any);
+      bulk = new BulkPartnersService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService, { add: jest.fn() } as any), service, settings, branches as any);
       await service.create(ada, ngozi);
     });
 

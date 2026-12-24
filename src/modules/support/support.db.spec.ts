@@ -37,7 +37,7 @@ describe('Support (real database)', () => {
     const access = { getAccess: async (_t: string, id: string) => new Map([['support.use', 'all'], ...(seesAll.includes(id) ? [['support.all', 'all'] as const] : [])] as [string, 'all'][]) };
     support = new SupportService(
       db, access as any, new SequencesService(db),
-      { email: async (_t: string, to: string, subject: string, html: string) => (emails.push({ to, subject, html }), { sent: true }) } as any,
+      { emailLater: async (_t: string, to: string, subject: string, html: string) => (emails.push({ to, subject, html }), { sent: true }) } as any,
       { record: async (e: any) => void recorded.push(e.action) } as any,
       { get: () => 'http://web' } as any,
     );

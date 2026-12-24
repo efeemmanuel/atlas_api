@@ -29,8 +29,9 @@ describe('Customer updates (real database)', () => {
   let arrivals: ArrivalsService, updates: DeliveryUpdatesService, tracking: TrackingService;
   let env: Record<string, string>;
   const out: { by: string; to: string; body: any }[] = [];
-  let refuse: string | null = null;
-  const say = (by: string) => async (_t: string, to: string, a: any, b?: any) => (refuse ? { sent: false, error: refuse } : (out.push({ by, to, body: b ?? a }), { sent: true }));
+  const later: string[] = [];
+  let refuse: string | null = null, busy = false;
+  const say = (by: string) => async (_t: string, to: string, a: any, b?: any) => (refuse ? { sent: false, error: refuse, again: busy } : (out.push({ by, to, body: b ?? a }), { sent: true }));
   const user = () => ({ tenantId: T, userId: BRANCH, email: '' });
   const repo = (e: any) => db.getRepository<any>(e);
   const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { customerUpdates: true, customerUpdatesBy: 'email', ...s } });
@@ -58,12 +59,14 @@ describe('Customer updates (real database)', () => {
     const config: any = { get: (k: string) => env[k] };
     arrivals = new ArrivalsService(db, config);
     tracking = new TrackingService(db);
-    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config);
+    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any);
   });
   beforeEach(async () => {
     env = { WEB_APP_URL: 'https://atlas.example.com' };
     out.length = 0;
     refuse = null;
+    busy = false;
+    later.length = 0;
     for (const e of [CustomerMessage, TrackingLink, ShipmentArrival, VehiclePosition, Shipment]) await repo(e).createQueryBuilder().delete().execute();
     await repo(Partner).update(customer.id, { updatesBy: null });
     await settings({});
@@ -178,6 +181,36 @@ describe('Customer updates (real database)', () => {
     expect((await updates.log(T, s.id, 'all')).messages).toMatchObject([{ status: 'failed', problem: refuse, sentBy: null }]);
     refuse = null;
     expect(await updates.sendNow(user(), s.id, 'all').catch((e) => e.getResponse())).toMatchObject({ channel: 'email' });
+  });
+
+  it('tries again when the service is only away, once at a time, and never with old news', async () => {
+    refuse = 'Too many requests';
+    busy = true;
+    const s = await trip();
+    await arrives(s, 60);
+    await updates.tellAll();
+    await updates.tellAll(); // waiting for its second try, so not taken again
+    expect((await messages(s)).map((m: any) => m.status)).toEqual(['sending']);
+    expect(later).toHaveLength(1);
+    await expect(updates.sendAgain(later[0])).rejects.toThrow('Too many requests');
+    refuse = null;
+    await updates.sendAgain(later[0]);
+    await updates.sendAgain(later[0]);
+    expect(out).toHaveLength(1);
+    expect((await messages(s))[0]).toMatchObject({ status: 'sent', problem: null });
+
+    refuse = 'Too many requests';
+    const [old, cut] = [await trip(), await trip()];
+    for (const x of [old, cut]) await arrives(x, 60);
+    await updates.tellAll();
+    refuse = null;
+    await repo(Shipment).update(old.id, { status: 'cancelled' });
+    const id = async (x: Shipment) => (await messages(x))[0].id;
+    await updates.sendAgain(await id(old));
+    await updates.sendAgain(await id(cut), true); // the server stopped in the middle: it may have gone
+    expect(out).toHaveLength(1);
+    expect((await messages(old))[0]).toMatchObject({ status: 'failed', problem: expect.stringContaining('old') });
+    expect((await messages(cut))[0]).toMatchObject({ status: 'failed', problem: expect.stringContaining('may not have gone') });
   });
 
   it('shows the customer only what they need, and closes after the delivery', async () => {

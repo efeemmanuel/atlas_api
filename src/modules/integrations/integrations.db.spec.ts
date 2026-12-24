@@ -11,6 +11,8 @@ import { User } from '../auth/entities/user.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { Integration, IntegrationCheck, IntegrationKind, StoredFile } from './integration.entity';
+import { ProviderBusy } from './integrations.errors';
+import { call } from './provider-call';
 import { IntegrationsService } from './integrations.service';
 import { AiService, FilesService, MessagingService } from './senders.service';
 
@@ -41,7 +43,7 @@ describe('Integrations (real database, providers faked)', () => {
     const real = new AuditService(db.getRepository(AuditLog));
     audit = { record: jest.fn((e) => real.record(e)) };
     integrations = new IntegrationsService(db.getRepository(Integration), config, audit as unknown as AuditService, db.getRepository(IntegrationCheck));
-    messaging = new MessagingService(integrations, config);
+    messaging = new MessagingService(integrations, config, {} as any);
     files = new FilesService(integrations, db.getRepository(StoredFile));
     ai = new AiService(integrations);
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -60,6 +62,27 @@ describe('Integrations (real database, providers faked)', () => {
     await integrations.save(ada, provider, dto);
     return integrations.use(ada, provider);
   };
+
+  it('asks again only when the service surely did nothing', async () => {
+    const at = 'https://service.example.com';
+    const fails = (code: string) => fetchMock.mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code } }));
+    fails('ECONNREFUSED');
+    reply({}, 429);
+    reply({ ok: true });
+    expect(await call('Service', at, { method: 'POST' })).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // It may have gone out: once is enough.
+    for (const bad of [() => fails('ECONNRESET'), () => reply({}, 500), () => reply({}, 401)]) {
+      fetchMock.mockReset();
+      bad();
+      await expect(call('Service', at, { method: 'POST' })).rejects.not.toBeInstanceOf(ProviderBusy);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+    fetchMock.mockReset();
+    for (let i = 0; i < 3; i++) reply({ message: 'Slow down' }, 429);
+    await expect(call('Service', at, {})).rejects.toBeInstanceOf(ProviderBusy);
+  });
 
   it('saves keys encrypted, never shows them, and keeps them when only settings change', async () => {
     const saved: any = await integrations.save(ada, 'zeptomail', { settings: { fromEmail: 'noreply@chifoods.com', fromName: 'Chi Foods' }, secrets: { token: 'zepto-secret-9f3a' } });

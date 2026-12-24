@@ -28,6 +28,7 @@ function matches(row: any, where: any = {}): boolean {
 }
 
 class FakeRepo {
+  count = async ({ where }: any) => (await this.find({ where } as any)).length;
   rows: any[] = [];
   constructor(private readonly defaults: object = {}) {}
   create = (d: any) => ({ ...this.defaults, ...d });
@@ -199,7 +200,7 @@ describe('VehiclesService', () => {
       const jobs = new FakeRepo({ status: BulkJobStatus.READY, successCount: 0, failedCount: 0 });
       const rows = new FakeRepo();
       const branchRepo = { find: async ({ where }: any) => branchRows.filter((b) => b.tenantId === where.tenantId) };
-      const bulk = new BulkVehiclesService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService), service, branchRepo as any);
+      const bulk = new BulkVehiclesService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService, { add: jest.fn() } as any), service, branchRepo as any);
       await service.create(ada, truck());
 
       const job = await bulk.upload(ada, file([

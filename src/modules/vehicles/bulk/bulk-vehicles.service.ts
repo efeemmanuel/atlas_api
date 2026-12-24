@@ -8,7 +8,7 @@
  *
  * Each row is checked with the same rules as POST /vehicles, then created with VehiclesService.create.
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -33,12 +33,16 @@ const EXAMPLES: SheetRow[] = [
 type Problem = { code: string; message: string } | null;
 
 @Injectable()
-export class BulkVehiclesService {
+export class BulkVehiclesService implements OnModuleInit {
   constructor(
     private readonly bulk: BulkJobsService,
     private readonly vehicles: VehiclesService,
     @InjectRepository(Branch) private readonly branches: Repository<Branch>,
   ) {}
+
+  onModuleInit() {
+    this.bulk.runs(TYPE, (user, d, scope) => this.runRow(user, d, scope));
+  }
 
   template(format: FileFormat) {
     return this.bulk.template(VEHICLE_COLUMNS, EXAMPLES, format, 'vehicles');
@@ -93,7 +97,7 @@ export class BulkVehiclesService {
   }
 
   confirm(user: AuthUser, id: string, scope: BranchScope) {
-    return this.bulk.confirm(user, TYPE, id, (d) => this.runRow(user, d, scope));
+    return this.bulk.confirm(user, TYPE, id, scope);
   }
 
   /** Runs straight away (used by tests; confirm() runs it in the background). */

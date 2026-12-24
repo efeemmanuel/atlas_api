@@ -36,7 +36,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/notices` tells one person something, in the app and (if asked) by email: `NoticesService.tell(tenantId, userIds, {...})`. The Atlas team is the "tenant" `ATLAS`.
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never
-  permissions, and what isn't finished goes back. `staff.runner.ts` moves this every minute. Switching the module off hides it and deletes nothing.
+  permissions, and what isn't finished goes back. `AwayService.tick` moves this every minute. Switching the module off hides it and deletes nothing.
 - `modules/counts` (module `counts`): stock counts. Whoever counted never approves (unless nobody else could); a line manager may approve without the permission. Stock changes only in `approve`, through
   `AdjustmentsService.fromCount`, by counted minus `expected` (what the system said when that line was counted), so goods that move in between aren't lost. Never send system figures of a blind count to
   whoever counts: `seesSystem` decides. While the module is on, a direct 'count' adjustment is refused (`assertCountsGoThroughApproval`).
@@ -46,6 +46,14 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/exports` saves any list: add it to `export-kinds.ts`. Private details (phones, emails, licence numbers, prices…) are hidden from whoever lacks `private.*` by field name in
   `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.
 - `platform-activity.service.ts` turns audit entries into words; a new action gets its sentence in `activity-words.ts`.
+- Work outside a request goes through `common/jobs` (Postgres, no other server): `jobs.add(kind, payload, { manager })` for something to do once, with retries, and `jobs.every(name, ms, fn)` for what repeats.
+  Never a `setInterval`, and never work left running after the answer. A job can run twice (a server may stop just before it notes the end), so a handler must cope; `GiveUp` when trying again can't help.
+  No sign-in link or code in a payload. Emails nobody waits for: `MessagingService.emailLater`.
+- Calls to other services go through `integrations/provider-call.ts`: tried again only when the service surely did nothing (`ProviderBusy`), never after a timeout, so nobody gets a message twice.
+- `modules/facts` is the permanent store behind analytics, forecasts and plans: `day_totals` (a new feature adds its source in `facts.sources.ts`, its past comes along), `trip_facts`, and `road_speeds`
+  (speed per square km, month, weekday, hour). Only real records are the truth; the store is worked out from them every ten minutes. Never mix businesses in it.
+- Caching: rights, settings and features are asked once per GET request (`oncePerRequest`), never kept longer, so a change counts on the next click. Don't change what it returns.
+- Security: `common/environment.ts` refuses to start live with weak secrets; browsers may call only from `WEB_APP_URL`; request limits count per person (`FairThrottlerGuard`). Mask addresses and phones in logs.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`.
 - `StockService` is the only writer of the stock ledger.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services

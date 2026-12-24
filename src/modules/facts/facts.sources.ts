@@ -1,0 +1,62 @@
+/**
+ * What goes into day_totals. A new feature adds its own source here, and its figures are in every report from then on, its past included.
+ *
+ * Each `rows` selects tenant_id, day, kind, changed_at (when that record last changed) and what it has of: branch_id, location_id, product_id,
+ * partner_id, driver_id, vehicle_id, reason, count, quantity, amount. Rows of one day are added up. When a record changes, the whole day is worked out again, so
+ * something voided or cancelled just stops counting. `z` gives the business's timezone.
+ */
+export interface FactSource { key: string; rows: string }
+
+const DAY = (at: string) => `(${at} AT TIME ZONE z.timezone)::date`;
+const ZONE = (table: string) => `JOIN organisation_settings z ON z.tenant_id = ${table}.tenant_id`;
+
+export const DIMENSIONS = { branch_id: 'uuid', location_id: 'uuid', product_id: 'uuid', partner_id: 'uuid', driver_id: 'uuid', vehicle_id: 'uuid', reason: 'varchar' } as const;
+
+export const FACT_SOURCES: FactSource[] = [
+  {
+    // Orders that count: confirmed or further. One per order; the products are in 'sales'.
+    key: 'orders',
+    rows: `SELECT o.tenant_id, o.order_date AS day, CASE WHEN o.status = 'cancelled' THEN 'orders.cancelled' ELSE 'orders' END AS kind, o.updated_at AS changed_at,
+                  o.branch_id, o.customer_partner_id AS partner_id, 1 AS count, 0 AS quantity, o.total AS amount
+             FROM orders o WHERE o.status <> 'draft'`,
+  },
+  {
+    key: 'sales',
+    rows: `SELECT o.tenant_id, o.order_date AS day, 'sales' AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
+                  o.branch_id, l.ship_from_location_id AS location_id, l.product_id, o.customer_partner_id AS partner_id, 1 AS count, l.quantity, l.line_total AS amount
+             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status NOT IN ('draft','cancelled')`,
+  },
+  {
+    // The stock ledger never changes: a correction is a movement of its own.
+    key: 'stock',
+    rows: `SELECT m.tenant_id, ${DAY('m.occurred_at')} AS day, 'stock.' || m.type::text AS kind, m.created_at AS changed_at,
+                  m.branch_id, m.location_id, m.product_id, m.reason_code AS reason, 1 AS count, m.quantity, 0 AS amount
+             FROM stock_movements m ${ZONE('m')}`,
+  },
+  {
+    key: 'costs',
+    rows: `SELECT c.tenant_id, c.cost_date AS day, 'cost' AS kind, c.recorded_at AS changed_at,
+                  s.branch_id, s.driver_id, s.vehicle_id, t.name AS reason, CASE WHEN c.reverses_id IS NULL THEN 1 ELSE -1 END AS count, 0 AS quantity, c.amount
+             FROM delivery_costs c JOIN shipments s ON s.id = c.shipment_id LEFT JOIN cost_types t ON t.id = c.cost_type_id`,
+  },
+  {
+    key: 'service',
+    rows: `SELECT r.tenant_id, r.serviced_at AS day, 'vehicle_service' AS kind, r.updated_at AS changed_at,
+                  v.branch_id, r.vehicle_id, 1 AS count, 0 AS quantity, coalesce(r.cost, 0) AS amount
+             FROM vehicle_service_records r JOIN vehicles v ON v.id = r.vehicle_id`,
+  },
+  {
+    // How often two people counted differently, and where.
+    key: 'handovers',
+    rows: `SELECT h.tenant_id, ${DAY('h.confirmed_at')} AS day, CASE WHEN h.round > 1 THEN 'handover.recounted' ELSE 'handover' END AS kind, h.updated_at AS changed_at,
+                  h.branch_id, h.location_id, h.stage::text AS reason, 1 AS count, 0 AS quantity, 0 AS amount
+             FROM handovers h ${ZONE('h')} WHERE h.status = 'confirmed'`,
+  },
+  {
+    // Finished trips; the details of each are in trip_facts.
+    key: 'trips',
+    rows: `SELECT t.tenant_id, t.day, CASE WHEN t.outcome = 'failed' THEN 'trips.failed' WHEN t.on_time = false THEN 'trips.late' ELSE 'trips' END AS kind, t.worked_out_at AS changed_at,
+                  t.branch_id, t.origin_location_id AS location_id, t.partner_id, t.driver_id, t.vehicle_id, 1 AS count, t.units AS quantity, 0 AS amount
+             FROM trip_facts t`,
+  },
+];
