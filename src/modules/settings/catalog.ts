@@ -20,12 +20,12 @@ export const MODULES: ModuleDef[] = [
   { key: 'counts', name: 'Stock counts', requires: ['inventory'] },
   // In no pack: a process counts goods in and out by itself. For a business that also wants these as records of their own.
   { key: 'stock_records', name: 'Separate stock records', requires: ['inventory'] },
-  { key: 'transfers', name: 'Transfers', requires: ['inventory'] },
+  // In no pack either: a process moves goods between warehouses by itself.
+  { key: 'transfers', name: 'Separate transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
   { key: 'orders', name: 'Orders', requires: ['customers', 'products'] },
   { key: 'invoices', name: 'Invoices and payments', requires: ['customers'] },
   { key: 'suppliers', name: 'Suppliers', requires: [] },
-  { key: 'purchasing', name: 'Purchasing', requires: ['suppliers', 'products'] },
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
@@ -71,7 +71,7 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
-    features: ['branches', 'products', 'locations', 'inventory', 'transfers', 'suppliers', 'customers', 'orders', 'invoices', 'plans', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'products', 'locations', 'inventory', 'suppliers', 'customers', 'orders', 'invoices', 'plans', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'analytics', name: 'Analytics', description: 'Forecasts, comparisons and Ask Atlas, over everything the business does. Goes on top of the other packs.', art: 'parcel', color: '#7c3aed',

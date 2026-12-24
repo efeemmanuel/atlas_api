@@ -173,7 +173,18 @@ export class PlatformCatalogService implements OnModuleInit {
 
   // ================================================================= startup
 
+  /** A feature that no longer exists. Left behind in a plan or a setup, it would be refused the next time somebody saves that. */
+  private async forget(key: string) {
+    await this.db.transaction(async (m) => {
+      await m.query(`DELETE FROM tenant_modules WHERE module_key = $1`, [key]);
+      await m.query(`UPDATE plans SET features = array_remove(features, $1) WHERE $1 = ANY(features)`, [key]);
+      await m.query(`UPDATE sector_packs SET features = array_remove(features, $1) WHERE $1 = ANY(features)`, [key]);
+      await m.query(`UPDATE tenant_setups SET features = features - $1::text WHERE jsonb_exists(features, $1::text)`, [key]);
+    });
+  }
+
   async onModuleInit() {
+    await this.forget('purchasing');
     await this.threePacks();
     // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(

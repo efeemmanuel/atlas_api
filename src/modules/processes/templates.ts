@@ -16,7 +16,7 @@ export interface Template {
 
 export const TEMPLATES: Template[] = [
   {
-    key: 'goods_in_to_out', name: 'Goods in to goods out', description: 'The whole way of your goods: they come in, are counted, moved, ordered and sent out. At the end Atlas shows what is missing.', needs: ['inventory', 'transfers', 'orders'],
+    key: 'goods_in_to_out', name: 'Goods in to goods out', description: 'The whole way of your goods: they come in, are counted, moved, ordered and sent out. At the end Atlas shows what is missing.', needs: ['inventory', 'orders'],
     steps: [
       step('Goods come in', DAY, null, { goods: 'in', help: 'Count everything that arrived, bought or made.' }),
       step('Count in the warehouse', 4 * HOUR, null, { goods: 'count' }),
@@ -27,7 +27,7 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
-    key: 'goods_in_to_customer', name: 'Goods in to the customer’s door', description: 'The whole way of your goods, and the delivery followed live until the customer has them.', needs: ['inventory', 'transfers', 'orders', 'shipments'],
+    key: 'goods_in_to_customer', name: 'Goods in to the customer’s door', description: 'The whole way of your goods, and the delivery followed live until the customer has them.', needs: ['inventory', 'orders', 'shipments'],
     steps: [
       step('Goods come in', DAY, null, { goods: 'in', help: 'Count everything that arrived, bought or made.' }),
       step('Count in the warehouse', 4 * HOUR, null, { goods: 'count' }),

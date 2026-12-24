@@ -87,7 +87,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   constructed by hand.
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
 - Three sector packs (`PACKS` in `settings/catalog.ts`): Logistics, Supply chain, and Analytics on top of either (never alone). A new feature gets its module key, goes in the pack it belongs to, and never leans on a
-  module of another pack without checking that it is on. Production, stock counts, separate stock records and staff are in no pack: the Atlas team can still give them to one business.
+  module of another pack without checking that it is on. Production, stock counts, separate transfers, separate stock records and staff are in no pack: the Atlas team can still give them to one business.
 - `modules/assistant` (Ask Atlas, module `assistant`, Analytics pack): the AI chooses lookups (`lookups.service.ts`) and words the answer; every number in it must be in what was looked up (`numbers.ts`), else only the tables are
   shown. Lookups use the asker's own rights, modules and branches, and never return phones, emails or addresses.
 - `modules/warnings` (module `warnings`, every pack): fixed rules, no AI. Each warning has an `area` (logistics, supply_chain, business) and shows only while that pack is on; those of the first two never point to an
