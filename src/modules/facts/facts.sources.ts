@@ -34,6 +34,18 @@ export const FACT_SOURCES: FactSource[] = [
              FROM stock_movements m ${ZONE('m')}`,
   },
   {
+    // What reached the customer, what was short at the door, and what was written off after a failed delivery.
+    key: 'goods',
+    rows: `SELECT s.tenant_id, ${DAY("coalesce(s.delivered_at, (SELECT min(e.occurred_at) FROM shipment_events e WHERE e.tenant_id = s.tenant_id AND e.shipment_id = s.id AND e.to_status = 'returned'), s.updated_at)")} AS day, k.kind, s.updated_at AS changed_at,
+                  s.branch_id, ol.ship_from_location_id AS location_id, l.product_id, o.customer_partner_id AS partner_id, s.driver_id, s.vehicle_id, 1 AS count, k.quantity, 0 AS amount
+             FROM shipments s ${ZONE('s')} JOIN shipment_lines l ON l.shipment_id = s.id JOIN order_lines ol ON ol.id = l.order_line_id JOIN orders o ON o.id = ol.order_id
+             CROSS JOIN LATERAL (VALUES
+               ('goods.delivered', CASE WHEN s.status::text = 'delivered' THEN l.quantity_delivered END),
+               ('goods.short', CASE WHEN s.status::text = 'delivered' THEN l.quantity_loaded - l.quantity_delivered END),
+               ('goods.written_off', CASE WHEN s.status::text = 'returned' AND s.return_location_id IS NULL THEN l.quantity_loaded END)) k(kind, quantity)
+            WHERE s.source_type::text = 'order' AND s.status::text IN ('delivered', 'returned') AND k.quantity > 0`,
+  },
+  {
     key: 'costs',
     rows: `SELECT c.tenant_id, c.cost_date AS day, 'cost' AS kind, c.recorded_at AS changed_at,
                   s.branch_id, s.driver_id, s.vehicle_id, t.name AS reason, CASE WHEN c.reverses_id IS NULL THEN 1 ELSE -1 END AS count, 0 AS quantity, c.amount

@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { GoodsReceipt, StockAdjustment } from '../inventory/entities/documents.entity';
 import { Batch, MovementType, StockBalance, StockMovement } from '../inventory/entities/stock.entity';
 import { StockQueriesService } from '../inventory/stock-queries.service';
 import { StockService } from '../inventory/stock.service';
@@ -52,7 +53,7 @@ describe('Chain of custody (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_custody', [
-      Handover, HandoverCount, ChainLink, CustodyRecord, ProductionReceipt, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
+      Handover, HandoverCount, ChainLink, CustodyRecord, GoodsReceipt, StockAdjustment, ProductionReceipt, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const audit = { record: jest.fn() } as unknown as AuditService;
