@@ -1,14 +1,35 @@
 /** One request to a provider (plain fetch, no SDKs), and a harmless one that only proves the key works. */
-import { IntegrationErrors } from './integrations.errors';
+import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import type { ResolvedIntegration } from './integrations.service';
 
-/** fetch, and a readable error from the provider's reply when it fails. */
+/** It never reached the provider, so asking again can't send or charge anything twice. */
+const NOT_SENT = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
+/** Too many requests, or closed for a moment: the provider did nothing with it. */
+const BUSY = [429, 503];
+const WAITS_MS = process.env.NODE_ENV === 'test' ? [0, 0] : [500, 1500];
+
+/**
+ * One request, and a readable error from the provider's reply when it fails. Tried again (twice, shortly after) only when the
+ * provider surely did nothing: after a timeout a message may have gone out, and must not go twice. Still busy is a ProviderBusy.
+ */
 export async function call(provider: string, url: string, init: RequestInit): Promise<any> {
+  for (let i = 0; ; i++) {
+    try {
+      return await once(provider, url, init);
+    } catch (e) {
+      if (!(e instanceof ProviderBusy) || i >= WAITS_MS.length) throw e;
+      await new Promise((r) => setTimeout(r, WAITS_MS[i]));
+    }
+  }
+}
+
+async function once(provider: string, url: string, init: RequestInit): Promise<any> {
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
   } catch (e) {
-    throw IntegrationErrors.providerFailed(provider, (e as Error).message);
+    const cause = (e as { cause?: { code?: string } }).cause;
+    throw NOT_SENT.includes(cause?.code ?? '') ? IntegrationErrors.providerBusy(provider, cause!.code!) : IntegrationErrors.providerFailed(provider, (e as Error).message);
   }
   const text = await res.text();
   let body: any = text;
@@ -19,7 +40,7 @@ export async function call(provider: string, url: string, init: RequestInit): Pr
   }
   if (!res.ok) {
     const detail = body?.error?.message ?? body?.message ?? body?.error?.details?.[0]?.message ?? body?.errors?.[0]?.message ?? (typeof body === 'string' ? body.slice(0, 200) : `HTTP ${res.status}`);
-    throw IntegrationErrors.providerFailed(provider, String(detail));
+    throw BUSY.includes(res.status) ? IntegrationErrors.providerBusy(provider, String(detail)) : IntegrationErrors.providerFailed(provider, String(detail));
   }
   return body;
 }

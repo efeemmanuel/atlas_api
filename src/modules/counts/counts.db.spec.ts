@@ -72,7 +72,7 @@ describe('Stock counts (real database)', () => {
     const seq = new SequencesService(db);
     stock = new StockService(products, repo(Batch), audit);
     adjustments = new AdjustmentsService(db, repo(StockAdjustment), repo(StockAdjustmentLine), repo(AdjustmentReason), stock, locations, products, seq, audit);
-    const told = new NoticesService(db, { email: async (_t: string, _to: string, subject: string) => { mail.push(subject); return { sent: true }; } } as any, { get: () => undefined } as any);
+    const told = new NoticesService(db, { emailLater: async (_t: string, _to: string, subject: string) => { mail.push(subject); return { sent: true }; } } as any, { get: () => undefined } as any);
     counts = new CountsService(db, access, settings, locations, adjustments, new WorkplaceService(db, access, settings), told, seq, audit);
     files = new CountFilesService(counts, access, audit);
   });

@@ -56,6 +56,9 @@ export interface Terms {
   nextInvoiceOn: string | null; extras: BillLine[]; bought: { key: string; amount: number }[]; email: string | null; neverSuspend: boolean; ownerEmail: string | null; owing: { currency: string; amount: number; oldestDue: string }[];
 }
 
+/** The job that sends a billing email again. */
+export const MAIL_AGAIN = 'billing.email';
+
 @Injectable()
 export class BillingService {
   constructor(
@@ -202,6 +205,13 @@ export class BillingService {
     if (!result.sent) return false;
     await this.db.manager.update(BillingInvoice, id, { emailedAt: new Date() });
     return to;
+  }
+
+  /** Tried again after a failure (MAIL_AGAIN), unless it was paid or sent in the meantime. */
+  async emailAgain(id: string, kind: MailKind) {
+    const i = await this.db.manager.findOneBy(BillingInvoice, { id });
+    if (i?.status !== InvoiceStatus.OPEN || (kind === 'invoice' && i.emailedAt)) return;
+    if ((await this.email(id, kind)) === false) throw new Error(`The email for invoice ${i.number} didn't go.`);
   }
 
   // ================================================================ payments

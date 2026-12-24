@@ -28,6 +28,7 @@ function matches(row: any, where: any = {}): boolean {
 }
 
 class FakeRepo {
+  count = async ({ where }: any) => (await this.find({ where } as any)).length;
   rows: any[] = [];
   constructor(private readonly defaults: object = {}) {}
   create = (d: any) => ({ ...this.defaults, ...d });
@@ -150,7 +151,7 @@ describe('DriversService', () => {
       jobs = new FakeRepo({ status: BulkJobStatus.READY, successCount: 0, failedCount: 0 });
       rows = new FakeRepo();
       const branchRepo = { find: async ({ where }: any) => branchRows.filter((b) => b.tenantId === where.tenantId) };
-      bulk = new BulkDriversService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService), service, settings, branchRepo as any);
+      bulk = new BulkDriversService(new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService, { add: jest.fn() } as any), service, settings, branchRepo as any);
     });
 
     it('checks each row (with branch scope) and creates the valid ones', async () => {

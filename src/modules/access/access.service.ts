@@ -15,6 +15,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, ILike, In, LessThan, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
@@ -74,7 +75,11 @@ export class AccessService implements OnModuleInit {
   }
 
   /** Every permission this person has, with the branches it applies to. */
-  async getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
+  getAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
+    return oncePerRequest(`access:${tenantId}:${userId}`, () => this.findAccess(tenantId, userId));
+  }
+
+  private async findAccess(tenantId: string, userId: string): Promise<Map<string, BranchScope>> {
     const assignments = await this.assignments.find({ where: { tenantId, userId } });
     // Roles belong to people of the business. A platform admin has none here; their platform roles decide.
     if (assignments.length === 0) return new Map((await this.platformKeys(userId)).map((k) => [k, 'all']));

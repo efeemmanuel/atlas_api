@@ -1,5 +1,5 @@
 /**
- * ArrivalsService: when each shipment on the road should arrive. refresh() runs every minute (delivery-updates.runner.ts)
+ * ArrivalsService: when each shipment on the road should arrive. refresh() runs every minute (delivery-updates.module.ts)
  * and asks the traffic service (TomTom) about the trips whose answer is getting old: every FRESH minutes in the last hour
  * of a trip, less often before that. Without a key, or when TomTom can't answer or today's free share is used up, the
  * arrival is a guess from the distance. Only trips with a known place to go and a position heard lately are counted;
@@ -20,7 +20,7 @@ const DAILY = 2400;
 const REST_MS = 10 * 60_000;
 const ROUTE_POINTS = 200;
 
-interface Trip { id: string; tenantId: string; type: string | null; fromLat: number; fromLng: number; toLat: number; toLng: number }
+interface Trip { id: string; tenantId: string; leftAt: Date; type: string | null; fromLat: number; fromLng: number; toLat: number; toLng: number }
 interface Answer { minutes: number; km: number; trafficMinutes: number; route: [number, number][] | null; source: 'traffic' | 'guess' }
 
 @Injectable()
@@ -36,7 +36,7 @@ export class ArrivalsService {
 
   async refresh() {
     const trips: Trip[] = await this.db.query(
-      `SELECT s.id, s.tenant_id AS "tenantId", v.type,
+      `SELECT s.id, s.tenant_id AS "tenantId", s.dispatched_at AS "leftAt", v.type,
               coalesce(p.latitude, o.latitude)::float AS "fromLat", coalesce(p.longitude, o.longitude)::float AS "fromLng", g.lat AS "toLat", g.lng AS "toLng"
          FROM shipments s
          JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
@@ -58,10 +58,14 @@ export class ArrivalsService {
     for (const t of trips) {
       const a = (await this.ask(t)) ?? this.guess(t);
       await this.db.query(
-        `INSERT INTO shipment_arrivals (shipment_id, tenant_id, arrives_at, km_left, traffic_minutes, source, route, checked_at)
-         VALUES ($1, $2, now() + $3::float8 * interval '1 minute', $4, $5, $6, $7, now())
-         ON CONFLICT (shipment_id) DO UPDATE SET arrives_at = excluded.arrives_at, km_left = excluded.km_left, traffic_minutes = excluded.traffic_minutes, source = excluded.source, route = excluded.route, checked_at = excluded.checked_at`,
-        [t.id, t.tenantId, a.minutes, a.km, a.trafficMinutes, a.source, a.route && JSON.stringify(a.route)],
+        `INSERT INTO shipment_arrivals (shipment_id, tenant_id, arrives_at, km_left, traffic_minutes, source, route, checked_at, first_arrives_at, first_checked_at, most_traffic_minutes)
+         VALUES ($1, $2, now() + $3::float8 * interval '1 minute', $4, $5, $6, $7, now(), now() + $3::float8 * interval '1 minute', now(), $5)
+         ON CONFLICT (shipment_id) DO UPDATE SET arrives_at = excluded.arrives_at, km_left = excluded.km_left, traffic_minutes = excluded.traffic_minutes, source = excluded.source, route = excluded.route, checked_at = excluded.checked_at,
+           -- The first answer and the worst traffic of this trip stay, for the reports. A shipment sent out again starts afresh.
+           first_arrives_at = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN shipment_arrivals.first_arrives_at ELSE excluded.first_arrives_at END,
+           most_traffic_minutes = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN greatest(shipment_arrivals.most_traffic_minutes, excluded.most_traffic_minutes) ELSE excluded.most_traffic_minutes END,
+           first_checked_at = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN shipment_arrivals.first_checked_at ELSE excluded.first_checked_at END`,
+        [t.id, t.tenantId, a.minutes, a.km, a.trafficMinutes, a.source, a.route && JSON.stringify(a.route), t.leftAt],
       );
     }
     return trips.length;

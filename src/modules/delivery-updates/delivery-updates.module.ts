@@ -1,17 +1,30 @@
 /** DeliveryUpdatesModule: the customer's tracking page, and the messages that keep customers told. */
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessModule } from '../access/access.module';
 import { SettingsModule } from '../settings/settings.module';
+import { ArrivalsService } from '../tracking/arrivals.service';
 import { TrackingModule } from '../tracking/tracking.module';
 import { CustomerMessage, TrackingLink } from './delivery-update.entity';
 import { DeliveryUpdatesController, TrackController } from './delivery-updates.controller';
-import { DeliveryUpdatesRunner } from './delivery-updates.runner';
-import { DeliveryUpdatesService } from './delivery-updates.service';
+import { DeliveryUpdatesService, RETRY } from './delivery-updates.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([TrackingLink, CustomerMessage]), AccessModule, SettingsModule, TrackingModule],
   controllers: [DeliveryUpdatesController, TrackController],
-  providers: [DeliveryUpdatesService, DeliveryUpdatesRunner],
+  providers: [DeliveryUpdatesService],
 })
-export class DeliveryUpdatesModule {}
+export class DeliveryUpdatesModule implements OnModuleInit {
+  constructor(private readonly jobs: JobsService, private readonly arrivals: ArrivalsService, private readonly updates: DeliveryUpdatesService) {}
+
+  onModuleInit() {
+    // Works out arrival times again, then tells customers what is due. Each message is taken once.
+    this.jobs.every('deliveries.updates', 60_000, async () => {
+      await this.arrivals.refresh();
+      await this.updates.tellAll();
+    });
+    // A message the service couldn't take just now. News grows old: two more tries, then the shipment shows that it didn't go.
+    this.jobs.handle(RETRY, (p, run) => this.updates.sendAgain(p.id, run.interrupted), { waits: [90], gaveUp: (p, reason) => this.updates.notSent(p.id, reason) });
+  }
+}

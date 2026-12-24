@@ -198,7 +198,7 @@ export class SupportService {
     const [person] = await this.db.query(`SELECT email FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [r.createdBy, r.tenantId]);
     if (!person) return;
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/support/${r.id}`;
-    await this.messaging.email(r.tenantId, person.email, `${r.number}: Atlas replied`, `<p>About: ${html(r.subject)}</p><p>${html(body).replace(/\n/g, '<br>')}</p><p><a href="${url}">Open the conversation</a> to reply.</p>`);
+    await this.messaging.emailLater(r.tenantId, person.email, `${r.number}: Atlas replied`, `<p>About: ${html(r.subject)}</p><p>${html(body).replace(/\n/g, '<br>')}</p><p><a href="${url}">Open the conversation</a> to reply.</p>`);
   }
 
   private record(user: AuthUser, r: SupportRequest, action: string, m?: EntityManager) {

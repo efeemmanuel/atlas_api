@@ -80,6 +80,16 @@ export class ShipmentArrival {
   @Index()
   @Column({ name: 'checked_at', type: 'timestamptz' })
   checkedAt: Date;
+
+  /** What the first answer of this trip said, and the worst traffic since: read once more when it has ended (trip_facts). */
+  @Column({ name: 'first_arrives_at', type: 'timestamptz', nullable: true })
+  firstArrivesAt: Date | null;
+
+  @Column({ name: 'first_checked_at', type: 'timestamptz', nullable: true })
+  firstCheckedAt: Date | null;
+
+  @Column({ name: 'most_traffic_minutes', type: 'int', nullable: true })
+  mostTrafficMinutes: number | null;
 }
 
 @Entity('vehicle_trail')

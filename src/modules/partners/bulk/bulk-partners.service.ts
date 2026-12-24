@@ -13,7 +13,7 @@
  * A phone or email already used (in Atlas or earlier in the file) is flagged,
  * unless allow_duplicate is yes. Each row is created with PartnersService.create.
  */
-import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -54,13 +54,17 @@ const NO = ['no', 'n', 'false', '0', ''];
 type Problem = { code: string; message: string } | null;
 
 @Injectable()
-export class BulkPartnersService {
+export class BulkPartnersService implements OnModuleInit {
   constructor(
     private readonly bulk: BulkJobsService,
     private readonly partners: PartnersService,
     private readonly settings: SettingsService,
     @InjectRepository(Branch) private readonly branches: Repository<Branch>,
   ) {}
+
+  onModuleInit() {
+    this.bulk.runs(TYPE, (user, d) => this.runRow(user, d));
+  }
 
   template(format: FileFormat) {
     return this.bulk.template(PARTNER_COLUMNS, EXAMPLES, format, 'customers-suppliers');
@@ -143,7 +147,7 @@ export class BulkPartnersService {
   }
 
   confirm(user: AuthUser, id: string) {
-    return this.bulk.confirm(user, TYPE, id, (d) => this.runRow(user, d));
+    return this.bulk.confirm(user, TYPE, id);
   }
 
   /** Runs straight away (used by tests; confirm() runs it in the background). */

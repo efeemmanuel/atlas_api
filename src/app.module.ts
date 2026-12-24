@@ -4,9 +4,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from './common/audit/audit.module';
+import { checkEnvironment } from './common/environment';
+import { FairThrottlerGuard } from './common/guards/fair-throttler.guard';
+import { JobsModule } from './common/jobs/jobs.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { HealthController } from './health.controller';
 import { AccessModule } from './modules/access/access.module';
@@ -46,12 +49,13 @@ import { EmployeesModule } from './modules/employees/employees.module';
 import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
 import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
+import { FactsModule } from './modules/facts/facts.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
   imports: [
-    // Loads .env so any file can read settings with ConfigService.get('NAME').
-    ConfigModule.forRoot({ isGlobal: true }),
+    // Loads .env, and refuses to start with bad settings. Any file can read them with ConfigService.get('NAME').
+    ConfigModule.forRoot({ isGlobal: true, validate: checkEnvironment }),
 
     // Local PostgreSQL connection.
     TypeOrmModule.forRootAsync({
@@ -64,16 +68,18 @@ import { TrackingModule } from './modules/tracking/tracking.module';
         password: config.get('DB_PASSWORD'),
         database: config.get('DB_NAME'),
         autoLoadEntities: true,
+        // One slow question must not hold up everybody else: it is stopped, and so is a transaction nobody finishes.
+        extra: { max: Number(config.get('DB_POOL') ?? 20), connectionTimeoutMillis: 10_000, statement_timeout: 60_000, idle_in_transaction_session_timeout: 60_000 },
         // Auto-create tables in local development only. Never in production.
         synchronize: config.get('DB_SYNCHRONIZE') === 'true' && config.get('NODE_ENV') !== 'production',
       }),
     }),
 
-    // Default rate limit for every route: 100 requests per minute per IP.
-    // (In-memory for now; moves to Redis when we run more than one server.)
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
+    // Default limit for every route: 300 requests a minute per person (per address without a sign-in). See FairThrottlerGuard.
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
 
     AuditModule,
+    JobsModule,
     IntegrationsModule,
     AuthModule,
     SettingsModule,
@@ -110,11 +116,12 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     BillingModule,
     PlatformModule,
     ExportsModule,
+    FactsModule,
   ],
   controllers: [HealthController],
   providers: [
     // Order matters: rate limit, then a valid JWT, then (for @RequireModule routes) the module must be on...
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: FairThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useExisting: ModuleGuard },
     // ...and finally, for @RequirePermission routes, the person must have that permission.

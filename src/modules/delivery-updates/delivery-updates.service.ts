@@ -13,9 +13,10 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
-import { MessagingService } from '../integrations/senders.service';
+import { MessagingService, SendResult } from '../integrations/senders.service';
 import type { UpdatesBy } from '../partners/entities/partner.entity';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
@@ -30,6 +31,12 @@ const NEARBY_MINUTES = 15;
 const DELAY_MINUTES = 30;
 /** The customer's page closes this long after the delivery ended. */
 const PAGE_HOURS = 48;
+/** The job that sends a message again. */
+export const RETRY = 'deliveries.message';
+/** What a message says is only true while the shipment is at one of these. */
+const STILL_TRUE: Record<UpdateMoment, string[]> = {
+  on_the_way: ['dispatched', 'in_transit'], delayed: ['dispatched', 'in_transit'], nearby: ['dispatched', 'in_transit'], delivered: ['delivered'], failed: ['delivery_failed'],
+};
 
 interface Row {
   id: string; tenantId: string; branchId: string; number: string; status: string; sourceType: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null;
@@ -60,6 +67,7 @@ export class DeliveryUpdatesService {
     private readonly messaging: MessagingService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
+    private readonly jobs: JobsService,
   ) {}
 
   // ================================================================== staff
@@ -130,22 +138,47 @@ export class DeliveryUpdatesService {
     const taken = await this.db.createQueryBuilder().insert().into(CustomerMessage).values(row).orIgnore().returning('id').execute();
     const id = taken.raw[0]?.id;
     if (!id) return null;
-    let problem: string | null = null;
-    if (!to) problem = channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.';
-    else {
-      const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
-      const r = await (
-        channel === 'email'
-          ? this.messaging.email(x.tenantId, to, `Your delivery ${x.number} from ${x.business}`, email(d))
-          : channel === 'sms'
-            ? this.messaging.sms(x.tenantId, to, `${x.business}, delivery ${x.number}: ${text} ${d.url}`)
-            : this.messaging.whatsapp(x.tenantId, to, [d.name, d.number, d.business, text, d.url])
-      ).catch((e: Error) => ({ sent: false, error: e.message }));
-      if (!r.sent) problem = r.error ?? 'The service refused it.';
+    const r = await this.post(x, { channel, to, text });
+    // A person is told at once that it didn't go; Atlas itself tries again in a moment.
+    if (r.again && !by) {
+      await this.jobs.add(RETRY, { id }, { tenantId: x.tenantId, inSeconds: 60 });
+      return { status: 'sending' as const, problem: r.problem, channel, sentTo: to };
     }
-    const status = problem ? ('failed' as const) : ('sent' as const);
-    await this.db.getRepository(CustomerMessage).update(id, { status, problem: problem?.slice(0, 400) ?? null });
-    return { status, problem, channel, sentTo: to };
+    const status = r.problem ? ('failed' as const) : ('sent' as const);
+    await this.db.getRepository(CustomerMessage).update(id, { status, problem: r.problem?.slice(0, 400) ?? null });
+    return { status, problem: r.problem, channel, sentTo: to };
+  }
+
+  /** One attempt. `again`: the service was only busy or away. */
+  private async post(x: Row, m: { channel: UpdatesBy; to: string | null; text: string }): Promise<{ problem: string | null; again?: boolean }> {
+    const { channel, to, text } = m;
+    if (!to) return { problem: channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.' };
+    const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
+    const r: SendResult = await (
+      channel === 'email'
+        ? this.messaging.email(x.tenantId, to, `Your delivery ${x.number} from ${x.business}`, email(d))
+        : channel === 'sms'
+          ? this.messaging.sms(x.tenantId, to, `${x.business}, delivery ${x.number}: ${text} ${d.url}`)
+          : this.messaging.whatsapp(x.tenantId, to, [d.name, d.number, d.business, text, d.url])
+    ).catch((e: Error) => ({ sent: false, error: e.message }));
+    return r.sent ? { problem: null } : { problem: r.error ?? 'The service refused it.', again: r.again };
+  }
+
+  /** The second and third try of a message (RETRY). Throws while the service is still away. */
+  async sendAgain(id: string, interrupted = false) {
+    const m = await this.db.getRepository(CustomerMessage).findOneBy({ id });
+    if (m?.status !== 'sending') return;
+    if (interrupted) return this.notSent(id, 'Atlas stopped while sending it, so it may not have gone.');
+    const [x]: Row[] = await this.db.query(`${SELECT} WHERE s.id = $1 AND t.status <> 'suspended'`, [m.shipmentId]);
+    if (!x || x.updatesBy === 'none' || !(STILL_TRUE[m.moment as UpdateMoment] ?? []).includes(x.status)) return this.notSent(id, 'The service was away, and the news was old by the time it came back.');
+    const r = await this.post(x, { channel: m.channel, to: m.sentTo, text: m.text });
+    if (r.again) throw new Error(r.problem!);
+    if (r.problem) return this.notSent(id, r.problem);
+    await this.db.getRepository(CustomerMessage).update(id, { status: 'sent', problem: null });
+  }
+
+  async notSent(id: string, reason: string) {
+    await this.db.getRepository(CustomerMessage).update({ id, status: 'sending' }, { status: 'failed', problem: reason.slice(0, 400) });
   }
 
   // ========================================================= the customer's page

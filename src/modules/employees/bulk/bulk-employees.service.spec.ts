@@ -42,6 +42,7 @@ class FakeRepo {
   async save(row: any) { if (!row.id) { row.id = `job-${++seq}`; this.rows.push(row); } return row; }
   async insert(rows: any[]) { rows.forEach((r) => this.rows.push({ id: `row-${++seq}`, errorCode: null, errorMessage: null, ...r })); }
   async findOne({ where }: any) { return this.rows.find((r) => matches(r, where)) ?? null; }
+  async count({ where }: any) { return this.rows.filter((r) => matches(r, where)).length; }
   async exists({ where }: any) { return this.rows.some((r) => matches(r, where)); }
   async find({ where }: any) { return this.rows.filter((r) => matches(r, where)).sort((a, b) => a.rowNumber - b.rowNumber); }
   async update(where: any, changes: object) {
@@ -92,7 +93,7 @@ describe('BulkEmployeesService', () => {
       reactivate: jest.fn(async () => ({})),
       resendInvitation: jest.fn(async () => ({})),
     };
-    const bulk = new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService);
+    const bulk = new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService, { add: jest.fn() } as any);
     service = new BulkEmployeesService(bulk, branches as any, employees as any, access as any);
   });
 
@@ -195,6 +196,23 @@ describe('BulkEmployeesService', () => {
     const job = await service.upload(owner, { originalname: 'staff.xlsx', buffer });
     expect(job.validRows).toBe(1);
     expect((await service.listRows('t-1', job.id))[0].data.email).toBe('tunde@chifoods.com');
+  });
+
+  it('goes on from the first row that is not done after a stop', async () => {
+    const job = await service.upload(owner, csvFile(`${header}invite,tola@x.com,Tola Ade,,Dispatcher,LAG\ninvite,bola@x.com,Bola Ade,,Dispatcher,LAG`));
+    expect(rows.rows.filter((r) => r.status === BulkRowStatus.VALID)).toHaveLength(2);
+    rows.rows[0].status = BulkRowStatus.DONE; // the server stopped here
+    job.status = BulkJobStatus.RUNNING;
+    await service.run(owner, job);
+    expect(job).toMatchObject({ status: BulkJobStatus.COMPLETED, successCount: 2, failedCount: 0 });
+  });
+
+  it('says so when the server stopped on a row that may be saved', async () => {
+    const job = await service.upload(owner, csvFile(`${header}invite,tola@x.com,Tola Ade,,Dispatcher,LAG\ninvite,bola@x.com,Bola Ade,,Dispatcher,LAG`));
+    job.status = BulkJobStatus.RUNNING;
+    const runs = new BulkJobsService(jobs as any, rows as any, { record: jest.fn() } as unknown as AuditService, { add: jest.fn() } as any);
+    await runs.run(owner, job, async () => { throw new Error('Already registered.'); }, true);
+    expect(rows.rows.map((r) => r.errorMessage)).toEqual([expect.stringMatching(/may already be saved.*Already registered/), 'Already registered.']);
   });
 
   it('confirm: only ready jobs, only one running per business, and not with zero valid rows', async () => {

@@ -11,7 +11,7 @@
  * Each row is checked with the same rules as POST /products (the CreateProductDto checks),
  * then created with ProductsService.create, so single and bulk behave the same.
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { BulkJob, BulkRowStatus } from '../../../common/bulk/bulk-job.entity';
@@ -37,11 +37,15 @@ const YES = ['yes', 'y', 'true', '1'];
 const NO = ['no', 'n', 'false', '0', ''];
 
 @Injectable()
-export class BulkProductsService {
+export class BulkProductsService implements OnModuleInit {
   constructor(
     private readonly bulk: BulkJobsService,
     private readonly products: ProductsService,
   ) {}
+
+  onModuleInit() {
+    this.bulk.runs(TYPE, (user, d) => this.runRow(user, d));
+  }
 
   template(format: FileFormat) {
     return this.bulk.template(PRODUCT_COLUMNS, EXAMPLES, format, 'products');
@@ -109,7 +113,7 @@ export class BulkProductsService {
   }
 
   confirm(user: AuthUser, id: string) {
-    return this.bulk.confirm(user, TYPE, id, (d) => this.runRow(user, d));
+    return this.bulk.confirm(user, TYPE, id);
   }
 
   /** Runs straight away (used by tests; confirm() runs it in the background). */

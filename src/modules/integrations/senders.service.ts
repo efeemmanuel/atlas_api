@@ -10,10 +10,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { GiveUp, JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
-import { IntegrationErrors } from './integrations.errors';
+import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
 import { call, WHATSAPP_URL } from './provider-call';
 
@@ -29,7 +30,16 @@ export interface SendResult {
   source?: 'business' | 'platform';
   /** Why it didn't go, in words a person can read. */
   error?: string;
+  /** The service was only busy or away: the same message may go later. */
+  again?: boolean;
 }
+
+/** An email that may wait a little (MessagingService.emailLater). */
+export const EMAIL_JOB = 'email.send';
+interface EmailJob { tenantId: string; to: string; subject: string; html: string }
+
+/** Enough of an address to recognise it in a log, and no more. */
+const mask = (to: string) => (to.includes('@') ? `${to[0]}***@${to.split('@')[1]}` : `***${to.slice(-3)}`);
 
 @Injectable()
 export class MessagingService {
@@ -38,7 +48,24 @@ export class MessagingService {
   constructor(
     private readonly integrations: IntegrationsService,
     private readonly config: ConfigService,
+    private readonly jobs: JobsService,
   ) {}
+
+  /**
+   * For emails nobody waits for: sent in the background, and tried again for some hours while the service is away. With a manager it is
+   * saved with that transaction. Never for a sign-in link or a code: it would lie in the database.
+   */
+  emailLater(tenantId: string, to: string, subject: string, html: string, manager?: EntityManager) {
+    const job: EmailJob = { tenantId, to, subject, html };
+    return this.jobs.add(EMAIL_JOB, { ...job }, { tenantId, manager });
+  }
+
+  async emailJob({ tenantId, to, subject, html }: EmailJob) {
+    const r = await this.email(tenantId, to, subject, html);
+    if (r.sent || !r.provider) return; // without a service there is nothing to try again
+    if (r.again) throw new Error(r.error);
+    throw new GiveUp(r.error);
+  }
 
   async email(tenantId: string, to: string, subject: string, html: string, opts: SendOptions = {}): Promise<SendResult> {
     const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.EMAIL));
@@ -50,8 +77,8 @@ export class MessagingService {
     } catch (e) {
       if (opts.throwOnFail) throw e; // a test: the caller notes the result
       await this.integrations.noteUse(p, e as Error);
-      this.logger.error(`Email to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
+      this.logger.error(`Email to ${mask(to)} via ${p.provider} failed: ${(e as Error).message}`);
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message, again: e instanceof ProviderBusy };
     }
   }
 
@@ -66,8 +93,8 @@ export class MessagingService {
     } catch (e) {
       if (opts.throwOnFail) throw e; // a test: the caller notes the result
       await this.integrations.noteUse(p, e as Error);
-      this.logger.error(`SMS to ${to} via ${p.provider} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
+      this.logger.error(`SMS to ${mask(to)} via ${p.provider} failed: ${(e as Error).message}`);
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message, again: e instanceof ProviderBusy };
     }
   }
 
@@ -94,14 +121,14 @@ export class MessagingService {
     } catch (e) {
       if (opts.throwOnFail) throw e; // a test: the caller notes the result
       await this.integrations.noteUse(p, e as Error);
-      this.logger.error(`WhatsApp to ${to} failed: ${(e as Error).message}`);
-      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message };
+      this.logger.error(`WhatsApp to ${mask(to)} failed: ${(e as Error).message}`);
+      return { sent: false, provider: p.provider, source: p.source, error: (e as Error).message, again: e instanceof ProviderBusy };
     }
   }
 
   private noProvider(what: string, to: string, text: string): SendResult {
     // The caller logs what's needed in development (link, code); here only that nothing went out.
-    if (this.config.get('NODE_ENV') !== 'production') this.logger.log(`[DEV ONLY] No ${what} provider set up; nothing sent to ${to} (${text.length} chars).`);
+    if (this.config.get('NODE_ENV') !== 'production') this.logger.log(`[DEV ONLY] No ${what} provider set up; nothing sent to ${mask(to)} (${text.length} chars).`);
     return { sent: false, error: `No ${what} service is connected.` };
   }
 

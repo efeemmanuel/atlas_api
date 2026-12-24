@@ -12,8 +12,7 @@
  * the condition gone, the open alert closes itself as "resolved".
  * Nothing here can break the work that triggered it: every hook catches and logs its own errors.
  */
-import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntitySubscriberInterface, In, IsNull, Not, Repository, TransactionCommitEvent } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -26,7 +25,6 @@ import { ListAlertsQuery, UpdateAlertRulesDto } from './dto/alert.dto';
 import { Alert, AlertEvent, AlertRule, AlertRules, AlertRuleSettings, AlertSeverity, AlertStatus, DEFAULT_ALERT_RULES } from './alert.entity';
 import { AlertErrors } from './alerts.errors';
 
-const HOUR = 3600_000;
 const withoutUndefined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 const qty = (n: number) => Number(n.toFixed(3)).toLocaleString('en');
 const addDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -43,9 +41,8 @@ export interface NewAlert {
 }
 
 @Injectable()
-export class AlertsService implements EntitySubscriberInterface, OnModuleInit, OnApplicationShutdown {
+export class AlertsService implements EntitySubscriberInterface {
   private readonly logger = new Logger(AlertsService.name);
-  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -54,20 +51,9 @@ export class AlertsService implements EntitySubscriberInterface, OnModuleInit, O
     @InjectRepository(AlertRuleSettings) private readonly ruleSettings: Repository<AlertRuleSettings>,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
-    private readonly config?: ConfigService,
   ) {
     // Listen for committed transactions (built into TypeORM; no extra package).
     dataSource.subscribers.push(this);
-  }
-
-  onModuleInit() {
-    if (this.config?.get('NODE_ENV') === 'test') return;
-    this.timer = setInterval(() => void this.runAll(), HOUR);
-    this.timer.unref();
-  }
-
-  onApplicationShutdown() {
-    if (this.timer) clearInterval(this.timer);
   }
 
   // ================================================================== reads

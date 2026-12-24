@@ -14,7 +14,7 @@ import { SectorPack } from '../platform/entities/sector-pack.entity';
 import { TenantSetup } from '../platform/entities/tenant-setup.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { AccountDto, BillingSettingsDto, ListInvoicesQuery } from './billing.dto';
-import { BillingAccount, BillingInvoice, BillingPayment, BillingSettings } from './billing.entity';
+import { BillingAccount, BillingInvoice, BillingPayment, BillingSettings, InvoiceStatus } from './billing.entity';
 import { BillingRunner } from './billing.runner';
 import { BillingService } from './billing.service';
 import { addDays, addMonths } from './days';
@@ -29,6 +29,7 @@ describe('Billing', () => {
   jest.setTimeout(60_000);
   let db: DataSource, billing: BillingService, runner: BillingRunner, today: string, finance: AuthUser;
   const mails: { to: string; subject: string; html: string }[] = [];
+  const again: object[] = [];
   let mailWorks = true;
   const base = { name: 'Atlas', prefix: 'INV', currency: 'NGN', timezone: 'Africa/Lagos', taxRate: 0, daysToPay: 7, trialDays: 14, emailInvoices: true, remindBefore: 2, remindEvery: 7, suspendAfter: null } as BillingSettingsDto;
 
@@ -39,7 +40,7 @@ describe('Billing', () => {
     const config = { get: (k: string) => ({ NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as Record<string, string>)[k] } as never;
     const mail = { email: async (_: string, to: string, subject: string, html: string) => (mailWorks && mails.push({ to, subject, html }), { sent: mailWorks }) } as never;
     billing = new BillingService(db, new SequencesService(db), mail, audit, config);
-    runner = new BillingRunner(db, billing, audit, config);
+    runner = new BillingRunner(db, billing, audit, { add: async (_: string, payload: object) => void again.push(payload) } as any);
     const admin = await db.getRepository(PlatformAdmin).save({ email: 'funke@atlas.example.com', fullName: 'Funke Ade', passwordHash: 'x', roleIds: [], active: true } as Partial<PlatformAdmin> as PlatformAdmin);
     finance = { userId: admin.id, tenantId: '', email: admin.email, platform: true };
     today = await billing.today();
@@ -235,6 +236,23 @@ describe('Billing', () => {
   });
 
   describe('late bills', () => {
+    it('a reminder that could not go is asked for again, and dropped once it is paid', async () => {
+      const b = await business();
+      const { id } = await byHand(b.id);
+      await late(id, 1);
+      mailWorks = false;
+      again.length = 0;
+      await runner.run(today);
+      expect(again).toContainEqual({ id, kind: 'overdue' });
+      await expect(billing.emailAgain(id, 'overdue')).rejects.toThrow("didn't go");
+      mailWorks = true;
+      await billing.emailAgain(id, 'overdue');
+      expect(mails).toHaveLength(1);
+      await db.getRepository(BillingInvoice).update(id, { status: InvoiceStatus.PAID });
+      await billing.emailAgain(id, 'overdue');
+      expect(mails).toHaveLength(1);
+    });
+
     it('reminds the billing address, but not a business that says it paid', async () => {
       const b = await business();
       await start(b.id, { nextInvoiceOn: null, email: 'accounts@business.example.com' });

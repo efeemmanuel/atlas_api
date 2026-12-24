@@ -9,10 +9,11 @@
  *
  * Every lookup includes the job `type`, so an employees job can't be opened from the products routes.
  */
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import { JobsService } from '../jobs/jobs.service';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { BulkJob, BulkJobRow, BulkJobStatus, BulkRowStatus } from './bulk-job.entity';
 import { BulkErrors, MAX_ROWS } from './bulk.errors';
@@ -29,18 +30,34 @@ export type CheckedRow = { rowNumber: number; data: SheetRow; status: BulkRowSta
 export type FileFormat = 'csv' | 'xlsx';
 /** May return a note for the row: it worked, but there is something to know. */
 export type RunRow = (data: SheetRow) => Promise<string | void>;
+/** The same, for whoever confirmed the job. `scope` is whatever was given to confirm(). */
+export type RunRowFor = (user: AuthUser, data: SheetRow, scope: any) => Promise<string | void>;
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 @Injectable()
 export class BulkJobsService {
-  private readonly logger = new Logger(BulkJobsService.name);
-
   constructor(
     @InjectRepository(BulkJob) private readonly jobs: Repository<BulkJob>,
     @InjectRepository(BulkJobRow) private readonly rows: Repository<BulkJobRow>,
     private readonly audit: AuditService,
+    private readonly background: JobsService,
   ) {}
+
+  /**
+   * Says how one kind of upload runs its rows (in the module's onModuleInit). If the server stops half-way, the job goes on from
+   * the first row that isn't done.
+   */
+  runs(type: string, runRow: RunRowFor) {
+    this.background.handle(
+      `bulk.${type}`,
+      async ({ id, user, scope }: { id: string; user: AuthUser; scope: unknown }, { interrupted }) => {
+        const job = await this.jobs.findOne({ where: { id, tenantId: user.tenantId } });
+        if (job && [BulkJobStatus.RUNNING, BulkJobStatus.CANCELLED].includes(job.status)) await this.run(user, job, (d) => runRow(user, d, scope), interrupted);
+      },
+      { waits: [5, 30, 120], gaveUp: ({ id }) => this.jobs.update({ id, status: BulkJobStatus.RUNNING }, { status: BulkJobStatus.FAILED, finishedAt: new Date() }) },
+    );
+  }
 
   // ------------------------------------------------------------ files
 
@@ -99,10 +116,9 @@ export class BulkJobsService {
   }
 
   /**
-   * Starts running the valid rows and returns straight away with status "running".
-   * (Runs inside the API for now; moves to a background queue when Redis is added.)
+   * Hands the valid rows to the background and returns straight away with status "running".
    */
-  async confirm(user: AuthUser, type: string, id: string, runRow: RunRow): Promise<BulkJob> {
+  async confirm(user: AuthUser, type: string, id: string, scope?: unknown): Promise<BulkJob> {
     const job = await this.get(user.tenantId, type, id);
     if (job.status !== BulkJobStatus.READY) throw BulkErrors.jobNotReady(job.status);
     if (job.validRows === 0) throw BulkErrors.nothingToRun();
@@ -114,19 +130,21 @@ export class BulkJobsService {
     job.status = BulkJobStatus.RUNNING;
 
     await this.record(user, 'bulk_job.confirmed', id);
-    // Not awaited on purpose: the request returns now, the rows run in the background.
-    void this.run(user, job, runRow).catch(async (err) => {
-      this.logger.error(`Bulk job ${id} crashed: ${err}`);
-      await this.jobs.update({ id }, { status: BulkJobStatus.FAILED, finishedAt: new Date() });
-    });
+    try {
+      await this.background.add(`bulk.${type}`, { id, user, scope }, { tenantId: user.tenantId, key: `bulk:${id}` });
+    } catch (e) {
+      await this.jobs.update({ id, status: BulkJobStatus.RUNNING }, { status: BulkJobStatus.READY });
+      throw e;
+    }
     return job;
   }
 
   /** Runs each valid row on its own; a failure is recorded on that row and the job moves on. */
-  async run(user: AuthUser, job: BulkJob, runRow: RunRow): Promise<void> {
+  async run(user: AuthUser, job: BulkJob, runRow: RunRow, interrupted = false): Promise<void> {
     const rows = await this.rows.find({ where: { jobId: job.id, status: BulkRowStatus.VALID }, order: { rowNumber: 'ASC' } });
-    let success = 0;
-    let failed = 0;
+    // Not zero when the job goes on after a stop.
+    let success = await this.rows.count({ where: { jobId: job.id, status: BulkRowStatus.DONE } });
+    let failed = await this.rows.count({ where: { jobId: job.id, status: BulkRowStatus.FAILED } });
 
     for (const [i, row] of rows.entries()) {
       // Check for "cancel" every 25 rows.
@@ -139,7 +157,9 @@ export class BulkJobsService {
         await this.rows.update({ id: row.id }, { status: BulkRowStatus.DONE, ...(note && { errorMessage: note.slice(0, 300) }) });
         success++;
       } catch (err) {
-        const { code, message } = describeError(err);
+        const { code, message: why } = describeError(err);
+        // The server stopped while it was on this row, perhaps after saving it.
+        const message = interrupted && i === 0 ? `The server restarted on this row, so it may already be saved. Check it. (${why})` : why;
         await this.rows.update({ id: row.id }, { status: BulkRowStatus.FAILED, errorCode: code, errorMessage: message.slice(0, 300) });
         failed++;
       }
