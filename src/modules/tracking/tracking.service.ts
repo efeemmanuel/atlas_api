@@ -49,7 +49,7 @@ export interface MapAccess {
 export class TrackingService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }) {
+  async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver') {
     const now = new Date();
     const { tenantId, id: shipmentId, vehicleId } = shipment;
     const { latitude, longitude } = at;
@@ -69,6 +69,7 @@ export class TrackingService {
         accuracyM: at.accuracy == null ? null : Math.round(at.accuracy),
         heading: heading === null ? null : Math.round(heading) % 360,
         seenAt: now,
+        source,
         restLatitude: resting ? before.restLatitude : latitude,
         restLongitude: resting ? before.restLongitude : longitude,
         restSince: resting ? before.restSince : now,
@@ -129,7 +130,7 @@ export class TrackingService {
           WHERE vehicle_id IS NULL AND status IN ('dispatched','in_transit','delivery_failed') AND $3 AND ($4::uuid[] IS NULL OR branch_id = ANY($4))
        )
        SELECT c.home AS "branchId", v.id AS "vehicleId", v.registration_number AS registration, v.type, v.status AS "vehicleStatus", v.availability,
-              s.id AS "shipmentId", s.number, s.status, s.branch_id AS "shipmentBranchId", s.provider_name AS provider, s.receiver_name AS receiver,
+              s.id AS "shipmentId", s.number, s.status, s.branch_id AS "shipmentBranchId", s.provider_name AS provider, s.truck_plate AS "truckPlate", s.truck_type AS "truckType", s.truck_driver AS "truckDriver", s.truck_driver_phone AS "truckDriverPhone", s.receiver_name AS receiver,
               s.expected_delivery_to::text AS "dueBy", (s.expected_delivery_to < $5::date) AS late,
               coalesce(l.name, nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '')) AS destination,
               coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat",
@@ -179,6 +180,8 @@ function toItem(r: any, access: MapAccess) {
           number: r.number,
           status: r.status,
           provider: r.provider,
+          /** A rented truck: whose name and number to call. */
+          truck: r.truckPlate || r.truckDriver ? { plate: r.truckPlate, type: r.truckType, driver: r.truckDriver, truckDriverPhone: r.truckDriverPhone } : null,
           receiver: r.receiver,
           dueBy: r.dueBy,
           late: !!r.late,

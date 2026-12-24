@@ -9,6 +9,7 @@
  *   GET  /shipments/:id                lines and events                       shipments.view
  *   PATCH /shipments/:id               draft only                             shipments.manage
  *   POST /shipments/:id/assign | ready | dispatch | in-transit | fail | retry | deliver | return | cancel | delay-reason
+ *   POST /shipments/:id/truck          another truck, or who goes along       shipments.assign
  *   GET  /shipment-reasons?kind=       delay / failure reasons                shipments.view
  *   POST /shipment-reasons             add a reason                           shipments.manage
  */
@@ -21,7 +22,7 @@ import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
-  AssignShipmentDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateDeliveryDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
@@ -128,6 +129,14 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Edit a draft. Sending lines replaces all lines.' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateShipmentDto) {
     return this.shipments.update(user, id, dto, await this.scope(user));
+  }
+
+  @Post('shipments/:id/truck')
+  @RequirePermission('shipments.assign')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Another rented truck, or somebody else who goes along; also on the road' })
+  async truck(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeTruckDto) {
+    return this.shipments.changeTruck(user, id, dto, await this.scope(user, 'shipments.assign'));
   }
 
   @Post('shipments/:id/assign')

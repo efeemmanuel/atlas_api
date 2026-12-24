@@ -46,7 +46,7 @@ export class DeliveriesService {
       d AS (
         SELECT s.id, s.number, s.status, s.source_type AS "sourceType", s.branch_id AS "branchId", s.expected_delivery_to::text AS "dueBy", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.created_at AS "createdAt", clock.today,
                s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.pickup_address AS "pickupAddress", s.destination_address AS "destinationAddress", l.name AS "destinationName", s.provider_name AS provider,
-               CASE WHEN $5 THEN c.name END AS customer, CASE WHEN $6 THEN w.id END AS "driverId", CASE WHEN $6 THEN w.full_name END AS driver, CASE WHEN $7 THEN v.id END AS "vehicleId", CASE WHEN $7 THEN v.registration_number END AS vehicle, CASE WHEN $7 THEN v.type END AS "vehicleType",
+               CASE WHEN $5 THEN c.name END AS customer, CASE WHEN $6 THEN w.id END AS "driverId", coalesce(CASE WHEN $6 THEN w.full_name END, s.truck_driver) AS driver, CASE WHEN $7 THEN v.id END AS "vehicleId", coalesce(CASE WHEN $7 THEN v.registration_number END, s.truck_plate) AS vehicle, coalesce(CASE WHEN $7 THEN v.type::text END, s.truck_type) AS "vehicleType",
                a.arrives_at AS "arrivesAt",
                (SELECT coalesce(json_agg(json_build_object('name', coalesce(p.name, x.description, 'Item ' || x.line_number), 'unit', p.unit_code, 'quantity', coalesce(x.quantity_loaded, x.quantity_planned)::float) ORDER BY x.line_number), '[]')
                   FROM shipment_lines x LEFT JOIN products p ON p.id = x.product_id AND p.tenant_id = $1 WHERE x.shipment_id = s.id AND x.tenant_id = $1) AS items

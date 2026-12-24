@@ -100,6 +100,7 @@ const DID: Record<string, string> = {
   'product.price_changed': 'changed the price of {it}',
   'partner.phone_confirmed': 'confirmed the new number of a customer',
   'shipment.delivered_without_code': 'marked {it} as delivered without the code',
+  'shipment.truck_changed': 'changed the truck, or who goes along, of {it}',
   'handover.started': 'started the handover {it}',
   'handover.counts_differ': 'counted a different figure on the handover {it}',
   'handover.confirmed': 'counted the same on the handover {it}, so it went through',

@@ -28,6 +28,7 @@ import { MovementType } from '../inventory/entities/stock.entity';
 import { StockChange, StockService, round3, today } from '../inventory/stock.service';
 import { LocationsService } from '../locations/locations.service';
 import { AddressCopy, OrderLine, OrderStatus } from '../orders/order.entity';
+import { NoticesService } from '../notices/notices.service';
 import { OrdersService } from '../orders/orders.service';
 import { Product } from '../products/entities/product.entity';
 import { SettingsErrors } from '../settings/settings.errors';
@@ -36,7 +37,7 @@ import { TransferStatus } from '../transfers/transfer.entity';
 import { TransfersService } from '../transfers/transfers.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import {
-  AssignShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, TruckDto,
   CreateDeliveryDto,
   CreateShipmentDto,
   CreateShipmentReasonDto,
@@ -72,6 +73,7 @@ export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
   [ReasonKind.FAILURE]: ['Customer unavailable', 'Address not found', 'Goods refused', 'Goods damaged', 'Vehicle breakdown'],
 };
 const SOURCE = 'shipment';
+const truckWords = (s: Pick<Shipment, 'truckPlate' | 'truckDriver'>) => [s.truckPlate, s.truckDriver].filter(Boolean).join(', ');
 
 @Injectable()
 export class ShipmentsService {
@@ -90,6 +92,7 @@ export class ShipmentsService {
     private readonly settings: SettingsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
+    private readonly notices: NoticesService,
   ) {}
 
   // ================================================================== reads
@@ -288,11 +291,16 @@ export class ShipmentsService {
 
   /** Internal: driver + vehicle (assignable, not on another open shipment). External: a provider. */
   async assign(user: AuthUser, id: string, dto: AssignShipmentDto, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
-      await this.assignIn(manager, user, await this.find(manager, user.tenantId, id, scope, true), dto);
+    const before = await this.dataSource.transaction(async (manager) => {
+      const s = await this.find(manager, user.tenantId, id, scope, true);
+      const { followedBy } = s;
+      await this.assignIn(manager, user, s, dto);
+      return { followedBy };
     });
-    await this.record(user, 'shipment.assigned', id, { ...dto });
-    return this.get(user.tenantId, id);
+    await this.record(user, 'shipment.assigned', id, { ...dto, truckDriverPhone: undefined });
+    const now = await this.get(user.tenantId, id);
+    await this.tellFollower(user, now, before.followedBy);
+    return now;
   }
 
   /** `day`: the day it goes, when that is known (a route). The crew may still be out on another day's trip then. */
@@ -309,15 +317,63 @@ export class ShipmentsService {
         await this.drivers.assertAssignable(user.tenantId, dto.driverId, from, later);
         await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, from, later);
       }
-      Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null });
+      Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null, truckPlate: null, truckType: null, truckDriver: null, truckDriverPhone: null });
     } else {
-      if (!dto.providerName) throw ShipmentErrors.providerRequired();
-      Object.assign(s, { provision: Provision.EXTERNAL, driverId: null, vehicleId: null, providerName: dto.providerName, providerContact: dto.providerContact || null, providerReference: dto.providerReference || null });
+      await this.setTruck(manager, s, dto);
+      const providerName = dto.providerName || s.truckDriver; // hired from the driver himself
+      if (!providerName) throw ShipmentErrors.providerRequired();
+      Object.assign(s, { provision: Provision.EXTERNAL, driverId: null, vehicleId: null, providerName, providerContact: dto.providerContact || null, providerReference: dto.providerReference || null });
     }
+    await this.setFollower(manager, s, dto.followedBy);
     const from = s.status;
     s.status = from === S.DRAFT ? S.ASSIGNED : from;
     await manager.save(s);
-    await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Driver and vehicle assigned' : `Provider: ${s.providerName}`);
+    await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Driver and vehicle assigned' : `Provider: ${[s.providerName !== s.truckDriver && s.providerName, truckWords(s)].filter(Boolean).join(', ')}`);
+  }
+
+  /** The truck broke down, or somebody else goes along: also while the goods are on the road. */
+  async changeTruck(user: AuthUser, id: string, { note, ...dto }: ChangeTruckDto, scope: BranchScope = 'all') {
+    const before = await this.dataSource.transaction(async (manager) => {
+      const s = await this.find(manager, user.tenantId, id, scope, true);
+      if (!OPEN.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'given another truck');
+      const { followedBy, truckPlate, truckDriver } = s;
+      if (s.provision === Provision.EXTERNAL) await this.setTruck(manager, s, dto);
+      // Hired without a company: the driver stood in for it, so the next driver does too.
+      if (s.truckDriver && s.providerName === truckDriver) s.providerName = s.truckDriver;
+      await this.setFollower(manager, s, dto.followedBy);
+      await manager.save(s);
+      const other = s.truckPlate !== truckPlate || s.truckDriver !== truckDriver;
+      const said = [other && `Truck changed: ${truckWords(s) || 'no details'}`, s.followedBy !== followedBy && (s.followedBy ? 'Somebody else goes along' : 'Nobody goes along any more'), note].filter(Boolean).join('. ');
+      if (said) await this.addEvent(manager, user, s.id, s.status, s.status, said);
+      return { followedBy };
+    });
+    const now = await this.get(user.tenantId, id);
+    await this.record(user, 'shipment.truck_changed', id, { ...dto, truckDriverPhone: undefined, note });
+    await this.tellFollower(user, now, before.followedBy);
+    return now;
+  }
+
+  private async setTruck(manager: EntityManager, s: Shipment, dto: TruckDto) {
+    const was = { driver: s.truckDriver, phone: s.truckDriverPhone };
+    if (dto.truckPlate !== undefined) s.truckPlate = dto.truckPlate || null;
+    if (dto.truckType !== undefined) s.truckType = dto.truckType || null;
+    if (dto.truckDriver !== undefined) s.truckDriver = dto.truckDriver || null;
+    if (dto.truckDriverPhone !== undefined) s.truckDriverPhone = dto.truckDriverPhone ? this.settings.normalisePhone(dto.truckDriverPhone, (await this.settings.getOrganisation(s.tenantId)).country) : null;
+    // Whoever may not see the number can't send it back: another driver never keeps the first one's number.
+    else if (s.truckDriver !== was.driver) s.truckDriverPhone = null;
+    // The link of the first driver is no use to them any more.
+    if ((was.driver || was.phone) && (s.truckDriver !== was.driver || s.truckDriverPhone !== was.phone)) await manager.query(`UPDATE delivery_links SET used_at = now() WHERE tenant_id = $1 AND shipment_id = $2 AND role = 'driver' AND used_at IS NULL`, [s.tenantId, s.id]);
+  }
+
+  private async setFollower(manager: EntityManager, s: Shipment, followedBy?: string | null) {
+    if (followedBy === undefined || followedBy === s.followedBy) return;
+    if (followedBy && !(await manager.query(`SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [followedBy, s.tenantId])).length) throw ShipmentErrors.followerNotFound();
+    s.followedBy = followedBy;
+  }
+
+  private async tellFollower(user: AuthUser, s: Shipment, before: string | null) {
+    if (!s.followedBy || s.followedBy === before || s.followedBy === user.userId) return;
+    await this.notices.tell(user.tenantId, [s.followedBy], { title: `You go along with ${s.number}`, detail: `${truckWords(s) || s.providerName || 'Our own vehicle'}. Open this on your phone when it leaves, so the office sees where the goods are.`, href: '/following', email: true });
   }
 
   ready(user: AuthUser, id: string, note: string | undefined, scope: BranchScope = 'all') {

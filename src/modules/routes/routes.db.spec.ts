@@ -65,7 +65,7 @@ describe('Routes (real database)', () => {
     const settings = { getOperational: async () => ({}), assertNoCheckRequired: async () => { if (twoCounts) throw SettingsErrors.checkRequired(); } };
     const nothing: any = {};
     const sequences = new SequencesService(db), audit: any = { record: jest.fn() };
-    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, sequences, audit);
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, sequences, audit, { tell: async () => undefined } as any);
     const traffic = new TrafficService({ get: (k: string) => env[k] } as any);
     routes = new RoutesService(db, shipments, crew(Vehicle) as any, locations as any, traffic, settings as any, sequences, audit);
     arrivals = new ArrivalsService(db, traffic);

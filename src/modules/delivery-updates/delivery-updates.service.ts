@@ -188,7 +188,7 @@ export class DeliveryUpdatesService {
     const [x] = link
       ? await this.db.query(
           `SELECT s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.vehicle_id AS "vehicleId",
-                  split_part(d.full_name, ' ', 1) AS driver, v.type AS "vehicleType", v.registration_number AS registration,
+                  split_part(coalesce(d.full_name, s.truck_driver), ' ', 1) AS driver, coalesce(v.type::text, s.truck_type) AS "vehicleType", coalesce(v.registration_number, s.truck_plate) AS registration,
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
                   coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",

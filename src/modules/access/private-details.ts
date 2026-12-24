@@ -27,7 +27,7 @@ export function maskText(v: string) {
 const FIELDS: Record<string, Secret | 'contact'> = {
   phone: 'contact', email: 'contact',
   receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
-  sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff',
+  sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
   oldphone: 'customers', newphone: 'customers',
   unitcost: 'costs', costprice: 'costs',
@@ -36,7 +36,8 @@ const FIELDS: Record<string, Secret | 'contact'> = {
 const plain = (k: string) => k.replace(/_/g, '').toLowerCase();
 
 /** Routes that only ever show people their own business, or Atlas itself: nothing to hide. */
-const OPEN = ['auth', 'settings', 'branches', 'billing', 'support', 'notifications', 'platform', 'integrations'];
+/** Following: the driver of a truck somebody was asked to go along with. */
+const OPEN = ['following', 'auth', 'settings', 'branches', 'billing', 'support', 'notifications', 'platform', 'integrations'];
 const STAFF_ROUTES = ['drivers', 'employees', 'invitations', 'locations', 'staff', 'tasks'];
 const STAFF_PARENT = /driver|rider|employee|people|person|user|assignee/i;
 

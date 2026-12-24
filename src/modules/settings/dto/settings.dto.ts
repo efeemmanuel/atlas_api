@@ -28,6 +28,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() proofOfDeliveryRequired?: boolean;
   @ApiPropertyOptional({ enum: ['code', 'signature', 'both'] }) @IsOptional() @IsIn(['code', 'signature', 'both']) proofMethod?: 'code' | 'signature' | 'both';
   @ApiPropertyOptional({ example: 48, minimum: 1, maximum: 720 }) @IsOptional() @IsInt() @Min(1) @Max(720) deliveryLinkHours?: number;
+  @ApiPropertyOptional({ example: 2, description: 'Say so when nothing was heard from a load on the road for this many hours; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(72) lostSignalHours?: number;
   @ApiPropertyOptional({ description: 'Production receipts need a maker and a checker' }) @IsOptional() @IsBoolean() checkProduction?: boolean;
   @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
   @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;

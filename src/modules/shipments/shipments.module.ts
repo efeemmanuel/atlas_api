@@ -12,6 +12,7 @@ import { TransfersModule } from '../transfers/transfers.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsController } from './shipments.controller';
+import { NoticesModule } from '../notices/notices.module';
 import { DeliveriesService } from './deliveries.service';
 import { ShipmentsService } from './shipments.service';
 
@@ -19,6 +20,7 @@ import { ShipmentsService } from './shipments.service';
   imports: [
     TypeOrmModule.forFeature([Shipment, ShipmentLine, ShipmentEvent, ShipmentReason]),
     AccessModule,
+    NoticesModule,
     DriversModule,
     VehiclesModule,
     InventoryModule,

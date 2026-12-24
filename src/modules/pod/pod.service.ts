@@ -186,6 +186,9 @@ export class PodService {
     if (!shipment) throw PodErrors.linkInvalid();
     if (!ON_ROAD.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
     await this.tracking.record(manager, shipment, dto);
+    // A long trip mustn't outlive its link: while the driver uses it on the road, it stays open.
+    const hours = (await this.settings.getOperational(link.tenantId)).deliveryLinkHours;
+    if (link.expiresAt.getTime() - Date.now() < (hours * 3600_000) / 2) await manager.update(DeliveryLink, { id: link.id }, { expiresAt: new Date(Date.now() + hours * 3600_000) });
     return { saved: true };
   }
 

@@ -33,6 +33,10 @@ export class VehiclePosition extends TenantBaseEntity {
   @Column({ type: 'smallint', nullable: true })
   heading: number | null;
 
+  /** Whose phone it was: the driver's, or, while that is silent, of whoever goes along. */
+  @Column({ length: 10, default: 'driver' })
+  source: 'driver' | 'follower';
+
   /** The server's time, so a phone with a wrong clock doesn't matter. */
   @Column({ name: 'seen_at', type: 'timestamptz' })
   seenAt: Date;
@@ -90,6 +94,39 @@ export class ShipmentArrival {
 
   @Column({ name: 'most_traffic_minutes', type: 'int', nullable: true })
   mostTrafficMinutes: number | null;
+}
+
+/** shipment_watch: where whoever goes along with a load was last seen, and what the office was told already (see followers.service.ts). */
+@Entity('shipment_watch')
+export class ShipmentWatch {
+  @PrimaryColumn({ name: 'shipment_id', type: 'uuid' })
+  shipmentId: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  /** Whose place this is: another follower starts afresh. */
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
+  userId: string | null;
+
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
+  latitude: number | null;
+
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
+  longitude: number | null;
+
+  @Column({ name: 'seen_at', type: 'timestamptz', nullable: true })
+  seenAt: Date | null;
+
+  @Column({ name: 'silent_told_at', type: 'timestamptz', nullable: true })
+  silentToldAt: Date | null;
+
+  /** Since when the truck and the follower are far from each other. Null: together, or not known. */
+  @Column({ name: 'apart_since', type: 'timestamptz', nullable: true })
+  apartSince: Date | null;
+
+  @Column({ name: 'apart_told_at', type: 'timestamptz', nullable: true })
+  apartToldAt: Date | null;
 }
 
 @Entity('vehicle_trail')

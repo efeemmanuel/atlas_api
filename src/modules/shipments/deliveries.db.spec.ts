@@ -51,7 +51,7 @@ describe('Direct deliveries (real database)', () => {
     [{ today }] = await db.query(`SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS today`);
     const settings = { getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const nothing: any = new Proxy({}, { get: (_t, k) => () => { throw new Error(`${String(k)} must not be called for a direct delivery`); } });
-    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, new SequencesService(db), { record: jest.fn() } as any);
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, new SequencesService(db), { record: jest.fn() } as any, { tell: async () => undefined } as any);
     deliveries = new DeliveriesService(db, settings as any);
   });
   afterAll(() => db?.destroy());
