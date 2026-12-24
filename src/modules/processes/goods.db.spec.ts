@@ -359,7 +359,9 @@ describe('Goods of a process (real database)', () => {
   it('who only counts learns no number but their own, until it is closed', async () => {
     const ngozi = { ...bisi, userId: randomUUID() };
     held.set(ngozi.userId, new Map(['processes.view', 'processes.count', 'orders.view'].map((k) => [k, 'all' as const])));
-    const looks = async (id: string) => JSON.stringify(await runs.get(ngozi, id, 'all'));
+    // Ids and times hold digits of their own.
+    const text = (x: unknown) => JSON.stringify(x).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d\d-\d\dT[\d:.]+Z/g, '');
+    const looks = async (id: string) => text(await runs.get(ngozi, id, 'all'));
     const d = await draft(731);
     expect(await looks(d.id)).not.toContain('731');
     let r = await runs.begin(ada, d.id, 'all');
@@ -373,7 +375,7 @@ describe('Goods of a process (real database)', () => {
     r = await runs.get(ada, r.id, 'all');
     const mine = await runs.get(ngozi, r.id, 'all');
     expect([mine.counting!.flow, mine.goods[0].planned, mine.counting!.orders[0].stillToGo]).toEqual([null, null, null]);
-    expect(JSON.stringify(mine)).not.toContain('312');
+    expect(text(mine)).not.toContain('312');
     expect((await runs.list(ngozi, { page: 1, limit: 20 } as any, 'all')).data.find((x: any) => x.id === r.id)!.goods[0].planned).toBeNull();
     expect(r.counting!.flow).toMatchObject([{ came: 729 }]); // whoever approves sees it
     r = await both(r, 312);

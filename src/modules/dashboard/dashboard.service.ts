@@ -95,7 +95,7 @@ export class DashboardService {
       on.has('costs') && cards.costs !== false ? this.costs(args) : null,
       on.has('shipments') && cards.onTime !== false ? this.onTime(args) : null,
       on.has('alerts') ? this.alerts(args) : null,
-      on.has('inventory') ? this.handovers(args) : null,
+      on.has('stock_records') ? this.handovers(args) : null,
       this.activity(tenantId, userId, scope),
     ]);
     const link = (path: string, card: object | null) => (card ? { ...card, link: `${path}${path.includes('?') ? '' : '?'}${filter}`.replace('?&', '?') } : null);

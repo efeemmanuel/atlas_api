@@ -12,7 +12,7 @@ import { quantity } from '../inventory/entities/stock.entity';
 export const GOODS_KINDS = [
   { key: 'in', name: 'Goods come in', module: 'inventory' },
   { key: 'count', name: 'Count what is in the warehouse', module: 'inventory' },
-  { key: 'move', name: 'Move to another warehouse', module: 'transfers' },
+  { key: 'move', name: 'Move to another warehouse', module: 'inventory' },
   { key: 'out', name: 'Goods go out to customers', module: 'orders' },
 ] as const;
 export type GoodsKind = (typeof GOODS_KINDS)[number]['key'];
