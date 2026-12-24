@@ -30,6 +30,7 @@ import { ProductsService } from '../products/products.service';
 import { SettingsService } from '../settings/settings.service';
 import { CreateOrderDto, ListOrdersQuery, OrderLineDto, UpdateOrderDto } from './dto/order.dto';
 import { AddressCopy, Order, OrderLine, OrderSource, OrderStatus, OrderStatusHistory } from './order.entity';
+import { DiscountsService } from './discounts.service';
 import { OrderErrors } from './orders.errors';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -61,6 +62,7 @@ export class OrdersService {
     private readonly settings: SettingsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
+    private readonly discounts: DiscountsService,
   ) {}
 
   // ================================================================== reads
@@ -71,6 +73,7 @@ export class OrdersService {
       tenantId,
       ...(scope !== 'all' ? { branchId: In(q.branchId ? scope.filter((b) => b === q.branchId) : scope) } : q.branchId ? { branchId: q.branchId } : {}),
       ...(statuses.length ? { status: In(statuses) } : q.status ? { status: q.status } : {}),
+      ...(q.discount && { discountStatus: q.discount }),
       ...(q.customerId && { customerPartnerId: q.customerId }),
       ...(q.minTotal != null && q.maxTotal != null ? { total: Between(q.minTotal, q.maxTotal) } : q.minTotal != null ? { total: MoreThanOrEqual(q.minTotal) } : q.maxTotal != null ? { total: LessThanOrEqual(q.maxTotal) } : {}),
       ...(q.from && q.to ? { orderDate: Between(q.from, q.to) } : q.from ? { orderDate: MoreThanOrEqual(q.from) } : q.to ? { orderDate: LessThanOrEqual(q.to) } : {}),
@@ -158,18 +161,20 @@ export class OrdersService {
           createdBy: user.userId,
         }),
       );
-      await this.saveLines(manager, order, dto.lines);
+      await this.saveLines(manager, user, order, dto.lines, []);
       await this.addHistory(manager, user, order.id, null, OrderStatus.DRAFT);
       return order.id;
     });
     const order = await this.get(user.tenantId, id);
     await this.record(user, 'order.created', id, { number: order.number, total: order.total });
+    if (order.discountStatus === 'waiting') await this.discounts.ask(order);
     return order;
   }
 
   async update(user: AuthUser, id: string, dto: UpdateOrderDto, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
+    const newDiscount = await this.dataSource.transaction(async (manager) => {
       const order = await this.find(manager, user.tenantId, id, scope, true);
+      const was = order.discountStatus;
       if (order.status !== OrderStatus.DRAFT) throw OrderErrors.notDraft(order.number, order.status);
       if (dto.deliveryAddressId) {
         const customer = await this.partners.get(user.tenantId, order.customerPartnerId);
@@ -188,12 +193,15 @@ export class OrdersService {
       if (dto.note !== undefined) order.note = dto.note || null;
       if (dto.lines) {
         await this.checkLines(user.tenantId, dto.lines, scope);
+        const before = await this.linesOf(manager, user.tenantId, id);
         await manager.delete(OrderLine, { tenantId: user.tenantId, orderId: id });
-        await this.saveLines(manager, order, dto.lines); // also updates the totals
+        await this.saveLines(manager, user, order, dto.lines, before); // also updates the totals
       } else {
         await manager.save(order);
       }
+      return order.discountStatus === 'waiting' && was !== 'waiting' ? order : null;
     });
+    if (newDiscount) await this.discounts.ask(newDiscount);
     await this.record(user, 'order.updated', id, { fields: Object.keys(dto) });
     return this.get(user.tenantId, id);
   }
@@ -201,11 +209,16 @@ export class OrdersService {
   /** Reserves the stock for every line (when Inventory is on). */
   async confirm(user: AuthUser, id: string, scope: BranchScope = 'all') {
     const inventoryOn = await this.settings.isModuleEnabled(user.tenantId, 'inventory');
+    let stopped: Order | undefined;
     await this.dataSource.transaction(async (manager) => {
       const order = await this.find(manager, user.tenantId, id, scope, true);
       if (order.status !== OrderStatus.DRAFT) throw OrderErrors.invalidStatus(order.number, order.status, 'confirmed');
       await this.partners.assertActiveCustomer(user.tenantId, order.customerPartnerId);
       const lines = await this.linesOf(manager, user.tenantId, id);
+      if (await this.discounts.stops(manager, order, lines)) {
+        stopped = order;
+        throw order.discountStatus === 'refused' ? OrderErrors.discountRefused(order.number) : OrderErrors.discountWaiting(order.number);
+      }
 
       for (const line of lines) {
         await this.products.assertActiveProduct(user.tenantId, line.productId);
@@ -224,6 +237,10 @@ export class OrdersService {
         await manager.save(lines);
       }
       await this.setStatus(manager, user, order, OrderStatus.CONFIRMED, undefined, { confirmedBy: user.userId, confirmedAt: new Date() });
+    }).catch(async (e) => {
+      // Not known when it was saved: the price went up, or prices were fixed since.
+      if (stopped?.discountStatus === 'none') await this.discounts.ask(stopped);
+      throw e;
     });
     await this.record(user, 'order.confirmed', id);
     return this.get(user.tenantId, id);
@@ -302,8 +319,8 @@ export class OrdersService {
     }
   }
 
-  /** Saves the lines and the order's totals. */
-  private async saveLines(manager: EntityManager, order: Order, lines: OrderLineDto[]) {
+  /** Saves the lines and the order's totals, and whether it sells below the price. */
+  private async saveLines(manager: EntityManager, user: AuthUser, order: Order, lines: OrderLineDto[], before: OrderLine[]) {
     const rows = lines.map((l, i) =>
       manager.create(OrderLine, {
         tenantId: order.tenantId,
@@ -317,6 +334,7 @@ export class OrdersService {
         allocations: [],
       }),
     );
+    await this.discounts.priced(manager, user, order, rows, before);
     await manager.save(rows);
     order.subtotal = round2(rows.reduce((t, r) => t + r.lineTotal, 0));
     order.total = order.subtotal;

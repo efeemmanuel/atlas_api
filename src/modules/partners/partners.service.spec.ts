@@ -89,7 +89,7 @@ describe('PartnersService', () => {
 
     service = new PartnersService(
       partners as any, addresses as any, branches as any, dataSource as any, sequences as any, settings,
-      { record: jest.fn() } as unknown as AuditService,
+      { record: jest.fn() } as unknown as AuditService, { changed: jest.fn() } as any,
     );
   });
 

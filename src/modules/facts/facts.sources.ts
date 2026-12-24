@@ -65,6 +65,20 @@ export const FACT_SOURCES: FactSource[] = [
              FROM handovers h ${ZONE('h')} WHERE h.status = 'confirmed'`,
   },
   {
+    // Sold below the price, with what was given away.
+    key: 'discounts',
+    rows: `SELECT o.tenant_id, o.order_date AS day, 'discount' AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
+                  o.branch_id, l.product_id, o.customer_partner_id AS partner_id, 1 AS count, l.quantity, (l.list_price - l.unit_price) * l.quantity AS amount
+             FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status NOT IN ('draft','cancelled') AND l.unit_price < l.list_price`,
+  },
+  {
+    // Reported damage, losses and finds, by how they ended. What was lost itself is in the stock ledger.
+    key: 'losses',
+    rows: `SELECT r.tenant_id, ${DAY('r.decided_at')} AS day, 'loss_report.' || r.status AS kind, r.updated_at AS changed_at,
+                  r.branch_id, r.location_id, l.product_id, r.type AS reason, 1 AS count, abs(l.change) AS quantity, 0 AS amount
+             FROM loss_reports r ${ZONE('r')} JOIN loss_report_lines l ON l.report_id = r.id WHERE r.status IN ('approved', 'rejected')`,
+  },
+  {
     // Finished trips; the details of each are in trip_facts.
     key: 'trips',
     rows: `SELECT t.tenant_id, t.day, CASE WHEN t.outcome = 'failed' THEN 'trips.failed' WHEN t.on_time = false THEN 'trips.late' ELSE 'trips' END AS kind, t.worked_out_at AS changed_at,

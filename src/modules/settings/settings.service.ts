@@ -189,9 +189,15 @@ export class SettingsService {
     return (await this.enabledKeys(tenantId)).has(key);
   }
 
-  /** With Stock counts on, a count can't be posted by one person alone: somebody else approves it there. */
-  async assertCountsGoThroughApproval(tenantId: string, adjustmentType: string) {
+  /** Where one person alone may not change stock: counts go through Stock counts (when on), and with loss reports on everything else is reported first. */
+  async assertMayAdjustAlone(tenantId: string, adjustmentType: string) {
     if (adjustmentType === 'count' && (await this.isModuleEnabled(tenantId, 'counts'))) throw SettingsErrors.useStockCounts();
+    if ((await this.getOperational(tenantId)).lossReports) throw SettingsErrors.reportLoss();
+  }
+
+  /** With loss reports on, whoever recorded goods coming in can't take them out again alone. */
+  async assertSomebodyElseVoids(user: AuthUser, recordedBy: (string | null | undefined)[]) {
+    if (recordedBy.includes(user.userId) && (await this.getOperational(user.tenantId)).lossReports) throw SettingsErrors.somebodyElseVoids();
   }
 
   // ----------------------------------------------------------------- helpers

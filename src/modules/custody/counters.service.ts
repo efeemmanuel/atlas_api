@@ -12,7 +12,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomInt } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
-import { HOLDERS } from '../access/holders';
+import { HOLDERS, ownersOf } from '../access/holders';
 import { SettingsService } from '../settings/settings.service';
 import { HandoverStage } from './handover.entity';
 
@@ -65,8 +65,8 @@ export class CountersService {
   }
 
   /** The people who run the business: they hear when counts had to be settled, or when the rules are loosened. */
-  async owners(tenantId: string): Promise<string[]> {
-    return (await this.db.query(`SELECT DISTINCT u.id FROM users u JOIN role_assignments a ON a.user_id = u.id AND a.tenant_id = u.tenant_id JOIN roles r ON r.id = a.role_id WHERE u.tenant_id = $1 AND u.status = 'active' AND r.is_system`, [tenantId])).map((r: { id: string }) => r.id);
+  owners(tenantId: string): Promise<string[]> {
+    return ownersOf(this.db, tenantId);
   }
 
   async readiness(tenantId: string) {
@@ -101,7 +101,7 @@ export class CountersService {
   }
 
   /** Out of office today, where the business uses staff management. */
-  private async away(m: EntityManager, tenantId: string): Promise<Set<string>> {
+  async away(m: EntityManager, tenantId: string): Promise<Set<string>> {
     if (!(await this.settings.isModuleEnabled(tenantId, 'staff'))) return new Set();
     const rows: { id: string }[] = await m.query(
       `SELECT a.user_id AS id FROM staff_absences a JOIN organisation_settings o ON o.tenant_id::text = a.tenant_id::text

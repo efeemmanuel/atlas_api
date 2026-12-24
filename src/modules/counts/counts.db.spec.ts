@@ -59,7 +59,7 @@ describe('Stock counts (real database)', () => {
   beforeAll(async () => {
     db = await openTestDb('atlas_test_counts', [Tenant, PlatformAdmin, PlatformRole, User, Role, RoleAssignment, Branch, Location, Product, ProductCategory, Unit, Batch, StockBalance, StockMovement, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, TenantSequence, Notice, ...STAFF_ENTITIES, ...COUNT_ENTITIES]);
     [T, OTHER] = await Promise.all(['Eze Foods', 'Okoro Riders'].map(async (name) => (await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' })).id));
-    const settings: any = { getOrganisation: async () => ({ timezone: 'Africa/Lagos' }), isModuleEnabled: async () => staffOn };
+    const settings: any = { getOrganisation: async () => ({ timezone: 'Africa/Lagos' }), isModuleEnabled: async () => staffOn, getOperational: async () => ({}) };
     const audit = { record: async (e: any) => { audited.push(e); } } as unknown as AuditService;
     const products: any = {
       get: async (tenantId: string, id: string) => { const p = await repo(Product).findOne({ where: { id, tenantId } }); if (!p) throw new NotFoundException({ code: 'PRODUCT_NOT_FOUND' }); return p; },

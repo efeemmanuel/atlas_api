@@ -45,6 +45,8 @@ export const ShipmentErrors = {
       code: 'PROOF_REQUIRED',
       message: "Proof of delivery is required. Record the delivery through the receiver's delivery link.",
     }),
+  writeOffReported: () =>
+    new ConflictException({ code: 'REPORT_LOSS', message: 'Goods can\'t be written off here. Bring them back to a warehouse, then report them under Damage & losses, where somebody else approves it.' }),
   notLate: (number: string) => new ConflictException({ code: 'SHIPMENT_NOT_LATE', message: `${number} isn't late.` }),
   unknownLine: (id: string) => new BadRequestException({ code: 'SHIPMENT_LINE_NOT_FOUND', message: `Line ${id} isn't on this shipment.` }),
 };

@@ -89,6 +89,10 @@ export class Product extends TenantBaseEntity {
   @Column({ name: 'volume_m3', type: 'numeric', precision: 12, scale: 4, nullable: true, transformer: numeric })
   volumeM3: number | null;
 
+  /** What one unit sells for, in the business's currency. Null: not set. Changed only through PUT /products/prices. */
+  @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: numeric })
+  price: number | null;
+
   @Column({ type: 'enum', enum: ProductStatus, default: ProductStatus.ACTIVE })
   status: ProductStatus;
 

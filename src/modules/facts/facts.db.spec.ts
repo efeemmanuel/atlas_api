@@ -1,6 +1,7 @@
 /** The permanent figures, against a real Postgres database (atlas_test_facts), with sums small enough to check by hand. */
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
+import { LossReport, LossReportLine } from '../protection/protection.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { CostType, DeliveryCost } from '../costs/cost.entity';
@@ -39,7 +40,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, DayTotal, TripFact, RoadSpeed, FactProgress]);
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, DayTotal, TripFact, RoadSpeed, FactProgress]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });

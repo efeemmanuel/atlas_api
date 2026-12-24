@@ -38,6 +38,9 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
   expect(err?.getResponse?.()).toMatchObject({ code, ...(message && { message }) });
 }
 
+/** Prices aren't fixed here; protection.db.spec.ts tests that. */
+const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
+
 describe('Shipments (real database)', () => {
   let db: DataSource, stock: StockService, orders: OrdersService, transfers: TransfersService, shipments: ShipmentsService;
   let indomie: Product, rice: Product, lagos: Location, abuja: Location, customer: Partner;
@@ -78,7 +81,7 @@ describe('Shipments (real database)', () => {
     const sequences = new SequencesService(db);
     stock = new StockService(products as any, db.getRepository(Batch), audit);
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), locations as any, products as any);
-    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, branches as any, partners as any, products as any, locations as any, settings as any, sequences, audit);
+    orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, branches as any, partners as any, products as any, locations as any, settings as any, sequences, audit, noDiscounts);
     transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
     shipments = new ShipmentsService(
       db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason),

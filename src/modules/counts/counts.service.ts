@@ -13,7 +13,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { plainDay } from '../staff/away.service';
 import { AccessService, BranchScope } from '../access/access.service';
-import { HOLDERS } from '../access/holders';
+import { HOLDERS, outsidersOf, ownersOf } from '../access/holders';
 import { AdjustmentsService } from '../inventory/adjustments.service';
 import { qty } from '../inventory/inventory.errors';
 import { round3 } from '../inventory/stock.service';
@@ -31,7 +31,7 @@ const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || 
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const lines = (n: number) => (n === 1 ? '1 line' : `${n.toLocaleString('en-NG')} lines`);
 
-interface Rights { makers: Set<string>; fill: boolean; decide: boolean; /** Nobody else could decide. */ alone: boolean; view: boolean; start: boolean; /** Did something with it before. */ part: boolean }
+interface Rights { makers: Set<string>; fill: boolean; decide: boolean; /** Nobody else could decide. */ alone: boolean; view: boolean; start: boolean; /** Did something with it before. */ part: boolean; /** Goods are missing, so only somebody from outside the branch decides. */ outside: boolean }
 export interface SheetLine {
   id: string; position: number; productId: string; product: string; sku: string; barcode: string | null; category: string | null; unit: string; wholeOnly: boolean;
   batchId: string | null; batch: string | null; expiresAt: string | null; counted: number | null; expected: number | null; note: string | null; countedBy: string | null; countedByName: string | null; countedAt: Date | null;
@@ -85,7 +85,7 @@ export class CountsService {
     const different = `CASE WHEN c.status = 'approved' OR NOT c.blind THEN t.different END`;
     const order = { newest: 'c.created_at DESC', due: 'c.due_on NULLS LAST, c.created_at DESC', differences: `${different} DESC NULLS LAST, c.created_at DESC` }[q.sort];
     const rows = await this.db.query(
-      `SELECT c.id, c.number, c.name, c.status, c.branch_id AS "branchId", c.location_id AS "locationId", l.name AS location, c.due_on::text AS "dueOn", c.created_at AS "startedAt", c.submitted_at AS "submittedAt", c.decided_at AS "decidedAt",
+      `SELECT c.id, c.number, c.name, c.status, c.surprise, c.branch_id AS "branchId", c.location_id AS "locationId", l.name AS location, c.due_on::text AS "dueOn", c.created_at AS "startedAt", c.submitted_at AS "submittedAt", c.decided_at AS "decidedAt",
          c.counter_ids AS "counterIds", c.submitted_by AS "submittedBy", c.decided_by AS "decidedBy", c.recounts, t.lines, t.counted, ${different} AS different ${from} ORDER BY ${order}, c.id LIMIT ${Number(q.limit)} OFFSET ${(q.page - 1) * q.limit}`, params);
     const names = await this.work.names(user.tenantId, rows.flatMap((r: any) => [...r.counterIds, r.submittedBy, r.decidedBy]));
     return { data: rows.map(({ counterIds, submittedBy, decidedBy, ...r }: any) => ({ ...r, counters: counterIds.map((id: string) => names.get(id)).filter(Boolean), submittedBy: names.get(submittedBy) ?? null, decidedBy: names.get(decidedBy) ?? null })), total, page: q.page, limit: q.limit };
@@ -139,14 +139,25 @@ export class CountsService {
     const makers = new Set([...counted.map((x) => x.id), ...(c.submittedBy ? [c.submittedBy] : [])]);
     const has = (k: string) => covers(held.get(k), c.branchId);
     const part = makers.has(user.userId) || (await m.query('SELECT 1 FROM stock_count_events WHERE count_id = $1 AND user_id = $2 LIMIT 1', [c.id, user.userId])).length > 0;
-    let decide = false, alone = false;
+    let decide = false, alone = false, outside = false;
     if (c.status === 'submitted') {
-      const who = await this.who(user), above = await this.managers(user.tenantId, c.submittedBy);
-      const may = has('counts.approve') || (!who.guest && above.includes(user.userId));
-      if (may && makers.has(user.userId)) alone = ![...(await this.holders(user.tenantId, 'counts.approve', c.branchId)), ...above].some((id) => !makers.has(id));
+      const who = await this.who(user);
+      const chosen = await this.outsiders(m, c);
+      outside = !!chosen;
+      const above = chosen ? [] : await this.managers(user.tenantId, c.submittedBy);
+      const may = chosen ? chosen.includes(user.userId) || (who.guest && has('counts.approve')) : has('counts.approve') || (!who.guest && above.includes(user.userId));
+      if (may && makers.has(user.userId)) alone = ![...(chosen ?? (await this.holders(user.tenantId, 'counts.approve', c.branchId))), ...above].some((id) => !makers.has(id));
       decide = may && (!makers.has(user.userId) || alone);
     }
-    return { makers, part, decide, alone, view: has('counts.view'), start: has('counts.start'), fill: c.status === 'counting' && has('counts.fill') && (!c.counterIds.length || c.counterIds.includes(user.userId)) };
+    return { makers, part, decide, alone, outside, view: has('counts.view'), start: has('counts.start'), fill: c.status === 'counting' && has('counts.fill') && (!c.counterIds.length || c.counterIds.includes(user.userId)) };
+  }
+
+  /** With "Approved outside the branch" on, a count that comes out short is decided only by these people. Null: the usual people decide. */
+  private async outsiders(m: EntityManager, c: StockCount): Promise<string[] | null> {
+    const rules = await this.settings.getOperational(c.tenantId);
+    if (!rules.lossReports || !rules.lossOutside) return null;
+    const short = await m.query('SELECT 1 FROM stock_count_lines WHERE count_id = $1 AND counted < expected LIMIT 1', [c.id]);
+    return short.length ? (await outsidersOf(m, c.tenantId, 'counts.approve', c.branchId)).map((p) => p.id) : null;
   }
 
   /** The line managers above someone (and who covers for the nearest one), when Staff management is on. */
@@ -181,10 +192,10 @@ export class CountsService {
     const name = (x: string | null) => (x ? (names.get(x) ?? null) : null);
     const counted = rows.filter((x) => x.counted !== null);
     return {
-      id: c.id, number: c.number, name: c.name, status: c.status, scope: c.scope, blind: c.blind, location: { id: c.locationId, name: place?.name ?? '' }, branchId: c.branchId, dueOn: c.dueOn, note: c.note, recounts: c.recounts,
+      id: c.id, number: c.number, name: c.name, status: c.status, surprise: c.surprise, scope: c.scope, blind: c.blind, location: { id: c.locationId, name: place?.name ?? '' }, branchId: c.branchId, dueOn: c.dueOn, note: c.note, recounts: c.recounts,
       startedAt: c.createdAt, startedBy: name(c.createdBy), submittedAt: c.submittedAt, submittedBy: name(c.submittedBy), decidedAt: c.decidedAt, decidedBy: name(c.decidedBy),
-      counters: c.counterIds.map((x) => name(x)).filter(Boolean), adjustment: adjustment ? { id: c.adjustmentId, number: adjustment.number } : null, waitingFor: waiting.map((x) => name(x)).filter(Boolean),
-      seesSystem: system, canFill: r.fill, canDecide: r.decide, alone: r.alone, canCancel: r.start && ['counting', 'submitted'].includes(c.status), canTakeBack: c.status === 'submitted' && c.submittedBy === user.userId,
+      counters: c.counterIds.map((x) => name(x)).filter(Boolean), adjustment: adjustment ? { id: c.adjustmentId, number: adjustment.number } : null, waitingFor: r.outside && !system ? [] : waiting.map((x) => name(x)).filter(Boolean),
+      seesSystem: system, canFill: r.fill, canDecide: r.decide, alone: r.alone, canCancel: r.start && ['counting', 'submitted'].includes(c.status) && (!c.surprise || (await ownersOf(this.db, user.tenantId)).includes(user.userId)), outsideOnly: system && r.outside, canTakeBack: c.status === 'submitted' && c.submittedBy === user.userId,
       totals: {
         lines: rows.length, counted: counted.length, recount: rows.filter((x) => x.recount).length,
         ...(system && { matched: counted.filter((x) => x.difference === 0).length, short: counted.filter((x) => x.difference! < 0).length, over: counted.filter((x) => x.difference! > 0).length }),
@@ -209,6 +220,8 @@ export class CountsService {
   }
 
   private async deciders(tenantId: string, c: StockCount, makers: Set<string>): Promise<string[]> {
+    const outsiders = await this.outsiders(this.db.manager, c);
+    if (outsiders) return outsiders.filter((id) => !makers.has(id));
     const l = c.submittedBy && (await this.settings.isModuleEnabled(tenantId, 'staff')) ? await this.work.lines(tenantId, await this.work.today(tenantId)) : null;
     const first = l ? this.work.firstDeciders(l, c.submittedBy!).filter((id) => !makers.has(id)) : [];
     if (first.length) return first;
@@ -216,6 +229,26 @@ export class CountsService {
   }
 
   // =================================================================== steps
+
+  /** A count nobody knew about: started by Atlas, for one person, today. Returns its number. */
+  async startSurprise(tenantId: string, place: { id: string; branchId: string; name: string }, productIds: string[], counterId: string): Promise<{ id: string; number: string }> {
+    const c = await this.db.transaction(async (m) => {
+      await m.query('SELECT 1 FROM locations WHERE id = $1 FOR UPDATE', [place.id]);
+      const found: { productId: string; batchId: string | null }[] = await m.query(
+        `SELECT p.id AS "productId", b.batch_id AS "batchId" FROM products p JOIN stock_balances b ON b.product_id = p.id AND b.tenant_id = p.tenant_id AND b.location_id = $2 AND (b.on_hand <> 0 OR b.reserved <> 0) LEFT JOIN batches t ON t.id = b.batch_id
+          WHERE p.tenant_id = $1 AND p.id = ANY($3::uuid[]) ORDER BY p.name, t.expires_at NULLS LAST, t.batch_number LIMIT ${MAX_LINES}`, [tenantId, place.id, productIds]);
+      if (!found.length) throw CountErrors.nothingToCount();
+      await this.assertFree(m, tenantId, place.id, productIds);
+      const [{ today }] = await m.query(`SELECT (now() AT TIME ZONE timezone)::date::text AS today FROM organisation_settings WHERE tenant_id = $1`, [tenantId]);
+      const c = await m.save(m.create(StockCount, { tenantId, number: await this.sequences.next(tenantId, 'CNT', m), name: 'Surprise count', locationId: place.id, branchId: place.branchId, scope: 'products', blind: true, surprise: true, counterIds: [counterId], dueOn: today, note: null, createdBy: null }));
+      await m.insert(StockCountLine, found.map((x, position) => ({ tenantId, countId: c.id, position, ...x })));
+      await m.insert(StockCountEvent, { tenantId, countId: c.id, what: 'started', note: 'By Atlas, by chance', userId: null });
+      return c;
+    });
+    await this.audit.record({ tenantId, actorUserId: null, action: 'stock_count.started', entityType: 'stock_count', entityId: c.id, details: { number: c.number, warehouse: place.name, surprise: true } });
+    await this.notices.tell(tenantId, [counterId], { title: `Surprise count at ${place.name}: please count now`, detail: `Atlas picked you by chance. ${productIds.length === 1 ? 'One product' : `${productIds.length} products`}, straight away.`, href: countHref(c.id), email: true });
+    return { id: c.id, number: c.number };
+  }
 
   async start(user: AuthUser, dto: StartCountDto) {
     const place = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, await this.access.requireScope(user, 'counts.start'));
@@ -381,7 +414,7 @@ export class CountsService {
   private mayDecide(user: AuthUser, c: StockCount, r: Rights) {
     if (c.status !== 'submitted') throw CountErrors.notSubmitted(c.number);
     if (r.decide) return;
-    throw r.makers.has(user.userId) ? CountErrors.ownCount() : CountErrors.notDecider();
+    throw r.makers.has(user.userId) ? CountErrors.ownCount() : r.outside ? CountErrors.outsideOnly() : CountErrors.notDecider();
   }
 
   /** The only step that changes stock: each difference is put right, on top of whatever moved since. */
@@ -404,6 +437,7 @@ export class CountsService {
     const c = await this.change(user, id, async (m, c, r) => {
       if (!['counting', 'submitted'].includes(c.status)) throw CountErrors.closed(c.number);
       if (!r.start) throw CountErrors.notDecider();
+      if (c.surprise && !(await ownersOf(m, user.tenantId)).includes(user.userId)) throw CountErrors.surpriseStays();
       await m.update(StockCount, { id }, { status: 'cancelled', decidedBy: user.userId, decidedAt: new Date() });
       await this.event(m, user, id, 'cancelled', reason);
       return c;

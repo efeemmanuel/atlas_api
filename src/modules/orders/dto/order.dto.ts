@@ -1,7 +1,7 @@
 /** Request DTOs for orders. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { OrderStatus } from '../order.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -99,7 +99,15 @@ export class CancelOrderDto {
 
 export const ORDER_SORTS = ['newest', 'oldest', 'order_date', 'total_desc', 'total_asc', 'delivery'] as const;
 
+export class DecideDiscountDto {
+  @ApiProperty() @IsBoolean() approve: boolean;
+  @ApiPropertyOptional({ description: 'Needed to refuse' }) @ValidateIf((o) => !o.approve || o.note) @IsString() @IsNotEmpty({ message: 'Say why you refuse it.' }) @MaxLength(500) @Transform(trim) note?: string;
+}
+
 export class ListOrdersQuery {
+  @ApiPropertyOptional({ enum: ['waiting', 'approved', 'refused'], description: 'Orders below the price' }) @IsOptional() @IsIn(['waiting', 'approved', 'refused'])
+  discount?: 'waiting' | 'approved' | 'refused';
+
   @ApiPropertyOptional({ enum: OrderStatus }) @IsOptional() @IsEnum(OrderStatus)
   status?: OrderStatus;
 

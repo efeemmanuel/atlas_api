@@ -103,7 +103,7 @@ describe('SettingsService', () => {
 
     it('merges nested settings instead of wiping them', async () => {
       const s = await service.updateOrganisation(owner, { settings: { allowBackorders: true, allowNegativeStock: undefined } });
-      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'code', deliveryLinkHours: 48, checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, countStagesApart: false, pickChecker: false, repickMinutes: 30, supervisorAfter: 0, customerUpdates: false, customerUpdatesBy: 'email', customerUpdatesWhen: ['on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] });
+      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'code', deliveryLinkHours: 48, checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, countStagesApart: false, pickChecker: false, repickMinutes: 30, supervisorAfter: 0, lossReports: false, lossPhoto: false, lossWitness: false, lossOutside: false, surpriseCounts: 0, surpriseProducts: 5, fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: 'email', customerUpdatesWhen: ['on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] });
     });
   });
 

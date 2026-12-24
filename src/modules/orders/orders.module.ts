@@ -6,12 +6,14 @@ import { AccessModule } from '../access/access.module';
 import { BranchesModule } from '../branches/branches.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { LocationsModule } from '../locations/locations.module';
+import { NoticesModule } from '../notices/notices.module';
 import { PartnerAddress } from '../partners/entities/partner.entity';
 import { PartnersModule } from '../partners/partners.module';
 import { ProductsModule } from '../products/products.module';
 import { SettingsModule } from '../settings/settings.module';
 import { Order, OrderLine, OrderStatusHistory } from './order.entity';
 import { OrdersController } from './orders.controller';
+import { DiscountsService } from './discounts.service';
 import { OrdersService } from './orders.service';
 
 @Module({
@@ -25,9 +27,10 @@ import { OrdersService } from './orders.service';
     ProductsModule,
     SettingsModule,
     SequencesModule,
+    NoticesModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService],
+  providers: [OrdersService, DiscountsService],
   // Shipments (Module 15) call recordShipped() / recordDelivered().
   exports: [OrdersService],
 })

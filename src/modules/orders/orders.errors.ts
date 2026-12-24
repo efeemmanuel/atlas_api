@@ -1,5 +1,5 @@
 /** Errors only orders return (product, partner, location and branch errors come from their modules). */
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { qty } from '../inventory/inventory.errors';
 
 export const OrderErrors = {
@@ -14,6 +14,12 @@ export const OrderErrors = {
       code: 'STOCK_INSUFFICIENT',
       message: `Line ${line}: only ${qty(available)} ${unit} of ${product} available at ${location}; order needs ${qty(needed)}.`,
     }),
+  discountWaiting: (number: string) =>
+    new ConflictException({ code: 'DISCOUNT_WAITING', message: `${number} sells below the price. Somebody else has to approve the discount before it can be confirmed.` }),
+  discountRefused: (number: string) =>
+    new ConflictException({ code: 'DISCOUNT_REFUSED', message: `The discount on ${number} was refused. Change the prices first.` }),
+  noDiscountWaiting: (number: string) => new ConflictException({ code: 'NO_DISCOUNT_WAITING', message: `${number} has no discount waiting for a decision.` }),
+  ownDiscount: () => new ForbiddenException({ code: 'OWN_DISCOUNT', message: 'You priced this order, so somebody else decides about the discount.' }),
   shipFromRequired: (line: number) => new BadRequestException({ code: 'SHIP_FROM_REQUIRED', message: `Line ${line}: choose the warehouse this ships from.` }),
   deliveryWindowInvalid: () => new BadRequestException({ code: 'DELIVERY_WINDOW_INVALID', message: "Delivery 'to' date must be after the 'from' date." }),
   cancelReasonRequired: () => new BadRequestException({ code: 'CANCEL_REASON_REQUIRED', message: 'Give a reason for cancelling.' }),

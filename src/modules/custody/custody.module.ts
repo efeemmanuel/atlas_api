@@ -33,8 +33,8 @@ import { HandoversService } from './handovers.service';
   ],
   controllers: [CustodyController],
   providers: [HandoversService, CountersService, ChainService, ChainViewService],
-  // Proof of delivery links its custody records into the chain.
-  exports: [ChainService],
+  // Proof of delivery links its custody records into the chain; surprise counts pick who counts.
+  exports: [ChainService, CountersService],
 })
 export class CustodyModule implements OnModuleInit {
   constructor(

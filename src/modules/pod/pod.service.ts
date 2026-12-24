@@ -28,8 +28,12 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
 import { round3 } from '../inventory/stock.service';
 import { Product } from '../products/entities/product.entity';
+import { ownersOf } from '../access/holders';
+import { NoticesService } from '../notices/notices.service';
+import { PhonesService } from '../partners/phones.service';
+import { OperationalSettings } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
-import { Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
+import { Shipment, ShipmentLine, ShipmentSource, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
@@ -61,6 +65,8 @@ export class PodService {
     private readonly chain: ChainService,
     private readonly messaging: MessagingService,
     private readonly tracking: TrackingService,
+    private readonly phones: PhonesService,
+    private readonly notices: NoticesService,
   ) {}
 
   // ================================================================== staff
@@ -146,7 +152,7 @@ export class PodService {
         const p = products.find((x) => x.id === l.productId);
         return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
       }),
-      proof: { required: ops.proofOfDeliveryRequired, method: ops.proofMethod },
+      proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
     };
   }
 
@@ -188,12 +194,33 @@ export class PodService {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     if (!RECEIVING_OPEN.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
-    if (!shipment.receiverPhone) throw PodErrors.noReceiverPhone();
+    const to = await this.codeNumber(shipment);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.links.update({ id: link.id }, { codeHash: sha256(`${link.id}:${code}`), codeExpiresAt: new Date(Date.now() + CODE_MINUTES * 60_000), codeAttempts: 0 });
-    const r = await this.messaging.sms(link.tenantId, shipment.receiverPhone, `Your delivery code for ${shipment.number} is ${code}. It expires in ${CODE_MINUTES} minutes. Give it to the driver only when your goods are in front of you.`);
-    if (!r.sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number} to ${shipment.receiverPhone}: ${code}`);
-    return { sent: r.sent, to: maskPhone(shipment.receiverPhone), expiresInMinutes: CODE_MINUTES };
+    const r = await this.messaging.sms(link.tenantId, to, `Your delivery code for ${shipment.number} is ${code}. It expires in ${CODE_MINUTES} minutes. Give it to the driver only when your goods are in front of you.`);
+    if (!r.sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number} to ${to}: ${code}`);
+    return { sent: r.sent, to: maskPhone(to), saved: to !== shipment.receiverPhone, expiresInMinutes: CODE_MINUTES };
+  }
+
+  /** Where a code may go. With "Codes go to the customer" on, an order's code goes only to a number saved for that customer. */
+  private async codeNumber(shipment: Shipment): Promise<string> {
+    let to = shipment.receiverPhone;
+    if (shipment.orderId && (await this.settings.getOperational(shipment.tenantId)).codeToCustomer) {
+      const [order] = await this.dataSource.query('SELECT customer_partner_id AS customer FROM orders WHERE id = $1 AND tenant_id = $2', [shipment.orderId, shipment.tenantId]);
+      to = await this.phones.codeNumber(shipment.tenantId, order.customer, to);
+      if (!to) throw PodErrors.noCustomerPhone();
+    }
+    if (!to) throw PodErrors.noReceiverPhone();
+    return to;
+  }
+
+  /** A delivery was closed without the code: the customer and the owners hear it, so a wrong one comes out. */
+  async deliveredWithoutCode(tenantId: string, shipmentId: string, by: string, reason: string): Promise<void> {
+    const shipment = await this.shipments.get(tenantId, shipmentId);
+    const [who] = await this.dataSource.query(`SELECT o.trading_name AS business, o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
+    await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: `By ${who?.by ?? 'somebody from Atlas'}: ${reason}`, href: `/shipments/${shipmentId}`, email: true });
+    const to = await this.codeNumber(shipment).catch(() => null);
+    if (to) await this.messaging.sms(tenantId, to, `${who?.business ?? 'Your supplier'}: ${shipment.number} was marked as delivered to you without your code. If you do not have your goods, call ${who?.phone ?? 'us'}.`);
   }
 
   /** The receiver's confirmation: quantities, proof, and the shipment is delivered. */
@@ -219,7 +246,7 @@ export class PodService {
       });
 
       // Proof, as the business requires.
-      const method = ops0.proofOfDeliveryRequired ? ops0.proofMethod : 'none';
+      const method = proofOf(ops0, shipment);
       if (method === 'signature' || method === 'both') {
         if (!dto.receiverName || !dto.signature) throw PodErrors.signatureRequired();
       }
@@ -307,6 +334,13 @@ export class PodService {
   private record(tenantId: string, actorUserId: string | null, action: string, shipmentId: string, details?: Record<string, unknown>) {
     return this.audit.record({ tenantId, actorUserId, action, entityType: 'shipment', entityId: shipmentId, details });
   }
+}
+
+/** How this delivery is proved. With "Codes go to the customer" on, a signature alone is not enough: the driver could sign. */
+function proofOf(ops: Pick<OperationalSettings, 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'>, shipment: Pick<Shipment, 'sourceType'>): 'none' | OperationalSettings['proofMethod'] {
+  const asked = ops.proofOfDeliveryRequired ? ops.proofMethod : 'none';
+  if (!ops.codeToCustomer || shipment.sourceType === ShipmentSource.TRANSFER) return asked;
+  return asked === 'signature' || asked === 'both' ? 'both' : 'code';
 }
 
 /** null = the code is right. countsAsTry = a wrong guess that uses up one of the 5 tries. */

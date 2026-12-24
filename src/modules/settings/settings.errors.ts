@@ -14,6 +14,10 @@ export const SettingsErrors = {
 
   useStockCounts: () => new ConflictException({ code: 'USE_STOCK_COUNTS', message: 'Counts go through Stock counts, where somebody else approves them. Start one there.' }),
 
+  reportLoss: () => new ConflictException({ code: 'REPORT_LOSS', message: 'Damage, losses and finds are reported first, and somebody else approves them. Use Damage & losses.' }),
+
+  somebodyElseVoids: () => new ForbiddenException({ code: 'VOID_BY_SOMEBODY_ELSE', message: 'You recorded these goods, so somebody else has to void them.' }),
+
   invalidPhone: (example: string) =>
     new BadRequestException({ code: 'INVALID_PHONE', message: `Enter a valid phone number, e.g. ${example}.` }),
 

@@ -51,6 +51,7 @@ import {
   VerifyQuery,
   VoidReceiptDto,
 } from './dto/inventory.dto';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { ReceiptsService } from './receipts.service';
 import { StockQueriesService } from './stock-queries.service';
 import { StockService } from './stock.service';
@@ -72,6 +73,7 @@ export class InventoryController {
     private readonly adjustments: AdjustmentsService,
     private readonly access: AccessService,
     private readonly settings: SettingsService,
+    private readonly jobs: JobsService,
   ) {}
 
   private scope(user: AuthUser, permission: string) {
@@ -207,7 +209,12 @@ export class InventoryController {
   @ApiOperation({ summary: 'Void: cancels a draft, or reverses a posted receipt' })
   @ApiUnprocessableEntityResponse({ description: 'VOID_WOULD_GO_NEGATIVE' })
   async receiptVoid(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VoidReceiptDto) {
-    return this.receipts.void(user, id, dto.reason, await this.scope(user, 'inventory.void'));
+    const scope = await this.scope(user, 'inventory.void');
+    const { postedBy, status } = await this.receipts.get(user.tenantId, id, scope);
+    if (status === 'posted') await this.settings.assertSomebodyElseVoids(user, [postedBy]);
+    const voided = await this.receipts.void(user, id, dto.reason, scope);
+    if (status === 'posted') await this.jobs.add('protection.voided', { tenantId: user.tenantId, by: user.userId, number: voided.number, reason: dto.reason ?? '', href: `/goods-receipts/${id}` }, { tenantId: user.tenantId });
+    return voided;
   }
 
   // ------------------------------------------------------------- adjustments
@@ -224,7 +231,7 @@ export class InventoryController {
   @ApiOperation({ summary: 'Count, damage, loss or found. Posted at once; stock never goes below zero.' })
   @ApiUnprocessableEntityResponse({ description: 'NEGATIVE_STOCK_NOT_ALLOWED' })
   async adjustmentCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateAdjustmentDto) {
-    await this.settings.assertCountsGoThroughApproval(user.tenantId, dto.type);
+    await this.settings.assertMayAdjustAlone(user.tenantId, dto.type);
     return this.adjustments.create(user, dto, await this.scope(user, ADJUST));
   }
 

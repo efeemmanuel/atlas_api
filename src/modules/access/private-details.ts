@@ -29,7 +29,8 @@ const FIELDS: Record<string, Secret | 'contact'> = {
   receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
   sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
-  unitprice: 'prices', linetotal: 'prices', subtotal: 'prices', openvalue: 'prices', ordervalue: 'prices',
+  oldphone: 'customers', newphone: 'customers',
+  unitprice: 'prices', listprice: 'prices', price: 'prices', discountamount: 'prices', linetotal: 'prices', subtotal: 'prices', openvalue: 'prices', ordervalue: 'prices',
 };
 const plain = (k: string) => k.replace(/_/g, '').toLowerCase();
 

@@ -48,7 +48,8 @@ export class ProductsService {
               COUNT(*) FILTER (WHERE status = 'inactive') AS inactive,
               COUNT(*) FILTER (WHERE is_batch_tracked AND status = 'active') AS batch,
               COUNT(*) FILTER (WHERE has_expiry AND status = 'active') AS expiry,
-              COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder
+              COUNT(*) FILTER (WHERE reorder_level IS NULL AND status = 'active') AS no_reorder,
+              COUNT(*) FILTER (WHERE price IS NULL AND status = 'active') AS no_price
        FROM products WHERE tenant_id = $1`,
       [tenantId],
     );
@@ -60,7 +61,7 @@ export class ProductsService {
       tenantId,
       ...(query.status && { status: query.status }),
       ...(query.unitCode && { unitCode: query.unitCode }),
-      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : {}),
+      ...(query.trait === 'batch' ? { isBatchTracked: true } : query.trait === 'expiry' ? { hasExpiry: true } : query.trait === 'no_reorder' ? { reorderLevel: IsNull() } : query.trait === 'no_price' ? { price: IsNull(), status: ProductStatus.ACTIVE } : {}),
       ...(query.categoryId && { categoryId: In(await this.withSubCategories(tenantId, query.categoryId)) }),
     };
     const term = query.search && ILike(`%${escapeLike(query.search)}%`);
@@ -135,6 +136,18 @@ export class ProductsService {
     const saved = await this.saveProduct(product);
     await this.record(user, 'product.updated', 'product', id, { changed: changedFields(before, saved) });
     return saved;
+  }
+
+  /** What each product sells for. Every change is in the activity log with the old and the new price. */
+  async setPrices(user: AuthUser, given: { id: string; price: number | null }[]): Promise<{ id: string; name: string; from: number | null; to: number | null }[]> {
+    const rows = await this.products.find({ where: { tenantId: user.tenantId, id: In(given.map((g) => g.id)) } });
+    if (rows.length !== new Set(given.map((g) => g.id)).size) throw ProductErrors.productNotFound();
+    const changed = given.map((g) => ({ p: rows.find((r) => r.id === g.id)!, to: g.price })).filter((x) => x.p.price !== x.to).map(({ p, to }) => ({ id: p.id, name: p.name, from: p.price, to }));
+    await this.products.manager.transaction(async (m) => {
+      for (const c of changed) await m.update(Product, { id: c.id, tenantId: user.tenantId }, { price: c.to });
+    });
+    for (const c of changed) await this.record(user, 'product.price_changed', 'product', c.id, { name: c.name, from: c.from, to: c.to });
+    return changed;
   }
 
   async activate(user: AuthUser, id: string): Promise<Product> {

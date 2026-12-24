@@ -12,7 +12,7 @@
  *   GET   /units                       products.view    standard units + this business's own
  *   POST  /units                       products.create
  */
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -22,6 +22,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
@@ -31,7 +32,7 @@ import {
   CreateUnitDto,
   ListProductsQuery,
   UpdateCategoryDto,
-  UpdateProductDto,
+  SetPricesDto, UpdateProductDto,
   UpdateUnitDto,
 } from './dto/product.dto';
 import { ProductsService } from './products.service';
@@ -42,7 +43,10 @@ import { ProductsService } from './products.service';
 @RequireModule('products')
 @Controller()
 export class ProductsController {
-  constructor(private readonly products: ProductsService) {}
+  constructor(
+    private readonly products: ProductsService,
+    private readonly jobs: JobsService,
+  ) {}
 
   // ---------------------------------------------------------------- products
 
@@ -68,6 +72,16 @@ export class ProductsController {
   @ApiNotFoundResponse({ description: 'UNIT_NOT_FOUND or CATEGORY_NOT_FOUND' })
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateProductDto) {
     return this.products.create(user, dto);
+  }
+
+  @Put('products/prices')
+  @RequirePermission('products.prices', 'private.prices')
+  @ApiOperation({ summary: 'Set what products sell for' })
+  async prices(@CurrentUser() user: AuthUser, @Body() dto: SetPricesDto) {
+    const changed = await this.products.setPrices(user, dto.prices);
+    // Theft protection tells the owners, when prices are fixed.
+    if (changed.length) await this.jobs.add('protection.prices_changed', { tenantId: user.tenantId, by: user.userId, changed }, { tenantId: user.tenantId });
+    return { changed: changed.length };
   }
 
   @Get('products/:id')

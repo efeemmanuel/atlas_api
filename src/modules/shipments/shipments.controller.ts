@@ -14,13 +14,14 @@
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
-  AssignShipmentDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DispatchShipmentDto,
+  AssignShipmentDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateDeliveryDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
@@ -41,6 +42,7 @@ export class ShipmentsController {
     private readonly deliveries: DeliveriesService,
     private readonly access: AccessService,
     private readonly settings: SettingsService,
+    private readonly jobs: JobsService,
   ) {}
 
   private scope(user: AuthUser, permission = MANAGE) {
@@ -182,6 +184,16 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Delivered (proof of delivery comes in Module 16). Late deliveries need a delay reason' })
   async deliver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeliverShipmentDto) {
     return this.shipments.deliver(user, id, dto, await this.scope(user, 'shipments.deliver'));
+  }
+
+  @Post('shipments/:id/deliver-without-code')
+  @RequirePermission('pod.nocode')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Delivered, but the customer can't give the code. The customer and the owners are told." })
+  async deliverWithoutCode(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() { reason, ...dto }: DeliverWithoutCodeDto) {
+    const done = await this.shipments.deliver(user, id, dto, await this.scope(user, 'pod.nocode'), reason);
+    await this.jobs.add('pod.no_code', { tenantId: user.tenantId, shipmentId: id, by: user.userId, reason }, { tenantId: user.tenantId });
+    return done;
   }
 
   @Post('shipments/:id/return')
