@@ -1,4 +1,5 @@
 /**
+ * On screen a run is a plan: a target, a start and an end, and the steps of a process.
  * processes          a way of working with a name (PRC-00001); points at the version in use
  * process_versions   its steps, one row per change. A change waits until somebody else approves it; old versions are kept
  * process_runs       one real job that follows a version (RUN-00001). It keeps that version, whatever changes later
@@ -23,7 +24,8 @@ export const MOMENTS = [
 export type Moment = (typeof MOMENTS)[number]['key'];
 export const MOMENT_KEYS = MOMENTS.map((m) => m.key);
 
-export const LINK_TYPES = ['order', 'shipment', 'transfer', 'goods_receipt', 'production'] as const;
+/** A handover stands for the production two people are still counting. */
+export const LINK_TYPES = ['order', 'shipment', 'transfer', 'goods_receipt', 'production', 'handover'] as const;
 export type LinkType = (typeof LINK_TYPES)[number];
 
 export interface StepDef {
@@ -40,10 +42,12 @@ export interface StepDef {
 }
 
 export type VersionStatus = 'waiting' | 'approved' | 'refused' | 'withdrawn' | 'replaced';
-export type RunStatus = 'running' | 'done' | 'cancelled';
+/** Planned: it starts by itself on its day. */
+export type RunStatus = 'planned' | 'running' | 'done' | 'cancelled';
 export type StepStatus = 'waiting' | 'active' | 'checking' | 'done' | 'skipped';
 
 @Entity('processes')
+@Index(['tenantId', 'templateKey'], { unique: true })
 @Index(['tenantId', 'number'], { unique: true })
 export class Process extends TenantBaseEntity {
   @Column({ length: 20 })
@@ -55,6 +59,10 @@ export class Process extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   description: string | null;
+
+  /** The ready-made process it is, used as Atlas wrote it. */
+  @Column({ name: 'template_key', type: 'varchar', length: 40, nullable: true })
+  templateKey: string | null;
 
   @Column({ name: 'is_active', default: true })
   isActive: boolean;
@@ -132,6 +140,12 @@ export class ProcessRun extends TenantBaseEntity {
 
   @Column({ type: 'varchar', length: 20, default: 'running' })
   status: RunStatus;
+
+  @Column({ name: 'starts_on', type: 'date', nullable: true })
+  startsOn: string | null;
+
+  @Column({ name: 'begun_at', type: 'timestamptz', nullable: true })
+  begunAt: Date | null;
 
   @Column({ name: 'due_on', type: 'date', nullable: true })
   dueOn: string | null;
@@ -233,7 +247,7 @@ export class ProcessRunLink extends TenantBaseEntity {
   label: string;
 }
 
-export type RunEventKind = 'started' | 'done' | 'checked' | 'sent_back' | 'skipped' | 'reopened' | 'note' | 'problem' | 'solved' | 'linked' | 'unlinked' | 'finished' | 'cancelled' | 'shared' | 'unshared';
+export type RunEventKind = 'planned' | 'changed' | 'started' | 'done' | 'checked' | 'sent_back' | 'skipped' | 'reopened' | 'note' | 'problem' | 'solved' | 'linked' | 'unlinked' | 'finished' | 'cancelled' | 'shared' | 'unshared';
 
 @Entity('process_run_events')
 @Index(['runId', 'at'])

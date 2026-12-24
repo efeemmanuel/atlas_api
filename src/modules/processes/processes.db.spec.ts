@@ -20,6 +20,13 @@ import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
 import { Transfer, TransferLine } from '../transfers/transfer.entity';
 import { StepAction, StepDto } from './process.dto';
 import { LinkType, MOMENT_KEYS, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion } from './process.entity';
+import { Handover, HandoverStage, HandoverStatus } from '../custody/handover.entity';
+import { DayTotal } from '../facts/facts.entity';
+import { Batch, StockBalance } from '../inventory/entities/stock.entity';
+import { Recipe } from '../production/recipe.entity';
+import { RecipesService } from '../production/recipes.service';
+import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { PlansService } from './plans.service';
 import { ProcessesService } from './processes.service';
 import { RunsService } from './runs.service';
 import { TEMPLATES } from './templates';
@@ -67,7 +74,7 @@ describe('Processes (real database)', () => {
   const link = (recordType: LinkType, recordId: string) => ({ recordType, recordId });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_processes', [Tenant, User, Role, RoleAssignment, PlatformAdmin, Branch, Location, Product, Order, OrderLine, Shipment, ShipmentLine, Transfer, TransferLine, GoodsReceipt, GoodsReceiptLine, ProductionReceipt, OrganisationSettings, TenantModule, TenantSequence, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]);
+    db = await openTestDb('atlas_test_processes', [Tenant, User, Role, RoleAssignment, PlatformAdmin, Branch, Location, Product, Order, OrderLine, Shipment, ShipmentLine, Transfer, TransferLine, GoodsReceipt, GoodsReceiptLine, ProductionReceipt, Handover, DayTotal, Batch, StockBalance, Recipe, Vehicle, OrganisationSettings, TenantModule, TenantSequence, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -82,7 +89,9 @@ describe('Processes (real database)', () => {
     const settings: any = { isModuleEnabled: async (t: string, k: string) => t === T || ['shipments', 'fleet'].includes(k) };
     const log: any = { record: async (e: any) => audit.push(e.action) };
     processes = new ProcessesService(db, settings, new SequencesService(db), log);
-    runs = new RunsService(db, { getAccess: async () => scopes } as any, settings, new SequencesService(db), log, { get: () => 'https://atlas.example.com/' } as any);
+    const access: any = { getAccess: async () => scopes };
+    const recipes = new RecipesService(db, { findUnit: async () => ({ allowsDecimals: true }) } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    runs = new RunsService(db, access, settings, new SequencesService(db), log, { get: () => 'https://atlas.example.com/' } as any, new PlansService(db, access, settings, recipes), processes);
   });
   beforeEach(() => {
     scopes = new Map(['orders.view', 'shipments.view', 'transfers.view', 'inventory.view', 'production.view'].map((k) => [k, 'all']));
@@ -240,9 +249,9 @@ describe('Processes (real database)', () => {
 
   it('receipts, production and transfers count too; drafts and voided ones do not', async () => {
     const p = await ready([step('Made', { doneWhen: 'goods_made', needsCheck: true }), step('In stock', { doneWhen: 'goods_received' }), step('Left', { doneWhen: 'transfer_sent' }), step('Arrived', { doneWhen: 'transfer_received' })]);
-    const made = await repo(ProductionReceipt).save({ tenantId: T, number: `PRD-${++n}`, locationId: LAGOS, branchId: LAGOS, productId: rice, quantity: 50, producedAt: '2026-12-01', status: 'voided' });
+    const made = await repo(ProductionReceipt).save({ tenantId: T, number: `PRD-${++n}`, locationId: LAGOS, branchId: LAGOS, productId: rice, quantity: 60, producedAt: '2026-12-01', status: 'voided' });
     const grn = await repo(GoodsReceipt).save({ tenantId: T, number: `GRN-${++n}`, locationId: LAGOS, branchId: LAGOS, receivedAt: '2026-12-01' });
-    await repo(GoodsReceiptLine).save({ tenantId: T, receiptId: grn.id, lineNumber: 1, productId: rice, quantity: 30 });
+    await repo(GoodsReceiptLine).save({ tenantId: T, receiptId: grn.id, lineNumber: 1, productId: rice, quantity: 60 });
     const trf = await repo(Transfer).save({ tenantId: T, number: `TRF-${++n}`, sourceLocationId: LAGOS, destinationLocationId: KANO, sourceBranchId: LAGOS, destinationBranchId: KANO });
     await repo(TransferLine).save({ tenantId: T, transferId: trf.id, lineNumber: 1, productId: rice, quantityRequested: 10 });
     let r = await start(p.id, { goods: [{ productId: rice, planned: 50 }, { productId: rice, planned: 10 }], links: [link('production', made.id), link('goods_receipt', grn.id), link('transfer', trf.id)] });
@@ -254,7 +263,7 @@ describe('Processes (real database)', () => {
     await repo(TransferLine).update({ transferId: trf.id }, { quantityDispatched: 10 });
     r = await look(r);
     expect(states(r)).toEqual(['checking', 'done', 'done', 'waiting']);
-    expect(r.goods).toMatchObject([{ made: 50, received: 30, left: 10 }]);
+    expect(r.goods).toMatchObject([{ made: 60, received: 60, left: 10 }]);
     r = await act(r, 0, 'check', undefined, kemi);
     expect(states(r)).toEqual(['done', 'done', 'done', 'active']);
     await expect(act(r, 3, 'done')).rejects.toMatchObject(code('NOTE_REQUIRED'));
@@ -322,5 +331,119 @@ describe('Processes (real database)', () => {
     await expect(start(p.id)).rejects.toMatchObject(code('PROCESS_INACTIVE'));
     expect((await act(r, 0, 'done')).status).toBe('done');
     expect((await processes.list(T, { page: 1, limit: 20, show: 'off' })).data).toMatchObject([{ id: p.id, isActive: false }]);
+  });
+
+  // ---------------------------------------------------------------------- plans
+
+  describe('plans', () => {
+    const inDays = (d: number) => new Date(Date.now() + 3_600_000 + d * 86_400_000).toISOString().slice(0, 10); // Lagos
+    let oil: string, palm: string, store: string;
+    const all = ['inventory.view', 'recipes.view', 'vehicles.view', 'private.costs', 'private.prices', 'handovers.make'];
+    const see = () => all.forEach((k) => scopes.set(k, 'all'));
+    const make = (quantity: number, more: object = {}) => ({ template: 'make_and_ship', branchId: LAGOS, goods: [{ productId: oil, planned: quantity }], ...more });
+
+    beforeAll(async () => {
+      oil = (await repo(Product).save({ tenantId: T, sku: 'OIL', name: 'Palm oil 25L', unitCode: 'can', weightKg: 25, price: 30000 })).id;
+      palm = (await repo(Product).save({ tenantId: T, sku: 'FRUIT', name: 'Palm fruit', unitCode: 'kg', costPrice: 200 })).id;
+      store = (await repo(Location).save({ tenantId: T, branchId: LAGOS, code: 'IKJ', name: 'Ikeja Store', type: 'warehouse', address: {} })).id;
+      await repo(Recipe).save({ tenantId: T, productId: oil, version: 1, status: 'active', makes: 10, allowance: 2, lines: [{ productId: palm, quantity: 1000, waste: 0 }], createdBy: amaka.userId });
+      await repo(StockBalance).save({ tenantId: T, branchId: LAGOS, locationId: store, productId: palm, onHand: 30000, reserved: 5000 });
+      for (const [capacity, capacityUnit] of [[10, 'tonnes'], [3000, 'kg'], [40, 'pallets']] as const) await repo(Vehicle).save({ tenantId: T, branchId: LAGOS, code: `VEH-${++n}`, registrationNumber: `KJA-${++n}`, type: 'truck', capacity, capacityUnit });
+    });
+
+    it('works out materials, loads and money, and says what it does not know', async () => {
+      see();
+      const e = await runs.estimate(amaka, make(400, { dueOn: inDays(30) }), 'all');
+      expect(e.makes).toBe(true);
+      expect(e.goods).toMatchObject([{ planned: 400, hasRecipe: true, perDay: null, days: null, short: null }]);
+      expect(e.materials).toEqual([{ productId: palm, name: 'Palm fruit', unit: 'kg', needed: 40000, free: 25000, short: 15000 }]);
+      expect(e.load).toEqual({ kg: 10000, unweighed: 0, vehicles: 1, trips: 1, fleet: 2 });
+      expect(e.money).toEqual({ cost: 8_000_000, costUnknown: 0, value: 12_000_000, priceUnknown: 0 });
+      expect(e.steps.find((s) => s.doneWhen === 'goods_made')).toMatchObject({ from: 'process', minutes: 1440 });
+      expect(e.spareDays).toBeGreaterThan(20);
+      expect((await runs.estimate(amaka, make(1000), 'all')).load).toMatchObject({ kg: 25000, vehicles: 2, trips: 2 });
+      expect(await repo(Process).countBy({ tenantId: T, templateKey: 'make_and_ship' })).toBe(0); // looking saves nothing
+    });
+
+    it('uses what the branch really makes in a day, once it knows three days', async () => {
+      see();
+      const day = (d: number, quantity: number, branchId = LAGOS) => repo(DayTotal).save({ tenantId: T, source: 'stock', day: inDays(-d), kind: 'stock.production', branchId, productId: oil, count: 1, quantity });
+      await day(1, 80); await day(2, 120); await day(3, 5000, KANO);
+      expect((await runs.estimate(amaka, make(400), 'all')).goods[0].perDay).toBeNull();
+      await day(4, 100);
+      const e = await runs.estimate(amaka, make(450, { startsOn: inDays(1), dueOn: inDays(3) }), 'all');
+      expect(e.goods[0]).toMatchObject({ perDay: 100, days: 4.5 });
+      expect(e.steps.find((s) => s.doneWhen === 'goods_made')).toMatchObject({ from: 'output', minutes: 5 * 1440 });
+      expect(e.startsAt.toISOString()).toBe(`${inDays(1)}T07:00:00.000Z`); // eight in Lagos
+      expect(e.spareDays).toBeLessThan(0);
+    });
+
+    it('without a step that makes them, the goods have to be in stock', async () => {
+      see();
+      const e = await runs.estimate(amaka, { template: 'order_to_delivery', branchId: LAGOS, goods: [{ productId: palm, planned: 26000 }] }, 'all');
+      expect(e).toMatchObject({ makes: false, materials: null, goods: [{ free: 25000, short: 1000 }], money: { cost: 5_200_000, value: null, priceUnknown: 1 }, load: { kg: 0, unweighed: 1, vehicles: null } });
+    });
+
+    it('shows recipes, stock, vehicles and money only to whoever may see them', async () => {
+      scopes = new Map<string, 'all' | string[]>([['processes.start', 'all'], ['private.costs', 'all'], ['inventory.view', [KANO]]]);
+      expect(await runs.estimate(amaka, make(400), 'all')).toMatchObject({ materials: null, goods: [{ free: null, hasRecipe: true }], load: { vehicles: null, fleet: 0 }, money: null });
+      await expect(runs.estimate(amaka, make(400), [KANO])).rejects.toMatchObject(code('BRANCH_NOT_ALLOWED'));
+      await expect(runs.estimate(stranger, make(400), 'all')).rejects.toMatchObject(code('PRODUCT_NOT_FOUND'));
+    });
+
+    it('a ready-made process needs no approval and is taken over once, a change to it does', async () => {
+      expect((await processes.ways(T, 'production to')).data.map((w) => w.template)).toEqual(['make_and_ship', 'make_to_stock']);
+      const [a, b] = await Promise.all([start(undefined as any, make(10)), start(undefined as any, make(20), kemi)]);
+      expect(a.process.id).toBe(b.process.id);
+      expect((await processes.ways(T, 'production to delivery')).data).toMatchObject([{ processId: a.process.id, template: null }]);
+      const p = await processes.change(amaka, a.process.id, { name: 'Our way', steps: [step('Made', { doneWhen: 'goods_made' })] });
+      await expect(processes.decide(amaka, p.id, p.versions[0].id, true, null)).rejects.toMatchObject(code('OWN_CHANGE'));
+      await processes.withdraw(amaka, p.id, p.versions[0].id);
+      await expect(runs.start(amaka, { branchId: LAGOS, title: 'Rice' } as any, 'all')).rejects.toMatchObject(code('PROCESS_REQUIRED'));
+      await expect(runs.estimate(stranger, { ...make(1), goods: [] }, 'all')).rejects.toMatchObject({ status: 404 }); // no production there
+    });
+
+    it('waits for its day, can be changed, and starts by itself or by hand', async () => {
+      const go = (more: object) => start(undefined as any, make(400, more));
+      await expect(go({ startsOn: inDays(5), dueOn: inDays(4) })).rejects.toMatchObject(code('ENDS_BEFORE_START'));
+      let r = await go({ startsOn: inDays(5), dueOn: inDays(20) });
+      expect([r.status, ...new Set(states(r))]).toEqual(['planned', 'waiting']);
+      await expect(act(r, 0, 'done')).rejects.toMatchObject(code('RUN_NOT_STARTED'));
+      const was = r.steps[5].plannedAt!;
+      r = await runs.change(amaka, r.id, { title: 'More oil', startsOn: inDays(7), dueOn: inDays(25), goods: [{ productId: oil, planned: 900 }] }, 'all');
+      expect(r.history.at(-1)).toMatchObject({ kind: 'changed', note: expect.stringContaining('900 can Palm oil 25L, was 400') });
+      expect(+r.steps[5].plannedAt! - +was).toBe((2 + 5) * 86_400_000); // two days later, and nine days to make them instead of four
+      expect(await runs.list(T, { page: 1, limit: 20, show: 'planned' }, 'all')).toMatchObject({ total: 1, data: [{ title: 'More oil', startsOn: inDays(7) }] });
+      await runs.syncAll();
+      expect((await look(r)).status).toBe('planned');
+      await repo(ProcessRun).update(r.id, { startsOn: inDays(0) });
+      await Promise.all([runs.syncAll(), runs.syncAll()]);
+      r = await look(r);
+      expect([r.status, r.steps[0].status, r.history.filter((h) => h.kind === 'started').map((h) => h.by)]).toEqual(['running', 'active', [null]]);
+      await expect(runs.begin(amaka, r.id, 'all')).rejects.toMatchObject(code('RUN_BEGUN'));
+      const x = await runs.begin(amaka, (await go({ startsOn: inDays(5) })).id, 'all');
+      expect([x.status, x.startsOn]).toEqual(['running', inDays(0)]);
+      expect(Math.abs(+x.steps[0].plannedAt! - Date.now() - 86_400_000)).toBeLessThan(60_000); // counted from now
+      await runs.cancel(amaka, x.id, 'Not needed', 'all');
+      await expect(runs.change(amaka, x.id, { title: 'Again' }, 'all')).rejects.toMatchObject(code('RUN_ENDED'));
+    });
+
+    it('made means all of it, and goods two people still count come in by themselves', async () => {
+      see();
+      let r = await start((await ready([step('Made', { doneWhen: 'goods_made' })])).id, { goods: [{ productId: oil, planned: 100 }] });
+      const made = async (quantity: number) => repo(ProductionReceipt).save({ tenantId: T, number: `PRD-${++n}`, locationId: store, branchId: LAGOS, productId: oil, quantity, producedAt: '2026-12-01', status: 'posted' });
+      r = await runs.link(amaka, r.id, link('production', (await made(60)).id), 'all');
+      expect([r.status, r.goods[0].made]).toEqual(['running', 60]);
+      expect((await runs.needs(amaka, r.id, 'all'))!.materials).toMatchObject([{ needed: 4000 }]); // for the 40 still to make
+      const h = await repo(Handover).save({ tenantId: T, number: `HND-${++n}`, stage: HandoverStage.PRODUCTION, branchId: LAGOS, locationId: store, lines: [], makerId: amaka.userId });
+      const loading = await repo(Handover).save({ tenantId: T, number: `HND-${++n}`, stage: HandoverStage.SHIPMENT_LOADING, branchId: LAGOS, sourceId: LAGOS, lines: [], makerId: amaka.userId });
+      await expect(runs.link(amaka, r.id, link('handover', loading.id), 'all')).rejects.toMatchObject(code('RECORD_NOT_FOUND'));
+      r = await runs.link(amaka, r.id, link('handover', h.id), 'all');
+      expect(r.status).toBe('running');
+      await repo(Handover).update(h.id, { status: HandoverStatus.CONFIRMED, resultId: (await made(40)).id });
+      r = await look(r);
+      expect([r.status, r.goods[0].made]).toEqual(['done', 100]);
+      expect(await runs.needs(amaka, r.id, 'all')).toBeNull();
+    });
   });
 });

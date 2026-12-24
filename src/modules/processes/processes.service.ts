@@ -14,7 +14,7 @@ import { SettingsService } from '../settings/settings.service';
 import { ListProcessesQuery, SaveProcessDto } from './process.dto';
 import { MOMENTS, Process, ProcessVersion, StepDef, VersionStatus } from './process.entity';
 import { ProcessErrors } from './processes.errors';
-import { TEMPLATES } from './templates';
+import { Template, TEMPLATES } from './templates';
 
 /** Names of people, platform admins included. */
 export async function namesOf(db: DataSource | EntityManager, tenantId: string, ids: (string | null)[]): Promise<(id: string | null) => string | null> {
@@ -51,6 +51,42 @@ export class ProcessesService {
     const has = await this.modules(tenantId);
     const moments = MOMENTS.filter((m) => has.has(m.module)).map(({ key, name }) => ({ key, name }));
     return { moments, templates: TEMPLATES.filter((t) => t.needs.every((k) => has.has(k))) };
+  }
+  /** A ready-made process this business can use. */
+  async template(tenantId: string, key: string | undefined): Promise<Template> {
+    if (!key) throw ProcessErrors.chooseProcess();
+    const t = (await this.options(tenantId)).templates.find((x) => x.key === key);
+    if (!t) throw ProcessErrors.notFound();
+    return t;
+  }
+
+  /** How a plan can go: the business's own processes, then the ready-made ones it hasn't used yet. */
+  async ways(tenantId: string, q = '', limit = 30): Promise<{ data: { processId: string | null; template: string | null; name: string; description: string | null; steps: StepDef[] }[] }> {
+    const own: { processId: string; template: string | null; name: string; description: string | null; steps: StepDef[]; ready: boolean }[] = await this.db.query(
+      `SELECT p.id AS "processId", p.template_key AS template, p.name, p.description, v.steps, p.is_active AND v.id IS NOT NULL AS ready FROM processes p LEFT JOIN process_versions v ON v.id = p.current_version_id WHERE p.tenant_id = $1 ORDER BY p.name, p.id`, [tenantId]);
+    const taken = new Set(own.flatMap((p) => [p.template, p.name]));
+    const fits = (x: { name: string; description: string | null }) => `${x.name} ${x.description ?? ''}`.toLowerCase().includes(q.toLowerCase());
+    return {
+      data: [
+        ...own.filter((p) => p.ready).map(({ ready: _, ...p }) => ({ ...p, template: null })),
+        ...(await this.options(tenantId)).templates.filter((t) => !taken.has(t.key) && !taken.has(t.name)).map((t) => ({ processId: null, template: t.key, name: t.name, description: t.description, steps: t.steps })),
+      ].filter(fits).slice(0, limit),
+    };
+  }
+
+  /** The business's own copy of a ready-made process. Atlas wrote it, so nobody has to approve it; a change to it does need a second person. */
+  async fromTemplate(user: AuthUser, key: string | undefined): Promise<string> {
+    const t = await this.template(user.tenantId, key);
+    return this.db.transaction(async (m) => {
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`template:${user.tenantId}:${t.key}`]); // two people starting at once
+      const has = await m.findOneBy(Process, { tenantId: user.tenantId, templateKey: t.key });
+      if (has) return has.id;
+      const p = await m.save(Process, m.create(Process, { tenantId: user.tenantId, templateKey: t.key, number: await this.sequences.next(user.tenantId, 'PRC', m), name: t.name, description: t.description }));
+      const v = await m.save(ProcessVersion, m.create(ProcessVersion, { tenantId: user.tenantId, processId: p.id, version: 1, name: t.name, description: t.description, steps: t.steps, status: 'approved', createdBy: user.userId, decidedAt: new Date(), decisionNote: 'Ready-made by Atlas, used as it is.' }));
+      await m.update(Process, p.id, { currentVersionId: v.id });
+      await this.record(m, user, 'process.adopted', p.id, { number: p.number, name: p.name });
+      return p.id;
+    });
   }
   private async modules(tenantId: string) {
     const rows: { k: string }[] = await this.db.query(`SELECT module_key AS k FROM tenant_modules WHERE tenant_id = $1 AND enabled`, [tenantId]);

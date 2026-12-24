@@ -34,6 +34,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
   `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
 - `modules/processes`: versions are approved by someone other than their author; a run copies its steps, so a later change never touches it. `runs.service.ts` moves steps from the real records.
+- A plan (on screen; a process run in code) is a target, a start day, a finish day and the steps of a process. `plans.service.ts` works out days, stock, materials, loads and money from recipes, stock, `day_totals` and vehicles;
+  each figure says where it comes from, null means not known or not for this person, and "not enough data yet" is said, never guessed. A planned run starts by itself on its day (`syncAll`). Ready-made processes need no approval, a change to one does.
+  "Goods made" and "goods received" finish a step only when every planned product is there in full.
 - `modules/notices` tells one person something, in the app and (if asked) by email: `NoticesService.tell(tenantId, userIds, {...})`. The Atlas team is the "tenant" `ATLAS`.
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never

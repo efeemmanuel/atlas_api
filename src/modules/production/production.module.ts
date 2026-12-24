@@ -21,7 +21,7 @@ import { RecipesService } from './recipes.service';
   controllers: [ProductionController, RecipesController],
   providers: [ProductionService, RecipesService],
   // Chain of custody posts confirmed production handovers.
-  exports: [ProductionService],
+  exports: [ProductionService, RecipesService],
 })
 export class ProductionModule implements OnModuleInit {
   constructor(
