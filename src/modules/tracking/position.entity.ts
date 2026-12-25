@@ -92,6 +92,13 @@ export class ShipmentArrival {
   @Column({ type: 'jsonb', nullable: true })
   route: [number, number][] | null;
 
+  /** The road as it was when it set out, or as the office accepted it later: leaving this one is "off the planned road". */
+  @Column({ name: 'planned_route', type: 'jsonb', nullable: true })
+  plannedRoute: [number, number][] | null;
+
+  @Column({ name: 'off_since', type: 'timestamptz', nullable: true })
+  offSince: Date | null;
+
   @Index()
   @Column({ name: 'checked_at', type: 'timestamptz' })
   checkedAt: Date;

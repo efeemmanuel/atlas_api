@@ -20,8 +20,10 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
+import { AgreeDto } from '../consent/consent.dto';
 import { RequireModule } from '../settings/require-module.decorator';
 import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
+import { AnswerDto, ReportDto } from '../road/road.dto';
 import { PodService } from './pod.service';
 
 @ApiTags('Proof of delivery')
@@ -76,6 +78,13 @@ export class DeliveryLinksController {
     return this.pod.confirmLoading(token, dto);
   }
 
+  @Post('agree')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'The driver agrees to share their position' })
+  agree(@Param('token') token: string, @Body() dto: AgreeDto) {
+    return this.pod.agree(token, dto.version);
+  }
+
   /** Sent every half minute. The limit is per internet address, which many phones on one network share. */
   @Post('position')
   @HttpCode(HttpStatus.OK)
@@ -83,6 +92,21 @@ export class DeliveryLinksController {
   @ApiOperation({ summary: "Where the driver's phone is, for the command centre" })
   position(@Param('token') token: string, @Body() dto: PositionDto) {
     return this.pod.position(token, dto);
+  }
+
+  @Post('report')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: 'SOS, a breakdown, an accident, a checkpoint, a bad road: the office hears at once' })
+  report(@Param('token') token: string, @Body() dto: ReportDto) {
+    return this.pod.report(token, dto);
+  }
+
+  @Post('questions/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'The driver says why they stopped or took another road' })
+  answer(@Param('token') token: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AnswerDto) {
+    return this.pod.answer(token, id, dto);
   }
 
   @Post('send-code')

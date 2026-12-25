@@ -47,6 +47,7 @@ const TOPICS: { key: string; name: string; when: string; module?: string; opens:
   { key: 'notice.losses', name: 'Damage and losses', when: 'A loss report needs somebody, or was decided.', module: 'stock_records', opens: /^\/losses/ },
   { key: 'notice.processes', name: 'Processes', when: 'A process waits for somebody, or goods are missing in one.', module: 'plans', opens: /^\/(plans|processes)/ },
   { key: 'notice.shipments', name: 'Shipments', when: 'Somebody goes along with a load, or a delivery was closed without its code.', module: 'shipments', opens: /^\/(shipments|following|routes)/ },
+  { key: 'notice.messages', name: 'Messages between colleagues', when: 'A colleague writes to somebody and also sends it by email.', module: 'shipments', opens: /^\/messages/ },
   { key: 'notice.orders', name: 'Orders and discounts', when: 'An order sells below the price and waits for a decision.', module: 'orders', opens: /^\/orders/ },
   { key: 'notice.recipes', name: 'Recipes and production', when: 'A recipe waits for approval, or a run used other amounts.', module: 'production', opens: /^\/(recipes|production)/ },
   { key: 'notice.warnings', name: 'Early warnings', when: 'Something serious needs attention.', module: 'warnings', opens: /^\/warnings/ },
@@ -72,6 +73,9 @@ export const KINDS: Kind[] = [
     fields: [f('customer', 'Name of the customer', 'Kemi Stores'), f('number', 'Invoice number', 'INV-00012', 'text', true), f('left', 'Left to pay', '₦1,200,000.00', 'text', true), f('total', 'Total', '₦1,200,000.00'), f('due', 'Due date', '14 March 2026'), f('lines', 'What is on the invoice', LINES, 'html'), f('bank', 'Bank account to pay into', BANK, 'html', true), f('instructions', 'How to pay', '', 'long'), f('note', 'Note on the invoice', 'Thank you for your order.', 'long'), f('contact', 'Who to ask', '+234 801 000 0000')],
     subject: 'Invoice {{number}} from {{business}}: {{left}}',
     blocks: [logo, p('Hello {{customer}},'), p('Here is invoice **{{number}}** from {{business}}. Please pay **{{left}}** by {{due}}.'), p('{{lines}}'), p('{{bank}}'), p('{{instructions}}'), p('{{note}}'), small('Questions? {{contact}}. Always check a changed bank account by phone before you pay.')] },
+  { key: 'message.customer', by: 'business', channel: 'email', area: 'Customers', name: 'Message from your team', when: 'Somebody writes to a customer from the command center.', to: 'The customer', module: 'shipments',
+    fields: [f('customer', 'Name of the customer', 'Kemi Stores'), f('number', 'Delivery number, if it is about one', 'SHP-00045'), f('message', 'What was written', 'Your delivery is running late. We now expect it about 4:30 pm.', 'long', true), f('link', 'Link to follow the delivery', 'https://atlas.example.com/open', 'link')],
+    subject: 'A message from {{business}}{{#number}} about {{number}}{{/number}}', blocks: [logo, p('Hello {{customer}},'), p('{{message}}'), { type: 'button', text: 'Follow your delivery', link: '{{link}}' }, small('{{business}} {{businessPhone}}')] },
   ...MOMENTS.map((m): Kind => ({ key: `update.${m.key}`, by: 'business', channel: 'email', area: 'Customers', name: `Delivery: ${m.name.toLowerCase()}`, when: m.when, to: 'The customer', module: 'shipments', fields: updateFields(m),
     subject: 'Your delivery {{number}} from {{business}}', blocks: [logo, p('Hello {{customer}},'), h('Your delivery {{number}} from {{business}}'), p('{{message}}'), button('Follow your delivery'), small('Arrival times change with traffic. The page above always shows the latest.')] })),
 
@@ -85,6 +89,9 @@ export const KINDS: Kind[] = [
 
   // ---- by SMS
   ...MOMENTS.map((m): Kind => ({ key: `sms.${m.key}`, by: 'business', channel: 'sms', area: 'Customers', name: `Delivery: ${m.name.toLowerCase()}`, when: m.when, to: 'The customer', module: 'shipments', fields: updateFields(m), subject: '', blocks: [], text: '{{business}}, delivery {{number}}: {{message}} {{link}}' })),
+  { key: 'sms.message', by: 'business', channel: 'sms', area: 'Customers', name: 'Message from your team', when: 'Somebody writes to a customer from the command center.', to: 'The customer', module: 'shipments',
+    fields: [f('number', 'Delivery number, if it is about one', 'SHP-00045'), f('message', 'What was written', 'Your delivery is running late. We now expect it about 4:30 pm.', 'long', true), f('link', 'Link to follow the delivery', 'https://atlas.example.com/open', 'link')],
+    subject: '', blocks: [], text: '{{business}}{{#number}}, delivery {{number}}{{/number}}: {{message}}{{#link}} {{link}}{{/link}}' },
   { key: 'sms.code', by: 'business', channel: 'sms', area: 'Customers', name: 'Delivery code', when: 'The driver arrives and the customer has to confirm.', to: 'The customer', module: 'shipments', fields: [f('number', 'Delivery number', 'SHP-00045'), f('code', 'The code', '482913', 'text', true), f('minutes', 'Minutes the code works', '10')],
     subject: '', blocks: [], text: 'Your delivery code for {{number}} is {{code}}. It expires in {{minutes}} minutes. Give it to the driver only when your goods are in front of you.' },
   { key: 'sms.no_code', by: 'business', channel: 'sms', area: 'Customers', name: 'Delivered without the code', when: 'A delivery was closed without the code.', to: 'The customer', module: 'shipments', fields: [f('number', 'Delivery number', 'SHP-00045', 'text', true), f('call', 'Number to call', '+234 801 000 0000', 'text', true)],

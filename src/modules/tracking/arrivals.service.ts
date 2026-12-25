@@ -98,9 +98,12 @@ export class ArrivalsService {
 
   private async save(t: Pick<Trip, 'id' | 'tenantId' | 'leftAt'>, a: Answer) {
     await this.db.query(
-        `INSERT INTO shipment_arrivals (shipment_id, tenant_id, arrives_at, km_left, traffic_minutes, source, route, checked_at, first_arrives_at, first_checked_at, most_traffic_minutes)
-         VALUES ($1, $2, now() + $3::float8 * interval '1 minute', $4, $5, $6, $7, now(), now() + $3::float8 * interval '1 minute', now(), $5)
+        `INSERT INTO shipment_arrivals (shipment_id, tenant_id, arrives_at, km_left, traffic_minutes, source, route, planned_route, checked_at, first_arrives_at, first_checked_at, most_traffic_minutes)
+         VALUES ($1, $2, now() + $3::float8 * interval '1 minute', $4, $5, $6, $7, $7, now(), now() + $3::float8 * interval '1 minute', now(), $5)
          ON CONFLICT (shipment_id) DO UPDATE SET arrives_at = excluded.arrives_at, km_left = excluded.km_left, traffic_minutes = excluded.traffic_minutes, source = excluded.source, route = excluded.route, checked_at = excluded.checked_at,
+           -- The road it set out on stays, until it is sent out again.
+           planned_route = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN coalesce(shipment_arrivals.planned_route, excluded.route) ELSE excluded.route END,
+           off_since = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN shipment_arrivals.off_since END,
            -- The first answer and the worst traffic of this trip stay, for the reports. A shipment sent out again starts afresh.
            first_arrives_at = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN shipment_arrivals.first_arrives_at ELSE excluded.first_arrives_at END,
            most_traffic_minutes = CASE WHEN shipment_arrivals.first_checked_at >= $8 THEN greatest(shipment_arrivals.most_traffic_minutes, excluded.most_traffic_minutes) ELSE excluded.most_traffic_minutes END,

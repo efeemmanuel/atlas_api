@@ -29,6 +29,11 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: ['code', 'signature', 'both'] }) @IsOptional() @IsIn(['code', 'signature', 'both']) proofMethod?: 'code' | 'signature' | 'both';
   @ApiPropertyOptional({ example: 48, minimum: 1, maximum: 720 }) @IsOptional() @IsInt() @Min(1) @Max(720) deliveryLinkHours?: number;
   @ApiPropertyOptional({ example: 2, description: 'Say so when nothing was heard from a load on the road for this many hours; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(72) lostSignalHours?: number;
+  @ApiPropertyOptional({ example: 30, description: 'Note a stop on the road this many minutes long; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(600) stopMinutes?: number;
+  @ApiPropertyOptional({ example: 2, description: 'Note when a load is this many km from its planned road; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(50) offRouteKm?: number;
+  @ApiPropertyOptional({ example: 10, description: 'Minutes the driver has to say why, before the office hears' }) @IsOptional() @IsInt() @Min(0) @Max(120) askDriverMinutes?: number;
+  @ApiPropertyOptional({ description: 'Tell the office when a load reaches its customer' }) @IsOptional() @IsBoolean() tellArrivals?: boolean;
+  @ApiPropertyOptional({ example: 18, description: 'The last hour customers take deliveries' }) @IsOptional() @IsInt() @Min(1) @Max(24) deliveriesUntil?: number;
   @ApiPropertyOptional({ description: 'Production receipts need a maker and a checker' }) @IsOptional() @IsBoolean() checkProduction?: boolean;
   @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
   @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;

@@ -36,7 +36,7 @@ function block(b: Block, d: Design): string {
     case 'text':
       return maybe(text, `<div style="margin:0 0 16px;font-size:${b.small ? 13 : 15}px;line-height:1.6;text-align:${align}${b.small ? ';opacity:0.7' : ''}">${words(text)}</div>`);
     case 'button':
-      return `<div style="margin:0 0 20px;text-align:${align}"><a href="${escape(b.link ?? '')}" style="display:inline-block;padding:12px 22px;border-radius:8px;background:${accent};color:${on};text-decoration:none;font-size:15px;font-weight:bold">${words(text)}</a></div>`;
+      return maybe(b.link ?? '', `<div style="margin:0 0 20px;text-align:${align}"><a href="${escape(b.link ?? '')}" style="display:inline-block;padding:12px 22px;border-radius:8px;background:${accent};color:${on};text-decoration:none;font-size:15px;font-weight:bold">${words(text)}</a></div>`);
     case 'picture': {
       const img = `<img src="${escape(b.url ?? '')}" alt="${escape(text)}" style="width:${b.width ?? 100}%;max-width:100%;border:0;border-radius:8px">`;
       return `<div style="margin:0 0 20px;text-align:${align}">${b.link ? `<a href="${escape(b.link)}">${img}</a>` : img}</div>`;

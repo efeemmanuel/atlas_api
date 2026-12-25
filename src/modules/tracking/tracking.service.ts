@@ -4,6 +4,8 @@
  *   record   saves the last place a shipment was seen (called from the driver's delivery link)
  *   trail    where the vehicles went on one day, for the replay
  *   map      one row per vehicle, plus goods on the road with a transport company, each with one state:
+ *              sos       the driver pressed SOS and nobody handled it yet
+ *              problem   the driver reported a breakdown or an accident, and nobody handled it yet
  *              failed    the delivery failed and the goods are still on the vehicle
  *              late      on the road and past its delivery date
  *              stopped   on the road, and in the same place for STOPPED_MINUTES
@@ -21,6 +23,7 @@ import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { Shipment, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from './position.entity';
+import { noteVisits } from '../road/visits';
 import { snapToRoad } from './snap';
 
 export const SILENT_MINUTES = 15;
@@ -37,7 +40,7 @@ const ROAD_FACTOR = 1.33;
 /** The goods are on the vehicle and away from the warehouse. */
 export const ON_ROAD = [ShipmentStatus.DISPATCHED, ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED];
 
-export type MapState = 'failed' | 'late' | 'stopped' | 'silent' | 'on_road' | 'loading' | 'free' | 'off';
+export type MapState = 'sos' | 'problem' | 'failed' | 'late' | 'stopped' | 'silent' | 'on_road' | 'loading' | 'free' | 'off';
 
 /** What the caller may see besides the vehicles: null = not at all. */
 export interface MapAccess {
@@ -83,6 +86,8 @@ export class TrackingService {
       },
       ['shipmentId'],
     );
+    // A gap of minutes: nobody knows which way it went, so nothing in between is counted as passed.
+    await noteVisits(manager, shipment, before && now.getTime() - before.seenAt.getTime() < TRAIL_MINUTES * 60_000 ? before : null, { latitude, longitude });
 
     const last = await manager.findOne(VehicleTrail, { where: { shipmentId }, order: { seenAt: 'DESC' } });
     if (last && now.getTime() - last.seenAt.getTime() < TRAIL_MINUTES * 60_000 && kmBetween(last.latitude, last.longitude, latitude, longitude) * 1000 < TRAIL_METRES) return;
@@ -147,7 +152,10 @@ export class TrackingService {
               coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
               d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
               p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.heading, p.seen_at AS "seenAt", p.rest_since AS "restSince",
-              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes"
+              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes",
+              EXISTS (SELECT 1 FROM road_events e JOIN open x ON x.id = e.shipment_id WHERE e.tenant_id = $1 AND e.kind = 'sos' AND e.ended_at IS NULL AND (e.shipment_id = s.id OR x.vehicle_id = v.id)) AS sos,
+              EXISTS (SELECT 1 FROM road_events e WHERE e.tenant_id = $1 AND e.shipment_id = s.id AND e.kind IN ('breakdown','accident') AND e.ended_at IS NULL AND e.handled_at IS NULL) AS problem,
+              (SELECT e.place FROM road_events e WHERE e.shipment_id = s.id AND e.kind = 'visit' AND e.ended_at IS NULL ORDER BY e.danger DESC, e.started_at DESC LIMIT 1) AS "isAt"
          FROM carried c
          LEFT JOIN vehicles v ON v.id = c.vehicle_id
          LEFT JOIN shipments s ON s.id = c.shipment_id
@@ -193,6 +201,8 @@ function toItem(r: any, access: MapAccess) {
           /** A rented truck: whose name and number to call. */
           truck: r.truckPlate || r.truckDriver ? { plate: r.truckPlate, type: r.truckType, driver: r.truckDriver, truckDriverPhone: r.truckDriverPhone } : null,
           receiver: r.receiver,
+          /** The zone, warehouse or customer it is at right now. */
+          isAt: r.isAt,
           dueBy: r.dueBy,
           late: !!r.late,
           destination: { name: r.destination, latitude: r.toLat, longitude: r.toLng },
@@ -207,6 +217,8 @@ function toItem(r: any, access: MapAccess) {
 }
 
 function stateOf(r: any, onRoad: boolean, minutes: number | null): MapState {
+  if (r.sos) return 'sos';
+  if (r.problem) return 'problem';
   if (r.status === ShipmentStatus.DELIVERY_FAILED) return 'failed';
   if (onRoad && r.late) return 'late';
   if (onRoad) {

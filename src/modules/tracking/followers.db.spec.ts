@@ -1,9 +1,12 @@
 /** Rented trucks and going along with a load, against a real Postgres database (atlas_test_followers, emptied on every run). */
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
+import { ROAD_ENTITIES } from '../road/road.entity';
 import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
+import { agree } from '../consent/consent';
+import { CONSENT_ENTITIES } from '../consent/consent.entity';
 import { DeliveryLink } from '../pod/pod.entity';
 import { apartKm, FollowersService } from './followers.service';
 import { ShipmentArrival, ShipmentWatch, VehiclePosition, VehicleTrail } from './position.entity';
@@ -28,7 +31,7 @@ describe('Rented trucks and following a load (real database)', () => {
   const notices = { tell: async (_t: string, to: string[], what: any) => void told.push({ to: [...new Set(to)], ...what }) } as any;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_followers', [Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
+    db = await openTestDb('atlas_test_followers', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
     // Only the columns these questions read.
     await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, locations, roles, role_assignments CASCADE`);
     await db.query(`CREATE TABLE users (id uuid PRIMARY KEY, tenant_id uuid, full_name text, status text)`);
@@ -101,6 +104,8 @@ describe('Rented trucks and following a load (real database)', () => {
     expect((await followers.mine(musa)).data.map((x: any) => x.id).sort()).toEqual([a.id, b.id, waiting.id].sort());
     expect((await followers.mine(ada)).data).toEqual([]);
     await truckSeen(b, 2, 7);
+    await expectError(followers.position(musa, { latitude: 6.6, longitude: 3.4 }), 'CONSENT_NEEDED');
+    await agree(db, { tenantId: T, userId: musa.userId, name: 'Musa Sani' }, 'location', 0);
     expect(await followers.position(musa, { latitude: 6.6, longitude: 3.4 })).toEqual({ saved: 2 });
     expect(await followers.where(T, a.id, 'all')).toMatchObject({ signal: 'live', truck: { latitude: 6.6, source: 'follower' }, follower: { name: 'Musa Sani', latitude: 6.6 }, apartKm: null });
     expect(await followers.where(T, b.id, 'all')).toMatchObject({ truck: { latitude: 7, source: 'driver' } });
