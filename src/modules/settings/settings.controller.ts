@@ -7,7 +7,9 @@
  *   GET   /settings/appearance/offers  appearance.manage  what looks outside the plan cost
  *   GET   /countries                    supported countries and their defaults
  */
-import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { Public } from '../../common/decorators/public.decorator';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -42,6 +44,14 @@ export class SettingsController {
   }
 
   /** Anyone signed in: the app needs it to paint the screens. */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get('sign-in-look/:slug')
+  @ApiOperation({ summary: "Public: a business's look for its sign-in pages, if it switched that on (name, theme, colour; nothing private)" })
+  signInLook(@Param('slug') slug: string) {
+    return this.settings.signInLook({ slug: slug.slice(0, 80).toLowerCase() });
+  }
+
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
@@ -61,6 +71,9 @@ export class SettingsController {
       scenePacks,
       show3d: o.show3d,
       animations: o.animations,
+      themedSignIn: o.themedSignIn,
+      /** For the business's own sign-in link. */
+      slug: await this.settings.slugOf(user.tenantId),
       /** Keys of the modules switched on, so the app can hide the rest. */
       modules: modules.filter((m) => m.enabled).map((m) => m.key),
       /** Steps that need a maker and a checker, so the app offers a handover instead of the direct step. */
