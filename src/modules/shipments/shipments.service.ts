@@ -271,7 +271,7 @@ export class ShipmentsService {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       const due = s.expectedDeliveryTo;
       // The day may still change until it leaves; on a route, the route has the day.
-      const onlyDay = Object.entries(dto).every(([k, v]) => v === undefined || k === 'expectedDeliveryTo') && PLANNING.includes(s.status) && !s.routeId;
+      const onlyDay = Object.entries(dto).every(([k, v]) => v === undefined || k === 'expectedDeliveryFrom' || k === 'expectedDeliveryTo') && PLANNING.includes(s.status) && !s.routeId;
       if (s.status !== S.DRAFT && !onlyDay) throw ShipmentErrors.notDraft(s.number, s.status);
       if (dto.lines && s.sourceType !== ShipmentSource.DIRECT) {
         const plan = s.orderId
@@ -297,6 +297,19 @@ export class ShipmentsService {
     return this.get(user.tenantId, id);
   }
 
+  /** A load for the way back goes to the driver and vehicle of the first delivery. It leaves once that one is done. */
+  async takeBack(user: AuthUser, id: string, loadId: string, scope: BranchScope = 'all') {
+    await this.dataSource.transaction(async (manager) => {
+      const first = await this.find(manager, user.tenantId, id, scope);
+      const s = await this.find(manager, user.tenantId, loadId, scope, true);
+      if (s.status !== S.DRAFT) throw ShipmentErrors.notDraft(s.number, s.status);
+      if (!first.driverId || !first.vehicleId || [S.DRAFT, S.CANCELLED].includes(first.status)) throw ShipmentErrors.assignmentIncomplete();
+      await this.assignIn(manager, user, s, { provision: Provision.INTERNAL, driverId: first.driverId, vehicleId: first.vehicleId }, undefined, first.id);
+    });
+    await this.record(user, 'shipment.assigned', loadId, { returnOf: id });
+    return this.get(user.tenantId, loadId);
+  }
+
   /** Another day or another address: what the customer said about the old one doesn't count any more. */
   private askAgain(manager: EntityManager, s: Shipment) {
     // The day they asked for themselves needs no second question.
@@ -320,16 +333,18 @@ export class ShipmentsService {
   }
 
   /** `day`: the day it goes, when that is known (a route). The crew may still be out on another day's trip then. */
-  async assignIn(manager: EntityManager, user: AuthUser, s: Shipment, dto: AssignShipmentDto, day?: string) {
+  async assignIn(manager: EntityManager, user: AuthUser, s: Shipment, dto: AssignShipmentDto, day?: string, returnOf?: string) {
     if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'assigned');
     // Somebody else carries it now, so it leaves the route it was on.
     if (s.routeId && !day && (s.driverId !== dto.driverId || s.vehicleId !== dto.vehicleId)) Object.assign(s, { routeId: null, routeStop: null });
+    if (returnOf || s.driverId !== dto.driverId || s.vehicleId !== dto.vehicleId) s.returnOf = returnOf ?? null;
     if (dto.provision === Provision.INTERNAL) {
       if (!dto.driverId || !dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
       await this.assertFree(manager, s, dto.driverId, dto.vehicleId);
       const from = day ?? (s.expectedDeliveryFrom && s.expectedDeliveryFrom > today() ? s.expectedDeliveryFrom : today());
       if (!(await this.outTogether(manager, s, dto.driverId, dto.vehicleId))) {
-        const later = !!day && day > today();
+        // Taken along on the way back: they are still out with the first one.
+        const later = (!!day && day > today()) || !!s.returnOf;
         await this.drivers.assertAssignable(user.tenantId, dto.driverId, from, later);
         await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, from, later);
       }
@@ -713,7 +728,8 @@ export class ShipmentsService {
     const dayOf = (x: Shipment) => routes.find((r) => r.id === x.routeId)?.day ?? (!ON_ROAD.includes(x.status) && x.expectedDeliveryFrom && x.expectedDeliveryFrom > today() ? x.expectedDeliveryFrom : today());
     // Another day, or two rounds on one day with the same driver and vehicle.
     const apart = (b: Shipment) => (!!s.routeId || !!b.routeId) && (dayOf(b) !== dayOf(s) || (!!s.routeId && !!b.routeId && (b.routeId === s.routeId || (b.driverId === driverId && b.vehicleId === vehicleId))));
-    const busy = open.filter((b) => !together(b) && !apart(b));
+    const wayBack = (b: Shipment) => s.returnOf === b.id && b.driverId === driverId && b.vehicleId === vehicleId;
+    const busy = open.filter((b) => !together(b) && !apart(b) && !wayBack(b));
     const onDriver = busy.find((b) => b.driverId === driverId);
     if (onDriver) throw ShipmentErrors.driverBusy((await this.drivers.get(tenantId, driverId)).fullName, onDriver.number);
     const onVehicle = busy.find((b) => b.vehicleId === vehicleId);

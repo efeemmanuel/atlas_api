@@ -20,6 +20,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
+import { DEFAULT_OPERATIONAL_SETTINGS } from './entities/organisation-settings.entity';
 import { changedRules, SettingsService } from './settings.service';
 
 @ApiTags('Settings')
@@ -34,8 +35,10 @@ export class SettingsController {
   @Get('settings/organisation')
   @RequirePermission('settings.view')
   @ApiOperation({ summary: 'Business profile and regional settings' })
-  getOrganisation(@CurrentUser() user: AuthUser) {
-    return this.settings.getOrganisation(user.tenantId);
+  async getOrganisation(@CurrentUser() user: AuthUser) {
+    const o = await this.settings.getOrganisation(user.tenantId);
+    // A business older than a rule sees what counts for it today: the standard.
+    return { ...o, settings: { ...DEFAULT_OPERATIONAL_SETTINGS, ...o.settings } };
   }
 
   /** Anyone signed in: the app needs it to paint the screens. */

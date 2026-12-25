@@ -8,7 +8,7 @@
  *   POST  /shipments/:id/trip/receipts         trips.money         a receipt written down in the office
  *   POST  /shipments/:id/trip/money/:entry/decide, /undo   trips.money
  *   PATCH /shipments/:id/trip/price            shipments.manage + private.prices
- *   GET   /shipments/:id/return-loads          shipments.assign    loads for the way back
+ *   GET, POST /shipments/:id/return-loads      shipments.assign    loads for the way back; give one to the same crew
  *   GET   /vehicles/:id/results                vehicles.view + costs.view
  *   GET   /drivers/:id/score                   drivers.view
  * The driver, on their link (no sign-in):
@@ -26,8 +26,9 @@ import { MAX_PHOTO_BYTES } from '../../common/image-type';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
+import { ShipmentsService } from '../shipments/shipments.service';
 import { TripInsightsService } from './trip-insights.service';
-import { CheckDto, DecideDto, MoneyDto, NoteDto, PriceDto, ReadingDto, SealDto, SpentDto } from './trips.dto';
+import { CheckDto, DecideDto, MoneyDto, NoteDto, PriceDto, ReadingDto, SealDto, SpentDto, TakeBackDto } from './trips.dto';
 import { TripsService } from './trips.service';
 
 const OnePhoto = () => UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_PHOTO_BYTES + 1, files: 1 } }));
@@ -41,7 +42,7 @@ class ResultsQuery {
 @ApiTags('Trips') @ApiBearerAuth() @RequireModule('shipments')
 @Controller('shipments/:id')
 export class TripsController {
-  constructor(private readonly trips: TripsService, private readonly insights: TripInsightsService, private readonly access: AccessService) {}
+  constructor(private readonly trips: TripsService, private readonly insights: TripInsightsService, private readonly access: AccessService, private readonly shipments: ShipmentsService) {}
 
   private async load(user: AuthUser, id: string, permission: string) {
     return this.trips.find(user.tenantId, id, await this.access.requireScope(user, permission));
@@ -120,6 +121,11 @@ export class TripsController {
   async photo(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) {
     const p = await this.trips.photo(await this.load(user, id, 'shipments.view'), photoId);
     return new StreamableFile(p.data, { type: p.mimeType });
+  }
+
+  @Post('return-loads') @HttpCode(HttpStatus.OK) @RequirePermission('shipments.assign') @ApiOperation({ summary: 'Give one of them to the same driver and vehicle' })
+  async takeBack(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TakeBackDto) {
+    return this.shipments.takeBack(user, id, dto.shipmentId, await this.access.requireScope(user, 'shipments.assign'));
   }
 
   @Get('return-loads') @RequirePermission('shipments.assign') @ApiOperation({ summary: 'Loads that wait near where it unloads and go its way home' })

@@ -32,7 +32,7 @@ describe('Direct deliveries (real database)', () => {
   /** Like the real services: nobody already on a trip can take another. */
   const crew = (entity: any) => ({
     get: async (_t: string, id: string) => ({ fullName: 'Musa Sani', registrationNumber: 'LSR-1', id }),
-    assertAssignable: async (_t: string, id: string) => { if ((await free(id, entity)) === 'on_trip') throw Object.assign(new Error(), { response: { code: 'ON_TRIP' } }); },
+    assertAssignable: async (_t: string, id: string, _on?: string, later?: boolean) => { if (!later && (await free(id, entity)) === 'on_trip') throw Object.assign(new Error(), { response: { code: 'ON_TRIP' } }); },
     markOnTrip: (m: any, _t: string, id: string) => m.update(entity, id, { availability: 'on_trip' }),
     markAvailable: (m: any, _t: string, id: string) => m.update(entity, id, { availability: 'available' }),
   });
@@ -143,5 +143,37 @@ describe('Direct deliveries (real database)', () => {
     await make({ deliverOn: today, driverId: musa, vehicleId: bike });
     expect((await day({}, new Map())).data[0]).toMatchObject({ customer: null, driver: null, vehicle: null, receiver: 'Tunde Bello' });
     expect((await day({ q: 'Musa' }, new Map())).counts.all).toBe(0);
+  });
+
+  it('a load for the way back goes to a crew that is still out, and only leaves after the first', async () => {
+    const order = async (x: object) => {
+      const s = await repo(Shipment).save({ tenantId: T, number: `SHP-B${Math.random().toString(36).slice(2, 7)}`, branchId: IKEJA, sourceType: 'direct', status: 'draft', ...x });
+      await repo(ShipmentLine).save({ tenantId: T, shipmentId: s.id, lineNumber: 1, description: 'Yams', quantityPlanned: 1, batches: [] });
+      return s;
+    };
+    await repo(Driver).update({ id: emeka }, { availability: 'on_trip' });
+    await repo(Vehicle).update({ id: van }, { availability: 'on_trip' });
+    const out = await order({ sourceType: 'order', status: 'in_transit', provision: 'internal', driverId: emeka, vehicleId: van, dispatchedAt: new Date() });
+    const load = await order({});
+    await expect(shipments.assign(user, load.id, { provision: 'internal', driverId: emeka, vehicleId: van } as any)).rejects.toMatchObject({ response: { code: expect.stringContaining('BUSY') } });
+    expect(await shipments.takeBack(user, out.id, load.id)).toMatchObject({ status: 'assigned', driverId: emeka, vehicleId: van, returnOf: out.id });
+    await expect(shipments.dispatch(user, load.id, {} as any)).rejects.toBeDefined();
+    await expect(shipments.takeBack(user, out.id, load.id)).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_DRAFT' } });
+    // Given to somebody else after all: no longer a way back.
+    await repo(Driver).update({ id: musa }, { availability: 'available' });
+    await repo(Vehicle).update({ id: bike }, { availability: 'available' });
+    await repo(Shipment).update({ driverId: musa, status: 'in_transit' }, { status: 'cancelled' });
+    expect(await shipments.assign(user, load.id, { provision: 'internal', driverId: musa, vehicleId: bike } as any)).toMatchObject({ returnOf: null });
+    await repo(Shipment).delete([out.id, load.id]);
+    for (const [e, id] of [[Driver, emeka], [Vehicle, van]] as const) await repo(e).update({ id }, { availability: 'available' });
+  });
+
+  it('the day may change until it leaves, and the day the customer asked for needs no second question', async () => {
+    const x = await make({ deliverOn: today });
+    await repo(Shipment).update(x.id, { status: 'assigned', customerAnswer: 'another_day', customerDay: '2030-05-02' });
+    await expect(shipments.update(user, x.id, { note: 'x', expectedDeliveryTo: '2030-05-02' } as any)).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_DRAFT' } });
+    expect(await shipments.update(user, x.id, { expectedDeliveryFrom: '2030-05-02', expectedDeliveryTo: '2030-05-02' } as any)).toMatchObject({ expectedDeliveryTo: '2030-05-02', customerAnswer: 'yes' });
+    expect(await shipments.update(user, x.id, { expectedDeliveryTo: '2030-05-03' } as any)).toMatchObject({ customerAnswer: null });
+    await repo(Shipment).delete(x.id);
   });
 });

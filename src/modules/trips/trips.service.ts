@@ -137,6 +137,8 @@ export class TripsService {
       charge: seesPrices ? s.charge : null,
       you: {
         check: ops.safetyCheck && before && isTruck(s) && may('shipments.dispatch'), release: !!check && before && !check.passed && !check.releasedAt && may('trips.release'), seal: ops.sealTrucks && !cancelled && isTruck(s) && ![S.DELIVERED, S.RETURNED].includes(s.status) && may('shipments.dispatch') && !seals.some((x: any) => !x.openedAt),
+        /** Their own receipts too: nobody else could check them. */
+        own: rows.some((r) => r.byUser === user.userId && r.status === 'waiting') && !(await holdersOf(this.db, s.tenantId, 'trips.money', s.branchId)).some((h) => h.id !== user.userId),
         money: costsOn && !cancelled && s.status !== S.DRAFT && may('trips.money'), read: !!s.vehicleId && !before && !cancelled && may('shipments.dispatch'), price: !cancelled && s.sourceType !== ShipmentSource.TRANSFER && seesPrices && may('shipments.manage'),
       },
     };
@@ -170,7 +172,7 @@ export class TripsService {
     return {
       number: s.number, status: s.status, currency: org.currency, business: org.tradingName, before, ended: [S.DELIVERED, S.RETURNED].includes(s.status),
       check: ops.safetyCheck && before && truck ? { items: ops.safetyItems, done: !!check && (check.passed || !!check.releasedAt), failed: check && !check.passed && !check.releasedAt ? failedOn(check.items) : null } : null,
-      seal: ops.sealTrucks && truck && ![S.DELIVERED, S.RETURNED, S.CANCELLED].includes(s.status) ? { number: seal?.number ?? null } : null,
+      seal: ops.sealTrucks && truck && ![S.DELIVERED, S.RETURNED, S.CANCELLED].includes(s.status) && (before || seal || s.routeId) ? { number: seal?.number ?? null } : null,
       odometer: s.vehicleId ? read : null,
       money: costsOn && (money.length || s.vehicleId) ? { ...this.sums(rows), entries: money, types: types.filter((t) => t.isActive).map((t) => ({ id: t.id, name: t.name, fuel: isFuel(t.name) })) } : null,
     };

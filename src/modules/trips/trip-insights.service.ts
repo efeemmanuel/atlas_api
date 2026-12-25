@@ -63,7 +63,8 @@ export class TripInsightsService {
               (SELECT count(*)::int FROM t WHERE on_time IS NOT NULL) AS timed, (SELECT count(*)::int FROM t WHERE on_time) AS "onTime", (SELECT count(*)::int FROM t WHERE status = 'delivered') AS delivered,
               (SELECT count(*)::int FROM road_events e WHERE e.tenant_id = $1 AND e.driver_id = $2 AND e.asked_at IS NOT NULL AND e.started_at > now() - ${DAYS} * interval '1 day') AS asked,
               (SELECT count(*)::int FROM road_events e WHERE e.tenant_id = $1 AND e.driver_id = $2 AND e.asked_at IS NOT NULL AND e.answered_at IS NOT NULL AND e.started_at > now() - ${DAYS} * interval '1 day') AS answered,
-              (SELECT count(DISTINCT trip)::int FROM t) AS rounds,
+              -- Only trips that were checked: those from before the business asked for checks say nothing about the driver.
+              (SELECT count(DISTINCT t.trip)::int FROM t JOIN trip_checks c ON c.tenant_id = $1 AND (c.shipment_id = t.id OR c.route_id = t.trip)) AS rounds,
               (SELECT count(DISTINCT t.trip)::int FROM t JOIN trip_checks c ON c.tenant_id = $1 AND c.by_user IS NULL AND (c.shipment_id = t.id OR c.route_id = t.trip)) AS checked,
               (SELECT count(*)::int FROM (SELECT coalesce(x.route_id, x.shipment_id) AS k FROM trip_money x WHERE x.tenant_id = $1 AND x.kind = 'given' AND x.status <> 'undone' AND coalesce(x.route_id, x.shipment_id) IN (SELECT trip FROM t WHERE coalesce(delivered_at, dispatched_at) < now() - interval '3 days') GROUP BY 1) g) AS paid,
               (SELECT count(*)::int FROM (SELECT coalesce(x.route_id, x.shipment_id) AS k, sum(CASE WHEN x.kind = 'given' THEN x.amount ELSE -x.amount END) AS open FROM trip_money x

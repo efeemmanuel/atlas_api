@@ -112,6 +112,10 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'route_stop', type: 'int', nullable: true })
   routeStop: number | null;
 
+  /** The delivery whose vehicle takes this one along on its way back (modules/trips). */
+  @Column({ name: 'return_of', type: 'uuid', nullable: true })
+  returnOf: string | null;
+
   @Column({ name: 'provider_name', type: 'varchar', length: 150, nullable: true })
   providerName: string | null;
 

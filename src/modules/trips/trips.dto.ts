@@ -43,6 +43,9 @@ export class DecideDto {
   @ApiProperty() @IsBoolean() ok: boolean;
   @ApiPropertyOptional({ description: 'Needed when refused' }) @IsOptional() @IsString() @MaxLength(300) @Transform(trim) note?: string;
 }
+export class TakeBackDto {
+  @ApiProperty() @IsUUID() shipmentId: string;
+}
 export class PriceDto {
   @ApiPropertyOptional({ nullable: true, example: 150000, description: 'What the customer pays for this delivery' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(MOST) charge?: number | null;
   @ApiPropertyOptional({ nullable: true, example: 10000, description: 'What the customer pays for the waiting' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(MOST) waitingCharge?: number | null;

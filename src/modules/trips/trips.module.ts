@@ -7,6 +7,7 @@ import { CostsModule } from '../costs/costs.module';
 import { DriversModule } from '../drivers/drivers.module';
 import { NoticesModule } from '../notices/notices.module';
 import { SettingsModule } from '../settings/settings.module';
+import { ShipmentsModule } from '../shipments/shipments.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { TripInsightsService } from './trip-insights.service';
 import { TRIP_ENTITIES } from './trip.entity';
@@ -14,7 +15,7 @@ import { DriverTripController, TripInsightsController, TripsController } from '.
 import { TripsService } from './trips.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature(TRIP_ENTITIES), AccessModule, CostsModule, DriversModule, NoticesModule, SettingsModule, VehiclesModule],
+  imports: [TypeOrmModule.forFeature(TRIP_ENTITIES), AccessModule, CostsModule, DriversModule, NoticesModule, SettingsModule, ShipmentsModule, VehiclesModule],
   controllers: [TripsController, TripInsightsController, DriverTripController],
   providers: [TripsService, TripInsightsService],
 })
