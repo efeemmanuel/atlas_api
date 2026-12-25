@@ -45,5 +45,6 @@ export class ExportsController {
   imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, InvoicesModule, ProcessesModule, RoutesModule],
   controllers: [ExportsController],
   providers: [ExportsService],
+  exports: [ExportsService],
 })
 export class ExportsModule {}
