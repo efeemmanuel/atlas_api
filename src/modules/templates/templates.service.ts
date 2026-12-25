@@ -13,6 +13,9 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ownersOf } from '../access/holders';
 import { MessagingService } from '../integrations/senders.service';
 import { ATLAS } from '../notices/notice.entity';
+import { IntegrationKind } from '../integrations/integration.entity';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { OperationalSettings } from '../settings/entities/organisation-settings.entity';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { cleanHtml } from './clean';
@@ -39,19 +42,21 @@ export class TemplatesService {
     private readonly messaging: MessagingService,
     private readonly notices: NoticesService,
     private readonly audit: AuditService,
+    private readonly integrations: IntegrationsService,
   ) {}
 
   async list(w: Whose) {
     const rows: Row[] = await this.db.query(`${SELECT} WHERE t.tenant_id = $1 ORDER BY t.updated_at DESC`, [w.ws]);
     const standard = new Map<string, string>(w.atlas ? [] : (await this.db.query(`SELECT kind, name FROM message_templates WHERE tenant_id = $1 AND in_use`, [ATLAS])).map((r: Row) => [r.kind, r.name]));
     const kinds: object[] = [];
+    const rules = w.atlas ? null : await this.settings.getOperational(w.ws);
     for (const k of KINDS) {
       if (!(await this.shown(w, k))) continue;
       const mine = rows.filter((r) => r.kind === k.key);
       const own = mine.find((r) => r.inUse) ?? (k.general ? rows.find((r) => r.kind === k.general && r.inUse) : undefined);
-      kinds.push({ key: k.key, by: k.by, channel: k.channel, area: k.area, name: k.name, when: k.when, to: k.to, templates: mine.length, inUse: own ? { id: own.id, name: own.name, general: own.kind !== k.key } : null, standard: standard.has(k.key) || (!!k.general && standard.has(k.general)) });
+      kinds.push({ key: k.key, by: k.by, channel: k.channel, area: k.area, name: k.name, when: k.when, to: k.to, templates: mine.length, inUse: own ? { id: own.id, name: own.name, general: own.kind !== k.key } : null, standard: standard.has(k.key) || (!!k.general && standard.has(k.general)), off: offBecause(k.key, rules) });
     }
-    return { kinds, own: rows.filter((r) => r.kind === FREE) };
+    return { kinds, own: rows.filter((r) => r.kind === FREE), ready: await this.ready(w) };
   }
 
   /** One message: what can go in it, the standard words to start from, and the templates there are. */
@@ -64,7 +69,15 @@ export class TemplatesService {
       fields: fieldsOf(k).map((f) => ({ key: f.key, label: f.label, type: f.type ?? 'text', must: !!f.must })),
       start: { subject: start.subject, design: start.design, body: start.body },
       preview: await this.show(w, k, start),
+      off: w.atlas ? null : offBecause(k.key, await this.settings.getOperational(w.ws)),
+      ready: await this.ready(w),
     };
+  }
+
+  /** Whether emails and texts can go out at all: a connection of the business's own, or the platform's. */
+  private async ready(w: Whose) {
+    const [email, sms] = await Promise.all([IntegrationKind.EMAIL, IntegrationKind.SMS].map((kind) => this.integrations.resolve(w.ws, kind).then((x) => !!x, () => false)));
+    return { email, sms };
   }
 
   /** What is sent without a template of one's own: the Atlas team's, for a business, or what Atlas came with. */
@@ -228,3 +241,24 @@ export class TemplatesService {
 }
 
 const missing = (f: { key: string; label: string }) => `It must have {{${f.key}}} in it (${f.label.toLowerCase()}).`;
+
+const MOMENT_NAMES: Record<string, string> = { on_the_way: 'On the way', delayed: 'Later than expected', nearby: 'Almost there', delivered: 'Delivered', failed: 'Could not deliver' };
+const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
+
+/** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
+export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'> | null): string | null {
+  if (!rules) return null;
+  const update = /^(update|sms)\.(on_the_way|delayed|nearby|delivered|failed)$/.exec(key);
+  if (update) {
+    const by = update[1] === 'update' ? 'email' : 'sms';
+    if (!rules.customerUpdates) return 'Customers are not told about their deliveries. Turn it on in Settings, Deliveries.';
+    if (rules.customerUpdatesBy !== by) return `Customers hear about their deliveries by ${BY[rules.customerUpdatesBy] ?? rules.customerUpdatesBy}, not ${BY[by]}. Change it in Settings, Deliveries.`;
+    if (!(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments customers hear about. Add it in Settings, Deliveries.`;
+    return null;
+  }
+  if (key === 'sms.code' || key === 'sms.no_code') {
+    const code = rules.codeToCustomer || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
+    if (!code) return 'Deliveries do not ask for a code. Change it in Settings, Deliveries.';
+  }
+  return null;
+}

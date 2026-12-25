@@ -18,6 +18,7 @@ import { mail } from './mail';
 import { MAIL_JOB, SEND_JOB, SendsService } from './sends.service';
 import { MessageSend, TEMPLATE_ENTITIES } from './template.entity';
 import { TemplatesService, Whose } from './templates.service';
+import { DEFAULT_OPERATIONAL_SETTINGS } from '../settings/entities/organisation-settings.entity';
 
 describe('Message templates', () => {
   let db: DataSource, templates: TemplatesService, sends: SendsService;
@@ -55,8 +56,9 @@ describe('Message templates', () => {
     const messaging = { email: send, emailLater: send } as any;
     const audit = { record: async (e: any) => void recorded.push(e.action) } as any;
     const queue = { add: async (kind: string, payload: any, o: any = {}) => jobs.push({ kind, payload, o }) } as any;
-    const settings = { isModuleEnabled: async (_: string, m: string) => m !== 'staff' } as any;
-    templates = new TemplatesService(db, settings, messaging, new NoticesService(db, messaging, { get: () => 'http://web' } as any), audit);
+    const settings = { isModuleEnabled: async (_: string, m: string) => m !== 'staff', getOperational: async () => ({ ...DEFAULT_OPERATIONAL_SETTINGS }) } as any;
+    const integrations = { resolve: async (_: string, kind: string) => (kind === 'email' ? { provider: 'zeptomail' } : null) } as any;
+    templates = new TemplatesService(db, settings, messaging, new NoticesService(db, messaging, { get: () => 'http://web' } as any), audit, integrations);
     sends = new SendsService(db, templates, { requireScope: async () => 'all' } as any, messaging, queue, audit);
   });
   afterAll(async () => db?.destroy());
