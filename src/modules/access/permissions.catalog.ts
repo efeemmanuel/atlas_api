@@ -198,6 +198,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'analytics.export', area: 'Dashboard, analytics and reports', name: 'Save analytics to a file', description: 'Download the figures as an Excel or CSV file: only the parts this role can see. Each download is recorded.', module: 'analytics', since: 3, needs: ['analytics.view'] },
   { key: 'reports.view', area: 'Dashboard, analytics and reports', name: 'View reports', description: 'Open the report tables.', module: 'reports' },
   { key: 'reports.export', area: 'Dashboard, analytics and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', module: 'reports', from: ['reports.view'] },
+  { key: 'reports.schedule', area: 'Dashboard, analytics and reports', name: 'Schedule reports', description: 'Have a list or report sent as a file every day, week or month, to yourself and colleagues. Each person gets only what they may download themselves.', module: 'reports' },
 
   { key: 'alerts.view', area: 'Notifications', name: 'View notifications', description: 'See what needs attention, on the bell and the Notifications page.', module: 'alerts' },
   { key: 'alerts.acknowledge', area: 'Notifications', name: 'Handle notifications', description: 'Take one on and close it when it is sorted out.', module: 'alerts' },
