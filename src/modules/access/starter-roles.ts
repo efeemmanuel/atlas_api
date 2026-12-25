@@ -33,6 +33,13 @@ export const STARTER_ROLES: { name: string; description: string; module: string 
     ],
   },
   {
+    name: 'Accounts', module: 'hires', description: 'Writes down what clients and drivers pay, and sees who is late. Somebody else lets off or takes back a payment.',
+    permissions: [
+      'dashboard.view', 'reports.view', 'partners.view', 'vehicles.view', 'drivers.view', 'shipments.view', 'hires.view', 'hires.pay', 'invoices.view', 'invoices.manage', 'payments.record', 'costs.view', 'alerts.view',
+      'private.customers', 'private.staff', 'private.prices', 'files.upload', 'support.use',
+    ],
+  },
+  {
     name: 'Internal control', module: null, description: 'Sees everything that happens, in every branch, and changes nothing. Cost prices are left out.',
     permissions: [...PERMISSIONS.filter((p) => levelOf(p.key) === 'see' && !NOT_FOR_CONTROL.includes(p.key)).map((p) => p.key), 'support.use'],
   },

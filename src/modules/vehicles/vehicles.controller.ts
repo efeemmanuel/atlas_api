@@ -52,6 +52,7 @@ import {
 } from './dto/vehicle.dto';
 import { MaintenanceService } from './maintenance.service';
 import { withAssigned } from './assigned';
+import { withGiven } from './given-out';
 import { withNow } from './on-the-road';
 import { VehiclesService } from './vehicles.service';
 
@@ -77,9 +78,10 @@ export class VehiclesController {
     private readonly db: DataSource,
   ) {}
 
-  /** With the driver it is assigned to, as far as this person may see. */
+  /** With the driver it is assigned to and whoever it is given out to, as far as this person may see. */
   private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withAssigned(this.db, user.tenantId, 'vehicle', rows, await this.access.getAccess(user.tenantId, user.userId));
+    const may = await this.access.getAccess(user.tenantId, user.userId);
+    return withGiven(this.db, user.tenantId, await withAssigned(this.db, user.tenantId, 'vehicle', rows, may), may);
   }
 
   /** And with who is out right now. */

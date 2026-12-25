@@ -24,7 +24,9 @@ interface Kind {
   only?: string;
 }
 
+const HIRED = '(SELECT v.registration_number FROM vehicles v WHERE v.id = vehicle_hires.vehicle_id)';
 const KINDS: Kind[] = [
+  { type: 'hire', table: 'vehicle_hires', permission: 'hires.view', module: 'hires', title: 'number', note: HIRED, also: [HIRED], branches: ['branch_id'] },
   { type: 'invoice', table: 'sales_invoices', permission: 'invoices.view', module: 'invoices', title: 'number', note: "bill_to->>'name'", also: ["bill_to->>'name'"], branches: ['branch_id'] },
   { type: 'order', table: 'orders', permission: 'orders.view', module: 'orders', title: 'number', note: 'status::text', also: ['customer_reference'], branches: ['branch_id'] },
   { type: 'shipment', table: 'shipments', permission: 'shipments.view', module: 'shipments', title: 'number', note: 'status::text', also: ['receiver_name', 'provider_reference'], branches: ['branch_id'] },

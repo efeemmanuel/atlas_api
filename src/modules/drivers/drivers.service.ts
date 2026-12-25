@@ -25,6 +25,7 @@ import { SettingsService } from '../settings/settings.service';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, UpdateDriverDto } from './dto/driver.dto';
 import { DriverErrors } from './drivers.errors';
 import { Driver, DriverAvailability, DriverStatus } from './entities/driver.entity';
+import { assertNotGivenOut } from '../vehicles/given-out';
 
 const PG_UNIQUE_VIOLATION = '23505';
 
@@ -202,6 +203,7 @@ export class DriversService {
     const driver = await this.get(user.tenantId, id, scope);
     if (driver.status === DriverStatus.INACTIVE) throw DriverErrors.alreadyInactive(driver.fullName);
     if (driver.availability === DriverAvailability.ON_TRIP) throw DriverErrors.onTrip(driver.fullName);
+    await assertNotGivenOut(this.drivers, user.tenantId, 'driver', [id]);
     const gone = await this.setStatus(user, driver, DriverStatus.INACTIVE, null);
     // Their vehicle is free for somebody else.
     await this.drivers.query('UPDATE vehicles SET assigned_driver_id = NULL, assigned_at = NULL WHERE tenant_id = $1 AND assigned_driver_id = $2', [user.tenantId, id]);

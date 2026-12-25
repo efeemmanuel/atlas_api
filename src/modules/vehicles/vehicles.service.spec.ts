@@ -30,6 +30,7 @@ function matches(row: any, where: any = {}): boolean {
 class FakeRepo {
   count = async ({ where }: any) => (await this.find({ where } as any)).length;
   rows: any[] = [];
+  query = async () => []; // nothing is given out here
   constructor(private readonly defaults: object = {}) {}
   create = (d: any) => ({ ...this.defaults, ...d });
   save = async (d: any) => { if (!d.id) { d.id = randomUUID(); this.rows.push(d); } return d; };

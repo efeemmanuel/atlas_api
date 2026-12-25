@@ -189,21 +189,21 @@ export class PlatformCatalogService implements OnModuleInit {
     });
   }
 
-  /** Routes were part of Shipments until a business could do without them: once, everybody with shipments keeps them, and so do packs and plans. */
-  private async routesApart() {
-    const [{ n }] = await this.db.query(`SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = 'routes'`);
+  /** A feature that came after the businesses, or was part of another one until now: once, everybody with that other one gets it, and so do packs and plans. After that the Atlas team decides. */
+  private async cameLater(key: string, beside: string) {
+    const [{ n }] = await this.db.query('SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = $1', [key]);
     if (n) return;
     await this.db.transaction(async (m) => {
-      await m.query(`UPDATE plans SET features = array_append(features, 'routes') WHERE 'shipments' = ANY(features) AND NOT 'routes' = ANY(features)`);
-      await m.query(`UPDATE sector_packs SET features = array_append(features, 'routes') WHERE 'shipments' = ANY(features) AND NOT 'routes' = ANY(features)`);
-      await m.query(`UPDATE tenant_setups SET features = features || '{"routes": true}' WHERE features->>'shipments' = 'true'`);
-      await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT tenant_id, 'routes', true FROM tenant_modules WHERE module_key = 'shipments' AND enabled ON CONFLICT (tenant_id, module_key) DO NOTHING`);
+      for (const table of ['plans', 'sector_packs']) await m.query(`UPDATE ${table} SET features = array_append(features, $1::text) WHERE $2::text = ANY(features) AND NOT $1::text = ANY(features)`, [key, beside]);
+      await m.query(`UPDATE tenant_setups SET features = features || jsonb_build_object($1::text, true) WHERE features->>$2::text = 'true'`, [key, beside]);
+      await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT tenant_id, $1, true FROM tenant_modules WHERE module_key = $2 AND enabled ON CONFLICT (tenant_id, module_key) DO NOTHING`, [key, beside]);
     });
   }
 
   async onModuleInit() {
     await this.forget('purchasing');
-    await this.routesApart();
+    await this.cameLater('routes', 'shipments');
+    await this.cameLater('hires', 'fleet');
     await this.threePacks();
     // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(
