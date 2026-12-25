@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 19;
+export const PERMISSIONS_VERSION = 20;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -180,6 +180,13 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'hires.pay', area: 'Vehicles given out', name: 'Record payments for vehicles given out', description: 'Write down money that drivers and clients paid for a vehicle.', module: 'hires', since: 19, needs: ['hires.view', 'private.prices'] },
   { key: 'hires.forgive', area: 'Vehicles given out', name: 'Let off and take back payments', description: "Not ask for a payment day, or take back a payment recorded by mistake. The owners are told each time.", module: 'hires', since: 19, needs: ['hires.view', 'private.prices'] },
   { key: 'hires.export', area: 'Vehicles given out', name: 'Save vehicles given out to a file', description: 'Download who has which vehicle and what they owe as an Excel or CSV file. Each download is recorded.', module: 'hires', since: 19, needs: ['hires.view'] },
+
+  { key: 'cash.view', area: 'Cash on delivery', name: 'View cash on delivery', description: 'See what each driver holds, what was given in, what is missing and what each client is owed.', module: 'cash', since: 20, needs: ['private.prices', 'shipments.view'] },
+  { key: 'cash.receive', area: 'Cash on delivery', name: 'Take cash from drivers', description: 'Count the cash a driver gives in, and write down when they bring what was missing. Somebody else counts it again.', module: 'cash', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.confirm', area: 'Cash on delivery', name: 'Count cash a second time', description: 'Count cash after somebody else did, without seeing their number, and say whether a transfer is in the bank.', module: 'cash', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.payout', area: 'Cash on delivery', name: 'Pay clients what was collected', description: 'Write down that a client got the money collected for them.', module: 'cash', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.forgive', area: 'Cash on delivery', name: 'Let off missing cash and put amounts right', description: 'Not ask a driver for what is missing, change an amount typed wrong at the door, or take back a payment to a client. The owners are told each time.', module: 'cash', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.export', area: 'Cash on delivery', name: 'Save cash on delivery to a file', description: 'Download what was collected as an Excel or CSV file. Each download is recorded.', module: 'cash', since: 20, needs: ['cash.view'] },
 
   { key: 'drivers.view', area: 'Drivers', name: 'View drivers', description: 'See drivers, their licences and availability.', module: 'fleet' },
   { key: 'drivers.manage', area: 'Drivers', name: 'Add and edit drivers', description: 'Add drivers, change their details and mark them available or not.', module: 'fleet' },

@@ -204,6 +204,7 @@ export class PlatformCatalogService implements OnModuleInit {
     await this.forget('purchasing');
     await this.cameLater('routes', 'shipments');
     await this.cameLater('hires', 'fleet');
+    await this.cameLater('cash', 'shipments');
     await this.threePacks();
     // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(

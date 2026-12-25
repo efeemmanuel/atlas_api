@@ -83,6 +83,8 @@ export class SettingsController {
         transferReceive: !!rules.checkTransferReceive,
         shipmentLoading: !!rules.checkShipmentLoading,
       },
+      /** Who usually pays for a delivery, for the form. */
+      feeFrom: rules.feeFrom,
       /** How those counts are done. */
       counting: { apart: !!rules.countStagesApart, pick: !!rules.pickChecker, supervisor: rules.supervisorAfter > 0 },
       /** Theft protection, so the app offers a report, a discount request or a code instead of the direct step. */

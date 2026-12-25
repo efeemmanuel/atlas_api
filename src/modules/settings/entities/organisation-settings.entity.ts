@@ -40,6 +40,8 @@ export interface OperationalSettings {
   /** Waiting at a customer: free for so many minutes, then this much an hour. 0 = not charged. */
   freeWaitMinutes: number;
   waitPrice: number;
+  /** Who usually pays for a delivery (modules/cash); each delivery can say otherwise. */
+  feeFrom: 'receiver' | 'goods' | 'client' | 'paid';
   /** Say so when more fuel was bought than the distance needs, by this many percent. */
   fuelExtraPercent: number;
   /** The owners read in the evening how the day went, from this hour (warnings/evening.service.ts). */
@@ -102,6 +104,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   sealTrucks: false,
   freeWaitMinutes: 60,
   waitPrice: 0,
+  feeFrom: 'client',
   fuelExtraPercent: 25,
   returnKm: 50,
   eveningSummary: false,

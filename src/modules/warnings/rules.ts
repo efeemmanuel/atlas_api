@@ -15,7 +15,7 @@ type Say = { cash: (n: number) => string; num: (n: number) => string };
 interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
 
 /** Whose warning it is, by the feature its records come from. */
-export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', invoices: 'business' };
+export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', cash: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 /** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count, a loss report or a count of a process). */
@@ -132,6 +132,24 @@ export const RULES: Rule[] = [
                 AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id) x WHERE x.amount > 0 HAVING count(*) > 0`,
     hit: (r, { cash, num }) => ({
       key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order' : 'orders'} from more than 3 days ago with goods the customer has, and no invoice.`, next: 'Make the invoices: they are listed under Invoices, To invoice.', href: '/invoices', needs: ['invoices.view', 'private.prices'],
+    }),
+  },
+  {
+    module: 'cash',
+    sql: `SELECT count(DISTINCT coalesce(driver_id::text, carrier))::int AS n, sum(collected)::float8 AS amount, extract(day FROM now() - min(created_at))::int AS days FROM cash_collections
+          WHERE tenant_id = $1 AND status = 'driver' AND method = 'cash' AND created_at < $2::date - 1 AND $3::text IS NOT NULL HAVING count(*) > 0`,
+    hit: (r, { cash }) => ({
+      key: 'cash-held', tone: 'warn', title: `${cash(r.amount)} collected at the door is not given in yet.`, why: `${r.n === 1 ? 'One driver holds' : `${r.n} drivers hold`} it, the oldest for ${r.days} days.`, next: 'Ask for it when they are back, and count it with a second person.',
+      href: '/today/cash', needs: ['cash.view', 'private.prices'],
+    }),
+  },
+  {
+    module: 'cash',
+    sql: `SELECT count(DISTINCT customer_partner_id)::int AS n, sum(for_client)::float8 AS amount, extract(day FROM now() - min(created_at))::int AS days FROM cash_collections
+          WHERE tenant_id = $1 AND status = 'office' AND payout_id IS NULL AND for_client > 0 AND created_at < $2::date - 7 AND $3::text IS NOT NULL HAVING count(*) > 0`,
+    hit: (r, { cash }) => ({
+      key: 'cash-clients', tone: 'warn', title: `${cash(r.amount)} that belongs to ${r.n === 1 ? 'a client' : `${r.n} clients`} is still in the office.`, why: `The oldest was collected ${r.days} days ago.`, next: 'Pay them, before they ask.',
+      href: '/today/cash?tab=clients', needs: ['cash.view', 'private.prices'],
     }),
   },
   {

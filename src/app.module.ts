@@ -31,6 +31,7 @@ import { TripsModule } from './modules/trips/trips.module';
 import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { RoutesModule } from './modules/routes/routes.module';
+import { CashModule } from './modules/cash/cash.module';
 import { HiresModule } from './modules/hires/hires.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { SupportModule } from './modules/support/support.module';
@@ -107,6 +108,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     VehiclesModule,
     InventoryModule,
     ProductionModule,
+    CashModule,
     HiresModule,
     InvoicesModule,
     RoutesModule,

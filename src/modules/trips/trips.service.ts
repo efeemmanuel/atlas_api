@@ -25,6 +25,8 @@ import { failedOn, isTruck, lastCheck, ON_TRIP, openSeal, roadNews, tripOf } fro
 import { judgeFuel, LEARNED } from './fuel';
 import { CheckItem, TripCheck, TripMoney, TripPhoto, TripReading, TripSeal } from './trip.entity';
 import { CheckDto, DecideDto, MoneyDto, PriceDto, ReadingDto, SealDto, SpentDto } from './trips.dto';
+import { CashErrors } from '../cash/cash.errors';
+import { checkTerms } from '../cash/collect';
 import { TripErrors } from './trips.errors';
 
 const BEFORE = [S.DRAFT, S.ASSIGNED, S.READY];
@@ -340,6 +342,10 @@ export class TripsService {
     if (s.sourceType === ShipmentSource.TRANSFER) throw TripErrors.customerOnly();
     if (s.status === S.CANCELLED) throw TripErrors.cancelled();
     const change = { ...(dto.charge !== undefined && { charge: dto.charge }), ...(dto.waitingCharge !== undefined && { waitingCharge: dto.waitingCharge }) };
+    if (dto.charge !== undefined && dto.charge !== s.charge && (s.collectGoods || s.feeFrom)) {
+      if ((await this.db.query('SELECT 1 FROM cash_collections WHERE tenant_id = $1 AND shipment_id = $2', [s.tenantId, s.id])).length) throw CashErrors.alreadyCollected();
+      checkTerms({ ...s, charge: dto.charge ?? null });
+    }
     if (Object.keys(change).length) await this.db.getRepository(Shipment).update({ id: s.id, tenantId: s.tenantId }, change);
     await this.record(s, user.userId, 'trip.priced', { ...change, before: { charge: s.charge, waitingCharge: s.waitingCharge } });
   }

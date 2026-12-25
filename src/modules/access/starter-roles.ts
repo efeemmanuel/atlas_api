@@ -29,13 +29,13 @@ export const STARTER_ROLES: { name: string; description: string; module: string 
     name: 'Dispatcher', module: 'shipments', description: 'Plans deliveries and routes, gives them to drivers and follows them.',
     permissions: [
       'dashboard.view', 'reports.view', 'partners.view', 'partners.create', 'orders.view', 'locations.view', 'shipments.view', 'shipments.manage', 'shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'pod.record', 'messages.send', 'road.handle', 'road.zones',
-      'drivers.view', 'drivers.manage', 'vehicles.view', 'costs.view', 'costs.record', 'trips.money', 'alerts.view', 'alerts.acknowledge', 'warnings.view', 'private.customers', 'private.staff', 'files.upload', 'support.use',
+      'drivers.view', 'drivers.manage', 'vehicles.view', 'costs.view', 'costs.record', 'trips.money', 'alerts.view', 'alerts.acknowledge', 'warnings.view', 'cash.view', 'cash.receive', 'private.customers', 'private.staff', 'private.prices', 'files.upload', 'support.use',
     ],
   },
   {
-    name: 'Accounts', module: 'hires', description: 'Writes down what clients and drivers pay, and sees who is late. Somebody else lets off or takes back a payment.',
+    name: 'Accounts', module: 'fleet', description: 'Writes down what clients and drivers pay, counts cash a second time and pays clients. Somebody else lets off or takes back a payment.',
     permissions: [
-      'dashboard.view', 'reports.view', 'partners.view', 'vehicles.view', 'drivers.view', 'shipments.view', 'hires.view', 'hires.pay', 'invoices.view', 'invoices.manage', 'payments.record', 'costs.view', 'alerts.view',
+      'dashboard.view', 'reports.view', 'partners.view', 'vehicles.view', 'drivers.view', 'shipments.view', 'hires.view', 'hires.pay', 'cash.view', 'cash.confirm', 'cash.payout', 'invoices.view', 'invoices.manage', 'payments.record', 'costs.view', 'alerts.view',
       'private.customers', 'private.staff', 'private.prices', 'files.upload', 'support.use',
     ],
   },

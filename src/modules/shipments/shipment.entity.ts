@@ -10,6 +10,7 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../inventory/entities/stock.entity';
+import type { FeeFrom } from '../cash/cash.entity';
 import type { AddressCopy } from '../orders/order.entity';
 
 export enum ShipmentStatus {
@@ -197,6 +198,13 @@ export class Shipment extends TenantBaseEntity {
   /** What the customer pays for bringing it, and for waiting. Null = not written down; then no profit is worked out. */
   @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
   charge: number | null;
+
+  /** Collected at the door for the goods themselves, and who pays `charge` (modules/cash). */
+  @Column({ name: 'collect_goods', type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
+  collectGoods: number | null;
+
+  @Column({ name: 'fee_from', type: 'varchar', length: 8, nullable: true })
+  feeFrom: FeeFrom | null;
 
   @Column({ name: 'waiting_charge', type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
   waitingCharge: number | null;
