@@ -2,11 +2,13 @@
  * Customer updates (under /api/v1).
  *   GET  /shipments/:id/customer-updates        shipments.view   what the customer was told, and how
  *   POST /shipments/:id/customer-updates        pod.record       tell them now where things stand
+ *   PUT  /shipments/:id/customer-updates        pod.record       hear every so many minutes where it is: on or off
  *   POST /shipments/:id/tracking-link           pod.record       the customer's own page (always the same address)
  *   POST /track/:token/ready                    no sign-in; the customer says if somebody can receive it
+ *   POST /track/:token/regular                  no sign-in; the customer stops those messages, or wants them again
  *   GET  /track/:token                          no sign-in; the token is the key; rate-limited
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -14,7 +16,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { ReadyDto } from './ready.dto';
+import { ReadyDto, RegularDto } from './ready.dto';
 import { DeliveryUpdatesService } from './delivery-updates.service';
 
 @ApiTags('Customer updates')
@@ -40,6 +42,13 @@ export class DeliveryUpdatesController {
   @ApiOperation({ summary: 'Tell the customer now where the delivery stands' })
   async sendNow(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.updates.sendNow(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+
+  @Put('customer-updates')
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: 'Tell this customer every so many minutes where it is, or stop that' })
+  async regular(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RegularDto) {
+    return this.updates.regular(user, id, dto.on, await this.access.requireScope(user, 'pod.record'));
   }
 
   @Post('tracking-link')
@@ -69,5 +78,12 @@ export class TrackController {
   @ApiOperation({ summary: 'Can somebody receive it: yes, another day, or another address' })
   ready(@Param('token') token: string, @Body() dto: ReadyDto) {
     return this.updates.ready(token, dto);
+  }
+
+  @Post(':token/regular')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Stop the messages about where it is, or start them again' })
+  regular(@Param('token') token: string, @Body() dto: RegularDto) {
+    return this.updates.regularByCustomer(token, dto.on);
   }
 }

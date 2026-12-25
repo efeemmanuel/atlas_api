@@ -1,16 +1,15 @@
 /**
  * ProcessesService: the ways of working themselves, and changes to them.
- * A new process and every change waits until somebody else with processes.approve agrees. Jobs already
- * running keep the version they started with. When nobody else can approve (a one-person business),
- * the maker may, and the history says so.
+ * Where a second person approves everything (access/approvals.ts), a new process and every change waits until somebody else with processes.approve agrees;
+ * elsewhere it is in use at once. Jobs already running keep the version they started with. When nobody else can approve, the maker may, and the history says so.
  */
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { needsSecond } from '../access/approvals';
 import { SequencesService } from '../../common/sequences/sequences';
-import { SettingsService } from '../settings/settings.service';
 import { ListProcessesQuery, SaveProcessDto } from './process.dto';
 import { MOMENTS, Process, ProcessVersion, StepDef, VersionStatus } from './process.entity';
 import { GOODS_KINDS } from './goods.entity';
@@ -37,13 +36,14 @@ export async function othersCan(db: DataSource | EntityManager, tenantId: string
   );
   return rows.length > 0;
 }
-export const othersCanApprove = (db: DataSource | EntityManager, tenantId: string, userId: string, branchId: string | null = null) => othersCan(db, tenantId, userId, 'processes.approve', branchId);
+/** Does this have to wait for somebody else? Only where the business wants a second person for it, and there is one. */
+export const needsOther = async (db: DataSource | EntityManager, tenantId: string, userId: string, permission: string, branchId: string | null, what: 'routine' | 'important') =>
+  (await needsSecond(db, tenantId, userId, what)) && othersCan(db, tenantId, userId, permission, branchId);
 
 @Injectable()
 export class ProcessesService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
-    private readonly settings: SettingsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
   ) {}
@@ -139,7 +139,7 @@ export class ProcessesService {
       times,
       mine: waiting?.createdBy === user.userId,
       /** False when it is this person's own change and somebody else can decide. */
-      mayDecide: !!waiting && (waiting.createdBy !== user.userId || !(await othersCanApprove(this.db, user.tenantId, user.userId))),
+      mayDecide: !!waiting && (waiting.createdBy !== user.userId || !(await needsOther(this.db, user.tenantId, user.userId, 'processes.approve', null, 'routine'))),
     };
   }
 
@@ -170,22 +170,24 @@ export class ProcessesService {
     const steps = await this.steps(user.tenantId, dto);
     const id = await this.db.transaction(async (m) => {
       const p = await m.save(Process, m.create(Process, { tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'PRC', m), name: dto.name, description: dto.description ?? null }));
-      await m.save(ProcessVersion, m.create(ProcessVersion, { tenantId: user.tenantId, processId: p.id, version: 1, name: dto.name, description: dto.description ?? null, steps, note: dto.note ?? null, createdBy: user.userId }));
+      const v = await m.save(ProcessVersion, m.create(ProcessVersion, { tenantId: user.tenantId, processId: p.id, version: 1, name: dto.name, description: dto.description ?? null, steps, note: dto.note ?? null, createdBy: user.userId }));
       await this.record(m, user, 'process.created', p.id, { number: p.number, name: p.name });
+      if (!(await needsSecond(m, user.tenantId, user.userId, 'routine'))) await this.use(m, user, p, v);
       return p.id;
     });
     return this.get(user, id);
   }
 
-  /** Nothing changes until it is approved. */
+  /** Where a second person approves everything, nothing changes until then. */
   async change(user: AuthUser, id: string, dto: SaveProcessDto) {
     const steps = await this.steps(user.tenantId, dto);
     await this.db.transaction(async (m) => {
       const p = await this.lock(m, user.tenantId, id);
       if (await m.exists(ProcessVersion, { where: { processId: id, status: 'waiting' } })) throw ProcessErrors.changeWaiting();
       const version = (await m.maximum(ProcessVersion, 'version', { processId: id }))! + 1;
-      await m.save(ProcessVersion, m.create(ProcessVersion, { tenantId: user.tenantId, processId: id, version, name: dto.name, description: dto.description ?? null, steps, note: dto.note ?? null, createdBy: user.userId }));
+      const v = await m.save(ProcessVersion, m.create(ProcessVersion, { tenantId: user.tenantId, processId: id, version, name: dto.name, description: dto.description ?? null, steps, note: dto.note ?? null, createdBy: user.userId }));
       await this.record(m, user, 'process.change_asked', id, { number: p.number, version, note: dto.note });
+      if (!(await needsSecond(m, user.tenantId, user.userId, 'routine'))) await this.use(m, user, p, v);
     });
     return this.get(user, id);
   }
@@ -194,12 +196,9 @@ export class ProcessesService {
     if (!approve && !note) throw ProcessErrors.noteNeeded();
     await this.db.transaction(async (m) => {
       const { p, v } = await this.waiting(m, user.tenantId, id, versionId);
-      if (v.createdBy === user.userId && (await othersCanApprove(m, user.tenantId, user.userId))) throw ProcessErrors.ownChange();
-      if (approve) {
-        if (p.currentVersionId) await m.update(ProcessVersion, p.currentVersionId, { status: 'replaced' });
-        await m.update(Process, id, { currentVersionId: v.id, name: v.name, description: v.description });
-      }
-      await this.settle(m, user, v, approve ? 'approved' : 'refused', note);
+      if (v.createdBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.approve', null, 'routine'))) throw ProcessErrors.ownChange();
+      if (approve) await this.use(m, user, p, v, note);
+      else await this.settle(m, user, v, 'refused', note);
       await this.record(m, user, approve ? 'process.approved' : 'process.refused', id, { number: p.number, version: v.version, note, ownChange: v.createdBy === user.userId || undefined });
     });
     return this.get(user, id);
@@ -236,6 +235,12 @@ export class ProcessesService {
     const v = await m.findOne(ProcessVersion, { where: { id: versionId, processId: id, tenantId } });
     if (v?.status !== 'waiting') throw ProcessErrors.notWaiting();
     return { p, v };
+  }
+  /** From now on new jobs follow this version. */
+  private async use(m: EntityManager, user: AuthUser, p: Process, v: ProcessVersion, note: string | null = null) {
+    if (p.currentVersionId) await m.update(ProcessVersion, p.currentVersionId, { status: 'replaced' });
+    await m.update(Process, p.id, { currentVersionId: v.id, name: v.name, description: v.description });
+    await this.settle(m, user, v, 'approved', note);
   }
   private settle(m: EntityManager, user: AuthUser, v: ProcessVersion, status: VersionStatus, decisionNote: string | null) {
     return m.update(ProcessVersion, v.id, { status, decidedBy: user.userId, decidedAt: new Date(), decisionNote });

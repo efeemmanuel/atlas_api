@@ -118,14 +118,14 @@ describe('Message templates', () => {
     const standard = await templates.save(efe, null, { kind: 'notice', name: 'House style', subject: 'Atlas: {{title}}', body: link });
     await templates.use(efe, standard.id);
     const send = (kind: string) => mail(db, amaka.ws, kind, { title: 'Count', link: 'http://web/x' }).then((m) => m.subject);
-    expect(await send('notice.counts')).toBe('Atlas: Count');
-    expect((await templates.kind(amaka, 'notice.counts')).start.subject).toBe('Atlas: {{title}}');
+    expect(await send('notice.processes')).toBe('Atlas: Count');
+    expect((await templates.kind(amaka, 'notice.processes')).start.subject).toBe('Atlas: {{title}}');
     const general = await templates.save(amaka, null, { kind: 'notice', name: 'Ours', subject: 'Eze: {{title}}', body: link });
     await templates.use(amaka, general.id);
-    expect(await send('notice.counts')).toBe('Eze: Count');
-    const own = await templates.save(amaka, null, { kind: 'notice.counts', name: 'Counts', subject: 'Counting: {{title}}', body: link });
+    expect(await send('notice.processes')).toBe('Eze: Count');
+    const own = await templates.save(amaka, null, { kind: 'notice.processes', name: 'Counts', subject: 'Counting: {{title}}', body: link });
     await templates.use(amaka, own.id);
-    expect([await send('notice.counts'), await send('notice.orders')]).toEqual(['Counting: Count', 'Eze: Count']);
+    expect([await send('notice.processes'), await send('notice.orders')]).toEqual(['Counting: Count', 'Eze: Count']);
     // Atlas's own mail never takes a business's words.
     expect((await mail(db, amaka.ws, 'atlas.support', { number: 'SUP-1', reply: 'x', link: 'y' })).subject).toBe('SUP-1: Atlas replied');
   });

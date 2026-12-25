@@ -20,7 +20,7 @@ export interface Attention {
   /** Can be marked as handled. */
   eventId: string | null;
 }
-const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, seal_broken: 3, failed: 4, check_failed: 4, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
+const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, seal_broken: 3, count_diff: 4, failed: 4, check_failed: 4, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
 const only = (scope: BranchScope, branchId?: string): string[] | null => (branchId ? (scope === 'all' || scope.includes(branchId) ? [branchId] : []) : scope === 'all' ? null : scope);
 /** Faster than this is a GPS that jumped, not a truck. */
 const NO_TRUCK_KMH = 160;
@@ -48,7 +48,7 @@ export class RoadViewsService {
       const driver = e.answer ? `The driver said: ${REASON_WORDS[e.answer as Reason]}${e.answerNote ? `, "${e.answerNote}"` : ''}.` : e.askedAt ? 'The driver was asked why. No answer yet.' : "The driver's page isn't open, so nobody was asked yet.";
       const kind = e.kind === 'visit' ? 'danger' : (e.kind as RoadKind);
       const why = kind === 'danger' ? `In ${e.place} for ${long}.` : kind === 'late_ahead' ? `Arrives about ${clock(e.arrivesAt)}, deliveries are taken until ${clock(e.closing)}.` : ['stopped', 'off_route'].includes(kind) ? `For ${long}. ${driver}` : (e.note ?? (Date.now() - new Date(e.startedAt).getTime() < 60_000 ? 'Reported just now.' : `Reported ${long} ago.`));
-      return { id: e.id, kind, tone: ['sos', 'accident', 'breakdown', 'danger', 'seal_broken', 'check_failed'].includes(kind) ? 'bad' : e.answer ? 'info' : 'warn', title: `${e.truck}: ${kind === 'danger' ? 'in a danger area' : kind === 'sos' ? 'SOS' : WORDS[kind].toLowerCase()}`, why, at: e.startedAt, itemId: e.vehicleId ?? e.shipmentId, shipmentId: e.shipmentId, eventId: kind === 'danger' ? null : e.id };
+      return { id: e.id, kind, tone: ['sos', 'accident', 'breakdown', 'danger', 'seal_broken', 'check_failed', 'count_diff'].includes(kind) ? 'bad' : e.answer ? 'info' : 'warn', title: `${e.truck}: ${kind === 'danger' ? 'in a danger area' : kind === 'sos' ? 'SOS' : WORDS[kind].toLowerCase()}`, why, at: e.startedAt, itemId: e.vehicleId ?? e.shipmentId, shipmentId: e.shipmentId, eventId: kind === 'danger' ? null : e.id };
     });
     for (const i of items) {
       if (!['failed', 'late', 'silent'].includes(i.state)) continue;

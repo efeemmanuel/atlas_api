@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { Unit } from '../products/entities/product.entity';
-import { findModel, findModule, PACKS } from '../settings/catalog';
+import { allowedIn, findModel, findModule, modelNames, PACKS } from '../settings/catalog';
 import { STARTER_UNITS } from '../products/units.catalog';
 import { ADMIN_ROLE_NAME } from '../access/permissions.catalog';
 import { AuthService } from '../auth/auth.service';
@@ -47,7 +47,7 @@ const TENANTS = `
     FROM (
       SELECT t.id, t.name, t.country, t.status, t.created_at AS "createdAt", t.suspended_reason AS "suspendedReason", t.suspended_at AS "suspendedAt",
              o.brand_color AS "brandColor", o.logo_url AS "logoUrl",
-             s.pack_ids AS "packIds", s.model, s.plan_id AS "planId", l.name AS plan, l.currency, l.period,
+             s.pack_ids AS "packIds", coalesce(s.models, '{}') AS models, s.plan_id AS "planId", l.name AS plan, l.currency, l.period,
              CASE WHEN s.limits ? 'price' THEN (s.limits->>'price')::float ELSE l.price::float END AS price,
              coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', p.name, 'color', p.color) ORDER BY p.position) FROM sector_packs p WHERE p.id = ANY(s.pack_ids)), '[]') AS packs,
              coalesce(u.people, 0)::int AS people, a.at AS "lastActive"
@@ -119,7 +119,7 @@ export class PlatformTenantsService {
     const { packs: _names, plan: _plan, ...use } = await this.settings.getPlan(id);
     const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup));
     const { prices: extraPrices = {}, ...limits } = setup.limits;
-    return { ...named(row), owner: owner ?? null, setup: { packIds: setup.packIds, model: setup.model ?? null, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
+    return { ...named(row), owner: owner ?? null, setup: { packIds: setup.packIds, models: setup.models, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
   }
 
   // ================================================================== create
@@ -143,6 +143,7 @@ export class PlatformTenantsService {
       return await this.db.transaction(async (m) => {
         const tenant = await m.save(Tenant, m.create(Tenant, { name: dto.name, slug, country: dto.country }));
         await this.settings.createDefaults(m, tenant.id, dto.country, dto.name); // e.g. NG -> NGN, Africa/Lagos
+        if (dto.teamSize) await m.query(`UPDATE organisation_settings SET settings = settings || jsonb_build_object('teamSize', $2::text) WHERE tenant_id = $1`, [tenant.id, dto.teamSize]);
         const look = sent({ theme: dto.branding?.theme, brandColor: dto.branding?.brandColor, logoUrl: dto.branding?.logoUrl || undefined });
         if (Object.keys(look).length) await m.update(OrganisationSettings, { tenantId: tenant.id }, look);
         await this.branches.createDefault(m, tenant.id);
@@ -186,7 +187,7 @@ export class PlatformTenantsService {
       const prices = Object.entries(before.limits.prices ?? {}).filter(([k]) => before.planId === after.planId && after.limits.extras?.includes(k));
       if (prices.length) after.limits.prices = Object.fromEntries(prices);
       await this.catalog.saveSetup(m, after, user.userId);
-      const pick = ({ packIds, model, planId, features, limits }: TenantSetup) => ({ packIds, model, planId, features, limits });
+      const pick = ({ packIds, models, planId, features, limits }: TenantSetup) => ({ packIds, models, planId, features, limits });
       await this.audit.record({ tenantId: id, actorUserId: user.userId, action: 'platform.setup_changed', entityType: 'tenant', entityId: id, details: { before: pick(before), after: pick(after) } }, m);
     });
     return this.get(id);
@@ -269,9 +270,9 @@ export class PlatformTenantsService {
     return u;
   }
 
-  private async setupOf(m: EntityManager, tenantId: string, lock = false): Promise<TenantSetup> {
+  async setupOf(m: EntityManager, tenantId: string, lock = false): Promise<TenantSetup> {
     const found = await m.findOne(TenantSetup, { where: { tenantId }, ...(lock && { lock: { mode: 'pessimistic_write' as const } }) });
-    return found ?? m.create(TenantSetup, { tenantId, packIds: [], model: null, planId: null, features: {}, limits: {} });
+    return found ?? m.create(TenantSetup, { tenantId, packIds: [], models: [], planId: null, features: {}, limits: {} });
   }
 
   private async checkTheme(dto: CreateTenantDto) {
@@ -287,10 +288,20 @@ export class PlatformTenantsService {
     if (packs.length !== dto.packIds.length) throw PlatformErrors.packNotFound();
     // An add-on: by itself it would have nothing to look at.
     if (packs.length && packs.every((p) => p.key === 'analytics')) throw PlatformErrors.analyticsAlone();
-    const model = findModel(dto.model);
-    if (model && !packs.some((p) => p.key === model.pack)) throw PlatformErrors.modelNeedsPack(model.name, PACKS.find((p) => p.key === model.pack)!.name);
-    const missing = model?.always.find((k) => dto.features?.[k] === false);
-    if (missing) throw PlatformErrors.modelNeeds(model!.name, findModule(missing)!.name);
+    const models = (dto.models ?? []).flatMap((k) => findModel(k) ?? []);
+    for (const model of models) {
+      const pack = PACKS.find((p) => p.key === model.pack)!.name;
+      if (!packs.some((p) => p.key === model.pack)) throw PlatformErrors.modelNeedsPack(model.name, pack);
+      const missing = model.always.find((k) => dto.features?.[k] === false);
+      if (missing) throw PlatformErrors.modelNeeds(model.name, findModule(missing)!.name);
+    }
+    // Packs from before the three have no key, and only a test still makes them.
+    if (packs.length && packs.every((p) => p.key)) {
+      const may = allowedIn(packs.map((p) => p.key));
+      const asked = [...Object.keys(dto.features ?? {}).filter((k) => dto.features![k]), ...extrasOf(dto.limits?.extras, 'feature')];
+      const foreign = asked.find((k) => !may.has(k));
+      if (foreign) throw PlatformErrors.otherPack(findModule(foreign)?.name ?? foreign);
+    }
     const retired = packs.find((p) => p.status === CatalogStatus.RETIRED && !before?.packIds.includes(p.id));
     if (retired) throw PlatformErrors.retired(retired.name);
     const plan = dto.planId ? await this.db.getRepository(Plan).findOneBy({ id: dto.planId }) : null;
@@ -309,8 +320,8 @@ export class PlatformTenantsService {
 
 const sent = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 /** Its kind of business as people call it. */
-const named = <T extends { model: string | null }>(row: T) => ({ ...row, modelName: findModel(row.model)?.name ?? null });
+const named = <T extends { models: string[] }>(row: T) => ({ ...row, modelNames: modelNames(row.models) });
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-const setupFrom = (dto: SetupDto) => ({ packIds: dto.packIds, model: dto.model ?? null, planId: dto.planId ?? null, features: dto.features ?? {}, limits: sent({ ...dto.limits }) });
+const setupFrom = (dto: SetupDto) => ({ packIds: dto.packIds, models: dto.models ?? [], planId: dto.planId ?? null, features: dto.features ?? {}, limits: sent({ ...dto.limits }) });
 /** The platform admin, acting inside this business. */
 const inside = (user: AuthUser, tenantId: string): AuthUser => ({ ...user, tenantId });

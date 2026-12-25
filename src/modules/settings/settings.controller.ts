@@ -55,7 +55,7 @@ export class SettingsController {
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, rules, modules, themes, scenePacks] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId)]);
+    const [o, rules, modules, themes, scenePacks, plan] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId), this.settings.getPlan(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -76,19 +76,15 @@ export class SettingsController {
       slug: await this.settings.slugOf(user.tenantId),
       /** Keys of the modules switched on, so the app can hide the rest. */
       modules: modules.filter((m) => m.enabled).map((m) => m.key),
-      /** Steps that need a maker and a checker, so the app offers a handover instead of the direct step. */
-      checks: {
-        production: !!rules.checkProduction,
-        transferDispatch: !!rules.checkTransferDispatch,
-        transferReceive: !!rules.checkTransferReceive,
-        shipmentLoading: !!rules.checkShipmentLoading,
-      },
+      /** Its sector packs and kinds of business, by key: the menu and the work follow them. */
+      packs: plan.packKeys,
+      kinds: plan.kinds,
       /** Who usually pays for a delivery, for the form. */
       feeFrom: rules.feeFrom,
-      /** How those counts are done. */
-      counting: { apart: !!rules.countStagesApart, pick: !!rules.pickChecker, supervisor: rules.supervisorAfter > 0 },
-      /** Theft protection, so the app offers a report, a discount request or a code instead of the direct step. */
-      protection: { losses: !!rules.lossReports, photo: !!rules.lossPhoto, witness: !!rules.lossWitness, outside: !!rules.lossOutside, prices: !!rules.fixedPrices, code: !!rules.codeToCustomer },
+      /** Theft protection, so the app offers a discount request or a code instead of the direct step. */
+      protection: { prices: !!rules.fixedPrices, code: !!rules.codeToCustomer },
+      /** When a second person has to agree: none, important or all. */
+      approvals: await this.settings.approvals(user.tenantId),
     };
   }
 
@@ -100,9 +96,9 @@ export class SettingsController {
   async updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
     const before = await this.settings.getOperational(user.tenantId);
     const saved = await this.settings.updateOrganisation(user, dto);
-    // Chain of custody and theft protection tell the owners when a rule is made less strict.
+    // Theft protection tells the owners when a rule is made less strict.
     const rules = changedRules(before, await this.settings.getOperational(user.tenantId));
-    if (Object.keys(rules).length) for (const kind of ['custody.rules_changed', 'protection.rules_changed']) await this.jobs.add(kind, { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
+    if (Object.keys(rules).length) await this.jobs.add('protection.rules_changed', { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
     return saved;
   }
 

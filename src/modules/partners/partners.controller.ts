@@ -3,7 +3,6 @@
  * Needs the Customers or Suppliers module on (MODULE_DISABLED otherwise).
  *   GET    /partners?role=customer|supplier&tier=&status=&branchId=&q=   partners.view
  *   POST   /partners                              partners.create  can include addresses
- *   POST   /partners/check-duplicate              partners.create  matches on email or phone
  *   GET    /partners/:id                          partners.view    includes addresses
  *   PATCH  /partners/:id                          partners.edit
  *   POST   /partners/:id/activate | deactivate    partners.edit
@@ -16,7 +15,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPi
 import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { CheckDuplicateDto, CreateAddressDto, CreatePartnerDto, ListPartnersQuery, UpdateAddressDto, UpdatePartnerDto } from './dto/partner.dto';
+import { CreateAddressDto, CreatePartnerDto, ListPartnersQuery, UpdateAddressDto, UpdatePartnerDto } from './dto/partner.dto';
 import { PhonesService } from './phones.service';
 import { PartnersService } from './partners.service';
 
@@ -57,14 +56,6 @@ export class PartnersController {
   @ApiConflictResponse({ description: 'PARTNER_POSSIBLE_DUPLICATE: resend with confirmDuplicate: true to save anyway' })
   create(@CurrentUser() user: AuthUser, @Body() dto: CreatePartnerDto) {
     return this.partners.create(user, dto);
-  }
-
-  @Post('check-duplicate')
-  @RequirePermission('partners.create')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Partners already using this email or phone (to warn while typing)' })
-  checkDuplicate(@CurrentUser() user: AuthUser, @Body() dto: CheckDuplicateDto) {
-    return this.partners.findDuplicates(user.tenantId, dto);
   }
 
   @Get(':id')

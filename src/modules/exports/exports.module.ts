@@ -20,7 +20,6 @@ import { PartnersModule } from '../partners/partners.module';
 import { ProductsModule } from '../products/products.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
-import { TransfersModule } from '../transfers/transfers.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { ExportName, EXPORTS } from './export-kinds';
 import { ExportsService } from './exports.service';
@@ -44,7 +43,7 @@ export class ExportsController {
 }
 
 @Module({
-  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, CashModule, HiresModule, InvoicesModule, ProcessesModule, RoutesModule],
+  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, CashModule, HiresModule, InvoicesModule, ProcessesModule, RoutesModule],
   controllers: [ExportsController],
   providers: [ExportsService],
   exports: [ExportsService],

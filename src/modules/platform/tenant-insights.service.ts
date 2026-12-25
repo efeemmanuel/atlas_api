@@ -22,7 +22,6 @@ const RECORDS: Record<string, string> = {
   products: `SELECT created_at AS at FROM products WHERE tenant_id = $1`,
   locations: `SELECT created_at AS at FROM locations WHERE tenant_id = $1`,
   inventory: `SELECT created_at AS at FROM stock_movements WHERE tenant_id = $1`,
-  transfers: `SELECT created_at AS at FROM transfers WHERE tenant_id = $1`,
   customers: `SELECT created_at AS at FROM partners WHERE tenant_id = $1 AND is_customer`,
   suppliers: `SELECT created_at AS at FROM partners WHERE tenant_id = $1 AND is_supplier`,
   orders: `SELECT created_at AS at FROM orders WHERE tenant_id = $1`,
@@ -30,9 +29,7 @@ const RECORDS: Record<string, string> = {
   fleet: `SELECT created_at AS at FROM vehicles WHERE tenant_id = $1 UNION ALL SELECT created_at FROM drivers WHERE tenant_id = $1`,
   shipments: `SELECT created_at AS at FROM shipments WHERE tenant_id = $1`,
   costs: `SELECT recorded_at AS at FROM delivery_costs WHERE tenant_id = $1`,
-  ai_orders: `SELECT created_at AS at FROM order_captures WHERE tenant_id = $1`,
   assistant: `SELECT created_at AS at FROM assistant_questions WHERE tenant_id = $1`,
-  ai_paperwork: `SELECT created_at AS at FROM document_captures WHERE tenant_id = $1`,
 };
 
 export type Mark = 'good' | 'watch' | 'bad';

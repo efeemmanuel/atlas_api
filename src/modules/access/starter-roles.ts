@@ -6,7 +6,7 @@ import { levelOf, PERMISSIONS } from './permissions.catalog';
 
 const NOT_FOR_CONTROL = ['private.costs', 'support.all', 'billing.view', 'integrations.view', 'leave.view'];
 
-export const STARTER_ROLES: { name: string; description: string; module: string | null; permissions: string[] }[] = [
+export const STARTER_ROLES: { name: string; description: string; module: string | null; /** Not where this is on. */ without?: string; permissions: string[] }[] = [
   {
     name: 'Storekeeper', module: 'plans', description: 'Counts goods that come in, move and go out. Is not told how many there should be.',
     permissions: ['products.view', 'locations.view', 'processes.view', 'processes.count', 'files.upload', 'support.use'],
@@ -37,6 +37,13 @@ export const STARTER_ROLES: { name: string; description: string; module: string 
     permissions: [
       'dashboard.view', 'reports.view', 'partners.view', 'vehicles.view', 'drivers.view', 'shipments.view', 'hires.view', 'hires.pay', 'cash.view', 'cash.confirm', 'cash.payout', 'invoices.view', 'invoices.manage', 'payments.record', 'costs.view', 'alerts.view',
       'private.customers', 'private.staff', 'private.prices', 'files.upload', 'support.use',
+    ],
+  },
+  {
+    name: 'Shop assistant', module: 'orders', without: 'plans', description: 'Takes orders, hands them over or sends them with a rider, and writes down goods that come in.',
+    permissions: [
+      'dashboard.view', 'products.view', 'locations.view', 'inventory.view', 'inventory.receive', 'partners.view', 'partners.create', 'orders.view', 'orders.create', 'orders.edit', 'orders.confirm', 'orders.hand_over', 'invoices.view', 'payments.record',
+      'shipments.view', 'shipments.manage', 'shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'pod.record', 'messages.send', 'alerts.view', 'private.customers', 'private.prices', 'files.upload', 'support.use',
     ],
   },
   {

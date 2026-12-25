@@ -6,7 +6,7 @@ import { BranchScope } from '../access/access.service';
 import { gapOf } from './goods.book';
 import { CountKind, ProcessCount } from './goods.entity';
 import { ProcessRun, ProcessRunStep } from './process.entity';
-import { namesOf, othersCan } from './processes.service';
+import { namesOf, needsOther } from './processes.service';
 
 type Held = Map<string, BranchScope>;
 const may = (held: Held, permission: string, branchId: string) => { const s = held.get(permission); return s === 'all' || !!s?.includes(branchId); };
@@ -36,8 +36,8 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
     m.query(`SELECT r.id, r.number, r.title, g.kind, sum(abs(g.quantity))::float8 AS quantity FROM process_goods g JOIN process_runs r ON r.id = g.other_run_id WHERE g.run_id = $1 GROUP BY r.id, g.kind ORDER BY r.number`, [run.id]),
     m.query(`SELECT id, number FROM goods_receipts WHERE tenant_id = $1 AND id = ANY($2::uuid[]) UNION ALL SELECT id, number FROM transfers WHERE tenant_id = $1 AND id = ANY($2::uuid[]) UNION ALL SELECT id, number FROM shipments WHERE tenant_id = $1 AND id = ANY($2::uuid[])
              UNION ALL SELECT id, number FROM stock_adjustments WHERE tenant_id = $1 AND id = ANY($2::uuid[]) UNION ALL SELECT id, number FROM production_receipts WHERE tenant_id = $1 AND id = ANY($2::uuid[])`, [T, counts.map((c) => c.recordId).filter(Boolean)]),
-    othersCan(m, T, user.userId, 'processes.count', run.branchId).then((x) => !x),
-    othersCan(m, T, user.userId, 'processes.approve', run.branchId).then((x) => !x),
+    needsOther(m, T, user.userId, 'processes.count', run.branchId, 'important').then((x) => !x),
+    needsOther(m, T, user.userId, 'processes.approve', run.branchId, 'important').then((x) => !x),
     run.supplierPartnerId ? m.query(`SELECT id, name FROM partners WHERE id = $1 AND tenant_id = $2`, [run.supplierPartnerId, T]) : [],
   ]);
   const place = (id: string | null) => places.find((p: any) => p.id === id)?.name ?? null;
@@ -64,7 +64,7 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
     return {
       id: c.id, stepId: c.stepId, step: step(c)?.name ?? '', kind: c.kind, status: c.status, place: place(c.locationId), other: place(c.otherLocationId), order: orders.filter((o: any) => o.id === c.orderId).map(orderFor)[0] ?? null, note: c.note,
       lines: c.lines.map((l) => ({ ...l, expected: blind ? null : l.expected, ...(masked && c.countedBy !== user.userId && { counted: null, entries: undefined }), gap: blind || l.counted === null ? null : gapOf(l) })),
-      countedBy: name(c.countedBy), countedAt: c.countedAt, approvedBy: name(c.approvedBy), approvedAt: c.approvedAt, ...(masked ? { gapReason: null, payer: null, payerName: null, payAmount: null, paidAt: null } : { gapReason: c.gapReason, payer: c.payer, payerName: c.payerName, payAmount: c.payAmount, paidAt: c.paidAt, worth }),
+      countedBy: name(c.countedBy), countedAt: c.countedAt, approvedBy: name(c.approvedBy), approvedAt: c.approvedAt, /** Nobody had to look: what was counted is what should be there. */ matched: settled && !c.approvedBy, ...(masked ? { gapReason: null, payer: null, payerName: null, payAmount: null, paidAt: null } : { gapReason: c.gapReason, payer: c.payer, payerName: c.payerName, payAmount: c.payAmount, paidAt: c.paidAt, worth }),
       record: c.recordId && c.recordType ? { type: c.recordType, id: c.recordId, number: documents.find((d: any) => d.id === c.recordId)?.number ?? '' } : null,
       // The numbers of an earlier count would give away what was wrong with it.
       rounds: c.rounds.map((r) => ({ by: name(r.by), at: r.at, sentBackBy: name(r.sentBackBy), why: r.why, lines: blind ? [] : r.lines })),
@@ -103,7 +103,7 @@ export async function goodsView(m: EntityManager | DataSource, user: AuthUser, r
     closedBy: name(run.closedBy),
     hidesPlanned: only || hides('in'),
     you: {
-      open: run.status === 'planned' && may(held, 'processes.open', run.branchId) && (run.startedBy !== user.userId || !(await othersCan(m, T, user.userId, 'processes.open', run.branchId))),
+      open: run.status === 'planned' && may(held, 'processes.open', run.branchId) && (run.startedBy !== user.userId || !(await needsOther(m, T, user.userId, 'processes.open', run.branchId, 'routine'))),
       ownDraft: run.status === 'planned' && run.startedBy === user.userId,
       close: going && may(held, 'processes.close', run.branchId) && steps.every((s) => s.status === 'done' || s.status === 'skipped'),
       join: (going || run.status === 'planned') && may(held, 'processes.start', run.branchId),

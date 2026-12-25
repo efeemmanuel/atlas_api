@@ -1,7 +1,7 @@
 /** Request DTOs for delivery links and proof of delivery. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -10,6 +10,9 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 export class IssueLinkDto {
   @ApiProperty({ enum: LinkRole }) @IsEnum(LinkRole)
   role: LinkRole;
+
+  @ApiPropertyOptional({ enum: ['email', 'sms'], description: 'Also send it to the driver, at the address written on the shipment' }) @IsOptional() @IsIn(['email', 'sms'])
+  send?: 'email' | 'sms';
 }
 
 export class PodLineDto {

@@ -1,7 +1,7 @@
 /**
  * What customers owe the business. (`billing` is something else: what businesses owe Atlas.)
  *
- *   sales_invoices       INV-00001, for an order or for a service without one: open -> paid, or void
+ *   sales_invoices       INV-00001, for an order, for deliveries (one or many), or for a service without either: open -> paid, or void
  *   sales_invoice_lines  what was charged, with what it cost the business at that moment
  *   sales_payments       PAY-00001, money that came in and which invoices it paid; never deleted, only reversed
  *   invoice_settings     tax, days to pay and bank details of each business
@@ -13,6 +13,10 @@ import { quantity } from '../inventory/entities/stock.entity';
 const money = { type: 'numeric', precision: 16, scale: 2, transformer: quantity } as const;
 export const INVOICE_STATUSES = ['open', 'paid', 'void'] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+export const SEND_WHATS = ['invoice', 'reminder', 'receipt'] as const;
+export type SendWhat = (typeof SEND_WHATS)[number];
+export const SEND_WAYS = ['email', 'sms', 'whatsapp'] as const;
+export type SendWay = (typeof SEND_WAYS)[number];
 export const PAY_METHODS = ['transfer', 'cash', 'card', 'cheque', 'other'] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
 
@@ -38,7 +42,10 @@ export class SalesInvoice extends TenantBaseEntity {
   @Column({ ...money, default: 0 }) paid: number;
   @Column({ type: 'varchar', length: 10, default: 'open' }) status: InvoiceStatus;
   @Column({ type: 'varchar', length: 1000, nullable: true }) note: string | null;
-  @Column({ name: 'emailed_at', type: 'timestamptz', nullable: true }) emailedAt: Date | null;
+  /** The customer's own page for it (/i/<token>), made the first time it is shared. */
+  @Index({ unique: true }) @Column({ name: 'share_token', type: 'varchar', length: 43, nullable: true }) shareToken: string | null;
+  /** What went to the customer, how and when, oldest first. */
+  @Column({ type: 'jsonb', default: [] }) sent: { what: SendWhat; by: SendWay; at: string }[];
   @Column({ name: 'created_by', type: 'uuid' }) createdBy: string;
   @Column({ name: 'voided_by', type: 'uuid', nullable: true }) voidedBy: string | null;
   @Column({ name: 'voided_at', type: 'timestamptz', nullable: true }) voidedAt: Date | null;
@@ -51,6 +58,8 @@ export class SalesInvoiceLine extends TenantBaseEntity {
   @Column({ name: 'invoice_id', type: 'uuid' }) invoiceId: string;
   @Column({ type: 'int' }) position: number;
   @Index() @Column({ name: 'order_line_id', type: 'uuid', nullable: true }) orderLineId: string | null;
+  /** The delivery this line charges for. */
+  @Index() @Column({ name: 'shipment_id', type: 'uuid', nullable: true }) shipmentId: string | null;
   @Column({ name: 'product_id', type: 'uuid', nullable: true }) productId: string | null;
   @Column({ length: 250 }) text: string;
   @Column({ type: 'numeric', precision: 14, scale: 3, transformer: quantity }) quantity: number;

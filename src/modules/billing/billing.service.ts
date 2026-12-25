@@ -34,6 +34,8 @@ const BOUGHT = `coalesce((SELECT json_agg(json_build_object('key', x.k, 'amount'
     SELECT e.k, coalesce((s.limits->'prices'->>e.k)::float, (l.add_ons->>e.k)::float) AS amount
       FROM (SELECT k, split_part(k, ':', 1) AS kind, split_part(k, ':', 2) AS what FROM jsonb_array_elements_text(coalesce(s.limits->'extras', '[]')) k) e
      WHERE l.id IS NOT NULL AND NOT CASE e.kind
+       WHEN 'pack' THEN NOT EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key = e.what)
+       WHEN 'kind' THEN NOT coalesce(e.what = ANY(s.models), false)
        WHEN 'theme' THEN CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' = 'null' OR s.limits->'themes' ? e.what ELSE l.themes IS NULL OR e.what = ANY(l.themes) END
        WHEN 'scene' THEN CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' = 'null' OR s.limits->'scenePacks' ? e.what ELSE l.scene_packs IS NULL OR e.what = ANY(l.scene_packs) END
        ELSE coalesce(s.features->>e.what, '') = 'true' OR ((l.features IS NULL OR e.what = ANY(l.features)) AND EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND e.what = ANY(p.features))) END

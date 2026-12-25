@@ -6,6 +6,7 @@
  * Whoever wrote a receipt down never checks it, unless nobody else could. A checked receipt becomes a delivery cost, so reports, analytics and forecasts
  * read it like any other; for a route it is shared evenly between its shipments. Nothing is deleted: entries are refused or undone.
  */
+import { assertInvoiceFits } from '../invoices/deliveries';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -13,6 +14,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { imageType, MAX_PHOTO_BYTES } from '../../common/image-type';
 import { AccessService, BranchScope } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { holdersOf, ownersOf } from '../access/holders';
 import { DeliveryCost } from '../costs/cost.entity';
 import { CostsService } from '../costs/costs.service';
@@ -34,7 +36,7 @@ const MOST_PHOTOS = 60;
 const FUEL = /fuel|diesel|petrol|gas/i;
 const isFuel = (name: string) => FUEL.test(name);
 const k2 = (n: number) => Math.round(n * 100) / 100;
-const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || !!s?.includes(branchId);
+export const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || !!s?.includes(branchId);
 const cash = (n: number, currency: string) => new Intl.NumberFormat('en-NG', { style: 'currency', currency, maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(n);
 /** Null: the driver, on their link. */
 type By = string | null;
@@ -140,7 +142,7 @@ export class TripsService {
       you: {
         check: ops.safetyCheck && before && isTruck(s) && may('shipments.dispatch'), release: !!check && before && !check.passed && !check.releasedAt && may('trips.release'), seal: ops.sealTrucks && !cancelled && isTruck(s) && ![S.DELIVERED, S.RETURNED].includes(s.status) && may('shipments.dispatch') && !seals.some((x: any) => !x.openedAt),
         /** Their own receipts too: nobody else could check them. */
-        own: rows.some((r) => r.byUser === user.userId && r.status === 'waiting') && !(await holdersOf(this.db, s.tenantId, 'trips.money', s.branchId)).some((h) => h.id !== user.userId),
+        own: rows.some((r) => r.byUser === user.userId && r.status === 'waiting') && !(await this.needsOther(this.db.manager, s, user.userId)),
         money: costsOn && !cancelled && s.status !== S.DRAFT && may('trips.money'), read: !!s.vehicleId && !before && !cancelled && may('shipments.dispatch'), price: !cancelled && s.sourceType !== ShipmentSource.TRANSFER && seesPrices && may('shipments.manage'),
       },
     };
@@ -283,11 +285,15 @@ export class TripsService {
     if (!type) throw TripErrors.typeNotFound();
     if (isFuel(type.name) && !dto.litres) throw TripErrors.litresNeeded();
     const { currency } = await this.settings.getOrganisation(s.tenantId);
+    // What the office writes down counts at once, unless everything needs a second person. What a driver sends is always looked at.
+    const counts = by !== null && !(await needsSecond(this.db, s.tenantId, by, 'routine'));
     await this.db.transaction(async (m) => {
       if (dto.photoId) await this.usePhoto(m, s, dto.photoId, by);
-      await m.save(TripMoney, { ...this.row(s, by), kind: 'spent', status: 'waiting', amount: k2(dto.amount), currency, spentOn: dto.spentOn ?? today(), costTypeId: type.id, litres: isFuel(type.name) ? dto.litres : null, photoId: dto.photoId ?? null, note: dto.note || null });
+      const x = await m.save(TripMoney, { ...this.row(s, by), kind: 'spent', status: counts ? 'counted' : 'waiting', ...(counts && { decidedBy: by, decidedAt: new Date() }), amount: k2(dto.amount), currency, spentOn: dto.spentOn ?? today(), costTypeId: type.id, litres: isFuel(type.name) ? dto.litres : null, photoId: dto.photoId ?? null, note: dto.note || null });
+      if (counts) await this.toCosts(m, s, await m.findOneByOrFail(TripMoney, { id: x.id }), by!);
     });
     await this.record(s, by, 'trip.receipt_sent', { amount: dto.amount, type: type.name });
+    if (counts) return;
     // Whoever gave the money waits for it; without them, whoever checks receipts.
     const [giver] = await this.db.query(`SELECT x.by_user AS id FROM trip_money x WHERE ${ON_TRIP} AND x.kind = 'given' ORDER BY x.created_at DESC LIMIT 1`, tripOf(s));
     const holders = (await holdersOf(this.db, s.tenantId, 'trips.money', s.branchId)).map((h) => h.id);
@@ -297,7 +303,16 @@ export class TripsService {
 
   /** Nobody checks what they wrote down themselves, unless they are the only one who could. */
   private async assertMayDecide(m: EntityManager, user: AuthUser, s: Shipment, byUser: By) {
-    if (byUser === user.userId && (await holdersOf(m, s.tenantId, 'trips.money', s.branchId)).some((h) => h.id !== user.userId)) throw TripErrors.notYourOwn();
+    if (byUser === user.userId && (await this.needsOther(m, s, user.userId))) throw TripErrors.notYourOwn();
+  }
+  private async needsOther(m: EntityManager, s: Shipment, userId: string) {
+    return (await needsSecond(m, s.tenantId, userId, 'routine')) && (await holdersOf(m, s.tenantId, 'trips.money', s.branchId)).some((h) => h.id !== userId);
+  }
+
+  /** What was spent becomes a cost of the trip, shared between its deliveries. */
+  private async toCosts(m: EntityManager, s: Shipment, x: TripMoney, by: string) {
+    const ids = await this.together(m, s), each = Math.floor((x.amount * 100) / ids.length);
+    await m.save(ids.map((shipmentId, i) => m.create(DeliveryCost, { tenantId: s.tenantId, shipmentId, costTypeId: x.costTypeId!, amount: (i ? each : Math.round(x.amount * 100) - each * (ids.length - 1)) / 100, currency: x.currency, costDate: x.spentOn, note: ids.length > 1 ? `Receipt from the road, shared between ${ids.length} deliveries` : 'Receipt from the road', recordedBy: by, tripMoneyId: x.id })).filter((c) => c.amount > 0));
   }
 
   private async entry(m: EntityManager, s: Shipment, id: string) {
@@ -314,10 +329,7 @@ export class TripsService {
       await this.assertMayDecide(m, user, s, x.byUser);
       Object.assign(x, { status: dto.ok ? 'counted' : 'refused', decidedBy: user.userId, decidedAt: new Date(), decidedNote: dto.note || null });
       await m.save(x);
-      if (dto.ok) {
-        const ids = await this.together(m, s), each = Math.floor((x.amount * 100) / ids.length);
-        await m.save(ids.map((shipmentId, i) => m.create(DeliveryCost, { tenantId: s.tenantId, shipmentId, costTypeId: x.costTypeId!, amount: (i ? each : Math.round(x.amount * 100) - each * (ids.length - 1)) / 100, currency: x.currency, costDate: x.spentOn, note: ids.length > 1 ? `Receipt from the road, shared between ${ids.length} deliveries` : 'Receipt from the road', recordedBy: user.userId, tripMoneyId: x.id })).filter((c) => c.amount > 0));
-      }
+      if (dto.ok) await this.toCosts(m, s, x, user.userId);
       return x;
     });
     await this.record(s, user.userId, dto.ok ? 'trip.receipt_counted' : 'trip.receipt_refused', { amount: x.amount, note: dto.note });
@@ -346,6 +358,7 @@ export class TripsService {
       if ((await this.db.query('SELECT 1 FROM cash_collections WHERE tenant_id = $1 AND shipment_id = $2', [s.tenantId, s.id])).length) throw CashErrors.alreadyCollected();
       checkTerms({ ...s, charge: dto.charge ?? null });
     }
+    if (Object.keys(change).length) await assertInvoiceFits(this.db, s.tenantId, s, { ...s, ...change });
     if (Object.keys(change).length) await this.db.getRepository(Shipment).update({ id: s.id, tenantId: s.tenantId }, change);
     await this.record(s, user.userId, 'trip.priced', { ...change, before: { charge: s.charge, waitingCharge: s.waitingCharge } });
   }

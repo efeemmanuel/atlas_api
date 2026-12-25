@@ -39,7 +39,7 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
     asked: true,
     title: 'What goes to the AI service',
     body: [
-      'Questions people ask, and the figures needed to answer them, are sent to the AI service you connect. So are the orders, photos and documents you ask it to read, with everything written on them.',
+      'Questions people ask, and the figures needed to answer them, are sent to the AI service you connect.',
       'That service handles them under its own terms, which your business agreed to when it made the account.',
       'Your data goes to it only when somebody in your business uses an AI feature. Besides that, Atlas asks it a tiny question without any data from time to time, to see that it still works. You can disconnect it at any time.',
     ].join('\n\n'),

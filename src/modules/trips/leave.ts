@@ -57,7 +57,7 @@ export async function openTheSeal(m: EntityManager, s: Load, given: { sealNumber
 }
 
 /** On the list of what needs attention; the road's own watch tells the office and the owners (road.service.ts). */
-export const roadNews = (m: Pick<EntityManager, 'query'>, s: Load, kind: 'seal_broken' | 'check_failed' | 'not_ready', note: string) =>
+export const roadNews = (m: Pick<EntityManager, 'query'>, s: Load, kind: 'seal_broken' | 'check_failed' | 'not_ready' | 'count_diff', note: string) =>
   m.query(
     `INSERT INTO road_events (tenant_id, shipment_id, vehicle_id, driver_id, kind, note, started_at) VALUES ($1, $2, $3, $4, $5, $6, now())
      ON CONFLICT (shipment_id, kind, place_id) WHERE ended_at IS NULL DO UPDATE SET note = excluded.note, updated_at = now()`,

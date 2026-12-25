@@ -14,10 +14,7 @@ import type { GoodsKind } from './goods.entity';
 /** What can finish a step by itself, and the module it needs. */
 export const MOMENTS = [
   { key: 'order_confirmed', name: 'The order is confirmed', module: 'orders' },
-  { key: 'goods_received', name: 'The goods receipt is added to stock', module: 'inventory' },
   { key: 'goods_made', name: 'Production is recorded', module: 'production' },
-  { key: 'transfer_sent', name: 'The transfer leaves', module: 'transfers' },
-  { key: 'transfer_received', name: 'The transfer is received', module: 'transfers' },
   { key: 'driver_assigned', name: 'Every shipment has a driver and vehicle', module: 'shipments' },
   { key: 'goods_left', name: 'Every shipment has left', module: 'shipments' },
   { key: 'goods_delivered', name: 'Everything is delivered', module: 'shipments' },
@@ -25,8 +22,7 @@ export const MOMENTS = [
 export type Moment = (typeof MOMENTS)[number]['key'];
 export const MOMENT_KEYS = MOMENTS.map((m) => m.key);
 
-/** A handover stands for the production two people are still counting. */
-export const LINK_TYPES = ['order', 'shipment', 'transfer', 'goods_receipt', 'production', 'handover'] as const;
+export const LINK_TYPES = ['order', 'shipment', 'production'] as const;
 export type LinkType = (typeof LINK_TYPES)[number];
 
 export interface StepDef {

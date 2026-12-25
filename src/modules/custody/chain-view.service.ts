@@ -1,10 +1,10 @@
 /**
- * ChainViewService: one batch or one order, every handover in order, with the quantity at each step,
- * who made and checked it, and the gap from the step before.
+ * ChainViewService: one batch or one order, every step in order, with the quantity at each,
+ * and the gap from the step before.
  *
  *   batch:  produced or bought → (per transfer) sent → received → (per shipment) loaded → delivered or back in stock,
  *           and whatever was counted, damaged, lost or found on the way
- *   order:  ordered → (per shipment) planned → loading checked → loaded → driver confirmed → delivered
+ *   order:  ordered → (per shipment) planned → loaded → driver confirmed → delivered
  *
  * A gap is any drop from one step to the next (e.g. 60 sent, 55 received = −5).
  */
@@ -20,7 +20,6 @@ import { ProductionReceipt, ProductionStatus } from '../production/production-re
 import { Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { Transfer, TransferLine, TransferStatus } from '../transfers/transfer.entity';
 import { InventoryErrors } from '../inventory/inventory.errors';
-import { Handover, HandoverStage, HandoverStatus } from './handover.entity';
 import { round3 } from '../inventory/stock.service';
 
 export interface ChainStep {
@@ -29,7 +28,6 @@ export interface ChainStep {
   quantity: number | null;
   at: Date | string | null;
   where?: string | null;
-  checked?: { handover: string; makerId: string; checkerId: string | null; rounds: number } | null;
   /** quantity minus the step before (negative = something went missing). */
   gap?: number | null;
   note?: string | null;
@@ -53,19 +51,18 @@ export class ChainViewService {
     ]);
     const transfers = transferLines.length ? await m.find(Transfer, { where: { id: In(transferLines.map((l) => l.transferId)), status: Not(TransferStatus.CANCELLED) } }) : [];
     const shipments = shipmentLines.length ? await m.find(Shipment, { where: { id: In(shipmentLines.map((l) => l.shipmentId)) } }) : [];
-    const handovers = await this.handoversFor(tenantId, [...receipts.map((r) => r.id), ...transfers.map((t) => t.id), ...shipments.map((s) => s.id)]);
     const names = await this.locationNames(tenantId);
 
     const steps: ChainStep[] = others;
     for (const r of receipts) {
       if (scopeHides(scope, r.branchId)) continue;
-      steps.push({ step: 'produced', reference: r.number, quantity: r.quantity, at: r.createdAt, where: names.get(r.locationId), checked: checkOf(handovers, r.id, HandoverStage.PRODUCTION), doc: { type: 'production_receipt', id: r.id } });
+      steps.push({ step: 'produced', reference: r.number, quantity: r.quantity, at: r.createdAt, where: names.get(r.locationId), doc: { type: 'production_receipt', id: r.id } });
     }
     for (const line of transferLines) {
       const t = transfers.find((x) => x.id === line.transferId);
       if (!t || scopeHides(scope, t.sourceBranchId, t.destinationBranchId)) continue;
       if (line.quantityDispatched != null) {
-        steps.push({ step: 'sent', reference: t.number, quantity: line.quantityDispatched, at: t.dispatchedAt, where: names.get(t.sourceLocationId), checked: checkOf(handovers, t.id, HandoverStage.TRANSFER_DISPATCH), doc: { type: 'transfer', id: t.id } });
+        steps.push({ step: 'sent', reference: t.number, quantity: line.quantityDispatched, at: t.dispatchedAt, where: names.get(t.sourceLocationId), doc: { type: 'transfer', id: t.id } });
       }
       if (line.quantityReceived != null) {
         steps.push({
@@ -74,7 +71,6 @@ export class ChainViewService {
           quantity: line.quantityReceived,
           at: t.receivedAt,
           where: names.get(t.destinationLocationId),
-          checked: checkOf(handovers, t.id, HandoverStage.TRANSFER_RECEIVE),
           gap: round3(line.quantityReceived - (line.quantityDispatched ?? 0)),
           note: line.shortfallReason,
           doc: { type: 'transfer', id: t.id },
@@ -85,7 +81,7 @@ export class ChainViewService {
       const s = shipments.find((x) => x.id === line.shipmentId);
       if (!s || scopeHides(scope, s.branchId)) continue;
       const loaded = line.batches.filter((b) => b.batchId === batchId).reduce((t, b) => t + b.quantity, 0);
-      steps.push({ step: 'loaded', reference: s.number, quantity: round3(loaded), at: s.dispatchedAt, where: names.get(s.originLocationId ?? ''), checked: checkOf(handovers, s.id, HandoverStage.SHIPMENT_LOADING), doc: { type: 'shipment', id: s.id } });
+      steps.push({ step: 'loaded', reference: s.number, quantity: round3(loaded), at: s.dispatchedAt, where: names.get(s.originLocationId ?? ''), doc: { type: 'shipment', id: s.id } });
       if (line.quantityDelivered != null && line.batches.length === 1) {
         steps.push({ step: 'delivered', reference: s.number, quantity: line.quantityDelivered, at: s.deliveredAt, gap: round3(line.quantityDelivered - loaded), doc: { type: 'shipment', id: s.id } });
       }
@@ -122,17 +118,13 @@ export class ChainViewService {
     const shipments = await m.find(Shipment, { where: { tenantId, orderId, status: Not(ShipmentStatus.CANCELLED) }, order: { createdAt: 'ASC' } });
     const shipmentLines = shipments.length ? await m.find(ShipmentLine, { where: { tenantId, shipmentId: In(shipments.map((s) => s.id)) } }) : [];
     const custody = shipments.length ? await m.find(CustodyRecord, { where: { tenantId, shipmentId: In(shipments.map((s) => s.id)) }, order: { recordedAt: 'ASC' } }) : [];
-    const handovers = await this.handoversFor(tenantId, shipments.map((s) => s.id));
-    const names = await this.locationNames(tenantId);
 
     const result = lines.map((ol) => {
       const steps: ChainStep[] = [{ step: 'ordered', reference: order.number, quantity: ol.quantity, at: order.createdAt }];
       for (const s of shipments) {
         const sl = shipmentLines.find((x) => x.shipmentId === s.id && x.orderLineId === ol.id);
         if (!sl) continue;
-        const h = handovers.find((x) => x.sourceId === s.id && x.stage === HandoverStage.SHIPMENT_LOADING);
         steps.push({ step: 'planned', doc: { type: 'shipment', id: s.id }, reference: s.number, quantity: sl.quantityPlanned, at: s.createdAt });
-        if (h) steps.push({ step: 'loading checked', doc: { type: 'shipment', id: s.id }, reference: h.number, quantity: h.lines.find((l) => l.key === sl.id)?.agreed ?? null, at: h.confirmedAt, where: names.get(h.locationId ?? ''), checked: checkOf(handovers, s.id, HandoverStage.SHIPMENT_LOADING) });
         if (sl.quantityLoaded != null) steps.push({ step: 'loaded', doc: { type: 'shipment', id: s.id }, reference: s.number, quantity: sl.quantityLoaded, at: s.dispatchedAt });
         const driver = custody.filter((c) => c.shipmentId === s.id && c.kind === CustodyKind.LOADING_CONFIRMED).pop();
         const qDriver = driver?.lines.find((l) => l.shipmentLineId === sl.id)?.quantity;
@@ -143,11 +135,11 @@ export class ChainViewService {
           steps.push({ step: 'delivered', doc: { type: 'shipment', id: s.id }, reference: s.number, quantity: sl.quantityDelivered, at: s.deliveredAt, note: [delivered?.receiverName && `received by ${delivered.receiverName}`, why].filter(Boolean).join('; ') || null });
         }
       }
-      // Gaps: each physical step (checked, loaded, driver confirmed, delivered) against the one before it on the same shipment.
-      const physical = ['loading checked', 'loaded', 'driver confirmed', 'delivered'];
+      // Gaps: each physical step (loaded, driver confirmed, delivered) against the one before it on the same shipment.
+      const physical = ['loaded', 'driver confirmed', 'delivered'];
       for (let i = 1; i < steps.length; i++) {
         if (!physical.includes(steps[i].step)) continue;
-        const prev = [...steps.slice(0, i)].reverse().find((p) => p.reference !== order.number && physical.includes(p.step) && sameShipment(p, steps[i], shipments, handovers));
+        const prev = [...steps.slice(0, i)].reverse().find((p) => p.reference !== order.number && physical.includes(p.step) && p.reference === steps[i].reference);
         if (prev?.quantity != null && steps[i].quantity != null) steps[i].gap = round3(steps[i].quantity! - prev.quantity);
       }
       return { orderLineId: ol.id, lineNumber: ol.lineNumber, productId: ol.productId, steps };
@@ -156,26 +148,10 @@ export class ChainViewService {
     return { orderId, number: order.number, status: order.status, lines: result, gaps };
   }
 
-  private handoversFor(tenantId: string, ids: string[]) {
-    if (ids.length === 0) return Promise.resolve([] as Handover[]);
-    return this.dataSource.manager.find(Handover, { where: [{ tenantId, sourceId: In(ids), status: HandoverStatus.CONFIRMED }, { tenantId, resultId: In(ids), status: HandoverStatus.CONFIRMED }] });
-  }
-
   private async locationNames(tenantId: string) {
     const rows = await this.dataSource.manager.find(Location, { where: { tenantId }, select: { id: true, name: true } });
     return new Map(rows.map((l) => [l.id, l.name]));
   }
-}
-
-/** The loading-check step carries the handover number; map it back to its shipment. */
-function sameShipment(a: ChainStep, b: ChainStep, shipments: Shipment[], handovers: Handover[]) {
-  const shipmentOf = (x: ChainStep) => shipments.find((s) => s.number === x.reference)?.id ?? handovers.find((h) => h.number === x.reference)?.sourceId;
-  return shipmentOf(a) === shipmentOf(b);
-}
-
-function checkOf(handovers: Handover[], id: string, stage: HandoverStage) {
-  const h = handovers.find((x) => (x.sourceId === id || x.resultId === id) && x.stage === stage);
-  return h ? { handover: h.number, makerId: h.makerId, checkerId: h.checkerId, rounds: h.round } : null;
 }
 
 /** Hidden when none of the branches involved are in the user's scope. */

@@ -13,6 +13,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
+import { approvalsOf, needsSecond } from '../access/approvals';
 import { holdersOf, ownersOf } from '../access/holders';
 import { minus, plus, todayIn } from '../billing/days';
 import { NoticesService } from '../notices/notices.service';
@@ -164,9 +165,9 @@ export class CashService {
     };
   }
 
-  /** Nobody else could count it a second time. */
+  /** Nobody else has to, or could, count it a second time. */
   private async alone(tenantId: string, branchId: string, first: string) {
-    return !(await holdersOf(this.db, tenantId, 'cash.confirm', branchId)).some((u) => u.id !== first);
+    return !(await needsSecond(this.db, tenantId, first, 'important')) || !(await holdersOf(this.db, tenantId, 'cash.confirm', branchId)).some((u) => u.id !== first);
   }
 
   async payouts(tenantId: string, q: ListPayoutsQuery, scope: BranchScope) {
@@ -192,7 +193,18 @@ export class CashService {
 
   // ================================================================= writes
 
-  /** The first count. The driver stands beside it; from now on it waits for somebody else. */
+  /** One count is enough: nobody else is needed, or in a small team it is all there and below the amount the business chose. */
+  private async once(user: AuthUser, expected: number, counted: number) {
+    const a = await approvalsOf(this.db, user.tenantId, user.userId);
+    return a.level === 'none' || (a.level === 'important' && (a.owner || (counted === expected && expected < a.cashFrom)));
+  }
+  private async toOffice(m: EntityManager, h: CashHandover, by: string | null) {
+    Object.assign(h, { status: 'confirmed', confirmedBy: by, confirmedAt: new Date(), short: Math.max(0, minus(h.expected, h.counted)) });
+    await m.update(CashCollection, { tenantId: h.tenantId, handoverId: h.id }, { status: 'office' });
+    return m.save(h);
+  }
+
+  /** The first count. The driver stands beside it; from now on it waits for somebody else, where a second count is needed. */
   async giveIn(user: AuthUser, dto: GiveInDto, scope: BranchScope) {
     const { tenantId } = user;
     if (!dto.driverId && !dto.carrier) throw CashErrors.whoRequired();
@@ -208,9 +220,13 @@ export class CashService {
         expected: sum(list.map((c) => c.collected)), counted: dto.counted, countedBy: user.userId, note: dto.note || null,
       }));
       await m.update(CashCollection, { id: In(ids) }, { status: 'handing', handoverId: x.id });
-      return x;
+      return (await this.once(user, x.expected, x.counted)) ? this.toOffice(m, x, null) : x;
     });
     await this.record(user, 'cash.counted', h.id, { name: h.number });
+    if (h.status === 'confirmed') {
+      await this.closed(user, h, 'One person counted');
+      return this.handover(user, h.id, scope);
+    }
     const others = (await holdersOf(this.db, tenantId, 'cash.confirm', h.branchId)).map((u) => u.id).filter((u) => u !== user.userId);
     await this.notices.tell(tenantId, others, { title: `Cash waits for a second count: ${h.number}`, detail: 'Count it without asking what the first count was.', href: `/today/cash/${h.id}` });
     return this.handover(user, h.id, scope);
@@ -222,6 +238,11 @@ export class CashService {
     return h;
   }
 
+  private async closed(user: AuthUser, h: CashHandover, how: string) {
+    await this.record(user, 'cash.confirmed', h.id, { name: h.number, amount: h.counted, ...(h.short > 0 && { short: h.short }) });
+    if (h.short > 0) await this.tellOwners(user, `${cash(h.short, h.currency)} is missing from ${h.number}`, `${how} ${cash(h.counted, h.currency)}; ${cash(h.expected, h.currency)} was collected.`, `/today/cash/${h.id}`);
+  }
+
   /** The second count. Another amount closes nothing: they count again. */
   async confirm(user: AuthUser, id: string, counted: number, scope: BranchScope) {
     const { h, same } = await this.db.transaction(async (m) => {
@@ -229,9 +250,7 @@ export class CashService {
       if (h.status !== 'waiting') throw CashErrors.notWaiting(h.number);
       if (h.countedBy === user.userId && !(await this.alone(user.tenantId, h.branchId, user.userId))) throw CashErrors.secondPerson();
       if (counted !== h.counted) return { h: await m.save(Object.assign(h, { differed: h.differed + 1 })), same: false };
-      Object.assign(h, { status: 'confirmed', confirmedBy: user.userId, confirmedAt: new Date(), short: Math.max(0, minus(h.expected, h.counted)) });
-      await m.update(CashCollection, { tenantId: user.tenantId, handoverId: id }, { status: 'office' });
-      return { h: await m.save(h), same: true };
+      return { h: await this.toOffice(m, h, user.userId), same: true };
     });
     if (!same) {
       const [first] = await this.db.query(`SELECT ${named('$1::uuid', 'name')}`, [h.countedBy]);
@@ -239,8 +258,7 @@ export class CashService {
       if (h.differed === DIFFERED) await this.tellOwners(user, `Two people keep counting other amounts: ${h.number}`, `${first.name} counted first. The second count was another one ${DIFFERED} times.`, `/today/cash/${id}`);
       throw CashErrors.countsDiffer(first.name ?? 'the first person');
     }
-    await this.record(user, 'cash.confirmed', id, { name: h.number, amount: h.counted, ...(h.short > 0 && { short: h.short }) });
-    if (h.short > 0) await this.tellOwners(user, `${cash(h.short, h.currency)} is missing from ${h.number}`, `Two people counted ${cash(h.counted, h.currency)}; ${cash(h.expected, h.currency)} was collected.`, `/today/cash/${id}`);
+    await this.closed(user, h, 'Two people counted');
     return this.handover(user, id, scope);
   }
 

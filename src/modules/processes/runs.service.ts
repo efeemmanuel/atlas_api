@@ -14,6 +14,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { SettingsService } from '../settings/settings.service';
 import { actualsOf, Facts, factsOf, shipmentsOf } from './facts';
 import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, PlacesQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
@@ -23,17 +24,14 @@ import { ProcessCount, ProcessGoods } from './goods.entity';
 import { goodsView, onlyCounts } from './goods.view';
 import { ProcessErrors } from './processes.errors';
 import { PlansService, TimedStep } from './plans.service';
-import { namesOf, othersCan, othersCanApprove, ProcessesService } from './processes.service';
+import { namesOf, needsOther, ProcessesService } from './processes.service';
 
 const MINUTE = 60_000;
 /** Where each kind of record lives, who may see it, and the lines to plan the goods from. */
-const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string]; only?: string }> = {
+const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string] }> = {
   order: { table: 'orders', permission: 'orders.view', module: 'orders', branches: ['branch_id'], lines: ['order_lines', 'order_id', 'quantity'] },
   shipment: { table: 'shipments', permission: 'shipments.view', module: 'shipments', branches: ['branch_id'], lines: ['shipment_lines', 'shipment_id', 'quantity_planned'] },
-  transfer: { table: 'transfers', permission: 'transfers.view', module: 'transfers', branches: ['source_branch_id', 'destination_branch_id'], lines: ['transfer_lines', 'transfer_id', 'quantity_requested'] },
-  goods_receipt: { table: 'goods_receipts', permission: 'inventory.view', module: 'stock_records', branches: ['branch_id'] },
   production: { table: 'production_receipts', permission: 'production.view', module: 'production', branches: ['branch_id'] },
-  handover: { table: 'handovers', permission: 'handovers.make', module: 'production', branches: ['branch_id'], only: `stage::text = 'production'` },
 };
 /** Not ended: planned for later, or running. */
 const ACTIVE = `r.status IN ('planned','running')`;
@@ -172,7 +170,7 @@ export class RunsService {
       m.findOneByOrFail(ProcessVersion, { id: run.versionId }),
       m.findOneByOrFail(Process, { id: run.processId }),
       actualsOf(m, id),
-      othersCanApprove(m, user.tenantId, user.userId, run.branchId).then((others) => !others),
+      needsOther(m, user.tenantId, user.userId, 'processes.approve', run.branchId, 'routine').then((others) => !others),
       held.has('shipments.view') ? shipmentsOf(m, id) : [],
     ]);
     const name = await namesOf(m, user.tenantId, [run.startedBy, ...steps.map((s) => s.doneBy), ...events.map((e) => e.actorId)]);
@@ -185,7 +183,7 @@ export class RunsService {
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
       hasGoods: run.hasGoods, counting: goods,
-      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), ...(goods && !goods.flow && { made: null, received: null, left: null, delivered: null }), productId: g.productId, name: g.name })),
+      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, left: 0, delivered: 0 }), ...(goods && !goods.flow && { made: null, left: null, delivered: null }), productId: g.productId, name: g.name })),
       steps: steps.map((s) => ({
         id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, goods: s.goods, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
         doneBy: name(s.doneBy), automatic: s.automatic, problem: s.problem, problemAt: s.problemAt,
@@ -193,7 +191,7 @@ export class RunsService {
         /** Checking your own step is only possible when nobody else can. */
         mayCheck: s.status === 'checking' && (s.doneBy !== user.userId || lone),
       })),
-      /** What drives for it: linked, or of a linked order or transfer. */
+      /** What drives for it: linked, or of a linked order. */
       shipments,
       links: links.map((l) => ({ id: l.id, recordType: l.recordType, recordId: l.recordId, label: l.label })),
       history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: (hides && e.kind === 'changed') || (goods && !goods.flow && e.kind === 'approved') ? null : e.note, by: name(e.actorId), at: e.at })),
@@ -240,8 +238,8 @@ export class RunsService {
     const counted = v.steps.some((s) => s.goods);
     if (counted && !dto.locationId) throw ProcessErrors.placeNeeded();
     if (dto.supplierPartnerId && !(await this.db.query(`SELECT 1 FROM partners WHERE id = $1 AND tenant_id = $2 AND is_supplier`, [dto.supplierPartnerId, user.tenantId])).length) throw ProcessErrors.recordNotFound();
-    // With goods it is a draft first: somebody else opens it.
-    const waits = later || counted;
+    // With goods it is a draft first where somebody else has to open it, or while nobody said which goods.
+    const waits = later || (counted && (!goods.length || (await needsSecond(this.db, user.tenantId, user.userId, 'routine'))));
 
     const id = await this.db.transaction(async (m) => {
       const run = await m.save(ProcessRun, m.create(ProcessRun, {
@@ -347,7 +345,7 @@ export class RunsService {
   private async mayOpen(m: EntityManager, user: AuthUser, run: ProcessRun) {
     const scope = await this.access.requireScope(user, 'processes.open');
     if (scope !== 'all' && !scope.includes(run.branchId)) throw ProcessErrors.branch();
-    if (run.startedBy === user.userId && (await othersCan(m, user.tenantId, user.userId, 'processes.open', run.branchId))) throw ProcessErrors.ownDraft();
+    if (run.startedBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.open', run.branchId, 'routine'))) throw ProcessErrors.ownDraft();
     if (!run.locationId) throw ProcessErrors.placeNeeded();
     if (!run.goods.length && !(await m.exists(ProcessGoods, { where: { runId: run.id } }))) throw ProcessErrors.goodsNeeded();
   }
@@ -389,7 +387,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) return { data: [] };
     const data = await this.db.query(
-      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ${r.only ?? 'true'} AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
+      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
       [user.tenantId, scope === 'all' ? null : scope, `%${(q.q ?? '').replace(/[\\%_]/g, (c) => `\\${c}`)}%`],
     );
     return { data };
@@ -401,7 +399,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) throw ProcessErrors.recordNotFound();
     const [row] = await this.db.query(
-      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ${r.only ?? 'true'} AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
+      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
       [l.recordId, user.tenantId, scope === 'all' ? null : scope],
     );
     if (!row) throw ProcessErrors.recordNotFound();
@@ -415,9 +413,9 @@ export class RunsService {
     if (rows.length !== planned.size) throw ProcessErrors.productNotFound();
     return rows.map((r) => ({ productId: r.id, name: r.name, unit: r.unit, planned: planned.get(r.id)! }));
   }
-  /** Planned goods come from the first linked order, shipment or transfer, so an order and its shipment don't count twice. */
+  /** Planned goods come from the first linked order or shipment, so an order and its shipment don't count twice. */
   private async goodsFrom(tenantId: string, links: LinkDto[]): Promise<PlannedGoods[]> {
-    const type = (['order', 'transfer', 'shipment'] as const).find((t) => links.some((l) => l.recordType === t));
+    const type = (['order', 'shipment'] as const).find((t) => links.some((l) => l.recordType === t));
     if (!type) return [];
     const [table, key, quantity] = RECORDS[type].lines!;
     const ids = links.filter((l) => l.recordType === type).map((l) => l.recordId);
@@ -451,11 +449,11 @@ export class RunsService {
         if (s.goods === 'in' || s.goods === 'count' || (s.goods && !counts.length)) throw ProcessErrors.byCounting();
         if (waiting) throw ProcessErrors.countOpen();
         if (s.doneWhen && !note) throw ProcessErrors.noteNeeded(); // moved ahead of the real record: say why
-        await m.update(ProcessRunStep, s.id, { status: s.needsCheck ? 'checking' : 'done', doneAt: now, doneBy: user.userId, automatic: false });
+        await m.update(ProcessRunStep, s.id, { status: s.needsCheck && (await needsSecond(m, user.tenantId, user.userId, 'routine')) ? 'checking' : 'done', doneAt: now, doneBy: user.userId, automatic: false });
         await say('done');
       } else if (action === 'check' || action === 'send_back') {
         need(s.status === 'checking');
-        if (s.doneBy === user.userId && (await othersCanApprove(m, user.tenantId, user.userId, run.branchId))) throw ProcessErrors.ownStep();
+        if (s.doneBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.approve', run.branchId, 'routine'))) throw ProcessErrors.ownStep();
         await m.update(ProcessRunStep, s.id, action === 'check' ? { status: 'done' } : { status: 'active', doneAt: null, doneBy: null, automatic: false });
         await say(action === 'check' ? 'checked' : 'sent_back');
       } else if (action === 'skip') {
@@ -496,7 +494,7 @@ export class RunsService {
     for (const s of steps) {
       const at = s.doneWhen && (s.status === 'waiting' || s.status === 'active') ? facts[s.doneWhen] : undefined;
       if (!at) continue;
-      Object.assign(s, { status: s.needsCheck ? 'checking' : 'done', doneAt: at, doneBy: null, automatic: true, problem: null, problemAt: null });
+      Object.assign(s, { status: s.needsCheck && (await needsSecond(m, run.tenantId, null, 'routine')) ? 'checking' : 'done', doneAt: at, doneBy: null, automatic: true, problem: null, problemAt: null });
       if (s.startedAt && s.startedAt > at) s.startedAt = at;
       await m.save(ProcessRunStep, s);
       await this.note(m, run, 'done', s.name, null, null);

@@ -139,6 +139,10 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'truck_driver_phone', type: 'varchar', length: 20, nullable: true })
   truckDriverPhone: string | null;
 
+  /** Where their link can go instead of a phone. */
+  @Column({ name: 'truck_driver_email', type: 'varchar', length: 254, nullable: true })
+  truckDriverEmail: string | null;
+
   /** Somebody from the business who goes along with the load (tracking/followers.service.ts). */
   @Index()
   @Column({ name: 'followed_by', type: 'uuid', nullable: true })

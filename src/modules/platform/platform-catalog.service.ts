@@ -10,7 +10,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { findModel, modelFeatures, MODELS, MODULES, OLD_PACKS, PackKey, PACKS } from '../settings/catalog';
+import { allowedIn, findModel, findModule, modelFeatures, MODELS, MODULES, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
@@ -47,14 +47,19 @@ export class PlatformCatalogService implements OnModuleInit {
 
   /** What a business would end up with, before anything is saved. */
   async preview(dto: SetupDto) {
-    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, model: dto.model ?? null, planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
+    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, models: dto.models ?? [], planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
   }
 
-  async choice(m: EntityManager, { packIds, model: kind, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'model' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
+  async choice(m: EntityManager, { packIds, models, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'models' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
-    const model = findModel(kind);
-    return { packs: packs.map((p) => (model && p.key === model.pack ? modelFeatures(model) : p.features)), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
+    const paid = extrasOf(limits.extras, 'pack'), paidKinds = extrasOf(limits.extras, 'kind');
+    const featuresOf = (p: SectorPack) => {
+      const kinds = models.map(findModel).filter((x) => x?.pack === p.key);
+      return kinds.length ? [...new Set(kinds.flatMap((x) => modelFeatures(x!)))] : p.features;
+    };
+    const kinds = models.filter((k) => paidKinds.includes(k) && packs.some((p) => p.key === findModel(k)?.pack)).map((k) => modelFeatures(findModel(k)!));
+    return { packs: packs.map(featuresOf), paid: [...packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), ...kinds], plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
   /** Writes a business's setup, and the features that come out of it. */
@@ -68,13 +73,15 @@ export class PlatformCatalogService implements OnModuleInit {
   async listPacks() {
     const packs = await this.packs.find({ order: { position: 'ASC', name: 'ASC' } });
     const used = await this.usedBy('unnest(pack_ids)');
-    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0 }));
+    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features, allowed: [...allowedIn([p.key])] }));
   }
 
   async updatePack(user: AuthUser, id: string, { applyTo, ...dto }: UpdatePackDto) {
     const pack = await this.packs.findOneBy({ id });
     if (!pack) throw PlatformErrors.packNotFound();
     if (dto.name) await this.nameFree(SectorPack, dto.name, id);
+    const foreign = pack.key ? dto.features?.find((k) => !allowedIn([pack.key]).has(k)) : undefined; // one from before the three has no key
+    if (foreign) throw PlatformErrors.otherPack(findModule(foreign)?.name ?? foreign);
     const changes = sent(dto);
     await this.db.transaction(async (m) => {
       const matters = !!dto.features && !sameSet(dto.features, pack.features);
@@ -201,22 +208,24 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 
   async onModuleInit() {
-    await this.forget('purchasing');
+    await this.db.query(`UPDATE tenant_setups SET models = ARRAY[model], model = NULL WHERE model IS NOT NULL`);
+    for (const key of ['purchasing', 'counts', 'stock_records', 'transfers', 'ai_orders', 'ai_paperwork']) await this.forget(key);
     await this.cameLater('routes', 'shipments');
     await this.cameLater('hires', 'fleet');
     await this.cameLater('cash', 'shipments');
     await this.threePacks();
+    await this.packsApart();
     // Businesses from before packs existed: a setup that keeps what they have.
-    const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(
-      `SELECT t.id AS "tenantId", o.sector_preset::text AS preset,
+    const old: { tenantId: string; on: string[] }[] = await this.db.query(
+      `SELECT t.id AS "tenantId",
               coalesce((SELECT array_agg(m.module_key::text) FROM tenant_modules m WHERE m.tenant_id = t.id AND m.enabled), '{}') AS on
-         FROM tenants t LEFT JOIN organisation_settings o ON o.tenant_id = t.id
+         FROM tenants t
         WHERE NOT EXISTS (SELECT 1 FROM tenant_setups s WHERE s.tenant_id = t.id)`,
     );
-    for (const { tenantId, preset, on } of old) {
-      const packs = await this.packs.findBy({ key: In(OLD_PACKS.find((p) => p.preset === preset)?.now ?? []) });
+    for (const { tenantId, on } of old) {
+      const packs = await this.packs.findBy({ key: In(packsFor(on)) });
       const features = keepOn(on, { packs: packs.map((p) => p.features), plan: null, own: {} });
-      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), model: null, planId: null, features, limits: {} });
+      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), models: [], planId: null, features, limits: {} });
     }
     if (old.length) this.logger.log(`Gave ${old.length} existing businesses a setup.`);
   }
@@ -230,7 +239,7 @@ export class PlatformCatalogService implements OnModuleInit {
       await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`); // two servers may start together
       if (!(await m.exists(SectorPack, { where: { key: Not(IsNull()) } }))) {
         // These were part of others until now, so everybody keeps them: businesses, and what plans allow.
-        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', ''], ['stock_records', 'inventory']];
+        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
         for (const [added, of] of split) {
           await m.query(`UPDATE plans SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
           await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);
@@ -243,7 +252,7 @@ export class PlatformCatalogService implements OnModuleInit {
       const others = await m.find(SectorPack, { where: { key: IsNull() } });
       if (!others.length) return;
       const ids = new Map((await m.find(SectorPack, { where: { key: Not(IsNull()) } })).map((p) => [p.key!, p.id]));
-      const now = new Map(others.map((p) => [p.id, packsFor(p).map((k) => ids.get(k)!)]));
+      const now = new Map(others.map((p) => [p.id, packsFor(p.features).map((k) => ids.get(k)!)]));
       const setups = (await m.find(TenantSetup)).filter((s) => s.packIds.some((id) => now.has(id)));
       for (const s of setups) {
         const packIds = [...new Set(s.packIds.flatMap((id) => now.get(id) ?? [id]))];
@@ -258,6 +267,35 @@ export class PlatformCatalogService implements OnModuleInit {
     });
   }
 
+  /**
+   * A pack never holds another pack's features, and neither does a business: a Supply chain screen can't show up for a business with only Logistics.
+   * What was ticked before this rule goes off here. Nothing is deleted, so it is all there again when the business gets that pack.
+   */
+  private async packsApart() {
+    await this.db.transaction(async (m) => {
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`);
+      const packs = await m.find(SectorPack, { where: { key: Not(IsNull()) } });
+      const changed: string[] = [];
+      for (const p of packs) {
+        const features = p.features.filter((k) => allowedIn([p.key]).has(k));
+        if (features.length === p.features.length) continue;
+        changed.push(p.id);
+        await m.update(SectorPack, p.id, { features });
+      }
+      for (const s of await m.find(TenantSetup, { where: { packIds: Raw((c) => `cardinality(${c}) > 0`) }, lock: { mode: 'pessimistic_write' } })) {
+        const may = allowedIn(packs.filter((p) => s.packIds.includes(p.id)).map((p) => p.key));
+        const wrong = Object.keys(s.features).filter((k) => s.features[k] && !may.has(k));
+        if (!wrong.length && !s.packIds.some((id) => changed.includes(id))) continue;
+        for (const k of wrong) delete s.features[k];
+        const had = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
+        await this.saveSetup(m, s, null);
+        const has = new Set((await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey));
+        const off = had.filter((k) => !has.has(k)).map((k) => findModule(k)?.name ?? k);
+        if (off.length) await this.audit.record({ tenantId: s.tenantId, action: 'platform.packs_apart', entityType: 'tenant', entityId: s.tenantId, details: { off } }, m);
+      }
+    });
+  }
+
   /** On exactly the features it has now, whatever its packs and plan say. */
   private async keep(m: EntityManager, s: TenantSetup) {
     const on = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
@@ -266,10 +304,8 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 }
 
-/** Which of the three stand in for a pack from before: by name for the four Atlas came with, else by what it held. */
-function packsFor({ name, features }: SectorPack): PackKey[] {
-  const known = OLD_PACKS.find((o) => o.name === name)?.now;
-  if (known) return known;
+/** Which of the three stand in for a pack from before, by what it held. */
+function packsFor(features: string[]): PackKey[] {
   const has = (...keys: string[]) => keys.some((k) => features.includes(k));
   const base: PackKey[] = [...(has('fleet', 'shipments') ? ['logistics' as const] : []), ...(has('products', 'inventory', 'orders', 'production') ? ['supply_chain' as const] : [])];
   return base.length && has('reports') ? [...base, 'analytics'] : base;

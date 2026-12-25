@@ -1,9 +1,9 @@
 /**
  * RecipesService: what products are made of, and what a production run should have used.
  *
- *  - Sending a recipe makes a new version that waits. Somebody else approves it (an owner may approve their own); the one in use before is retired.
+ *  - Sending a recipe makes a new version. Where a second person approves everything (access/approvals.ts) it waits; elsewhere it is in use at once. Somebody else approves it (an owner may approve their own); the one in use before is retired.
  *  - Making a product with a recipe takes its materials out of stock, first expiry first. Use that is further from the recipe than it allows needs a
- *    reason and is told to whoever approves recipes. With loss reports on, extra use can't hide a loss: what is over goes through a report.
+ *    reason and is told to whoever approves recipes.
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
@@ -11,12 +11,12 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessService } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { holdersOf, ownersOf } from '../access/holders';
 import { round3, StockService, today } from '../inventory/stock.service';
 import { NoticesService } from '../notices/notices.service';
 import { Product } from '../products/entities/product.entity';
 import { ProductsService } from '../products/products.service';
-import { SettingsService } from '../settings/settings.service';
 import { ListRecipesQuery, SendRecipeDto } from './dto/recipe.dto';
 import { UsedMaterialDto } from './dto/production.dto';
 import { ProductionReceipt, UsedMaterial } from './production-receipt.entity';
@@ -32,7 +32,6 @@ export class RecipesService {
     private readonly db: DataSource,
     private readonly products: ProductsService,
     private readonly stock: StockService,
-    private readonly settings: SettingsService,
     private readonly access: AccessService,
     private readonly notices: NoticesService,
     private readonly audit: AuditService,
@@ -117,9 +116,10 @@ export class RecipesService {
         lines: dto.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, waste: l.waste ?? 0 })),
       }));
       await this.assertNoCircle(m, recipe, product.name);
-      return recipe;
+      return (await needsSecond(m, user.tenantId, user.userId, 'routine')) ? recipe : m.save(await this.use(m, user, recipe));
     });
     await this.record(user, 'recipe.sent', r, product.name);
+    if (r.status === 'active') return this.get(user, r.id);
     await this.notices.tell(user.tenantId, (await this.deciders(user.tenantId, r)).map((p) => p.id), { title: `The recipe of ${product.name} waits for approval`, detail: r.version > 1 ? `Version ${r.version}. See what changed before you decide.` : 'Its first recipe.', href: `/recipes/${r.id}`, email: true });
     return this.get(user, r.id);
   }
@@ -129,16 +129,20 @@ export class RecipesService {
     const { r, name } = await this.locked(user, id, async (m, x, product) => {
       if (x.status !== 'waiting') throw RecipeErrors.notWaiting();
       if (!(await this.mayDecide(user, x))) throw RecipeErrors.ownRecipe();
-      const now = new Date();
-      if (approve) {
-        await this.assertNoCircle(m, x, product.name);
-        await m.update(Recipe, { tenantId: user.tenantId, productId: x.productId, status: 'active' }, { status: 'retired', retiredBy: user.userId, retiredAt: now });
-      }
-      Object.assign(x, { status: approve ? 'active' : 'refused', decidedBy: user.userId, decidedAt: now, decisionNote: note || null });
+      if (approve) await this.assertNoCircle(m, x, product.name);
+      if (approve) await this.use(m, user, x, note);
+      else Object.assign(x, { status: 'refused', decidedBy: user.userId, decidedAt: new Date(), decisionNote: note || null });
     });
     await this.record(user, approve ? 'recipe.approved' : 'recipe.refused', r, name, note);
     if (r.createdBy !== user.userId) await this.notices.tell(user.tenantId, [r.createdBy], { title: `Your recipe of ${name} was ${approve ? 'approved' : 'refused'}`, detail: note || 'Production follows it from now on.', href: `/recipes/${id}` });
     return this.get(user, id);
+  }
+
+  /** Production follows this version from now on; the one before is kept as history. */
+  private async use(m: EntityManager, user: AuthUser, r: Recipe, note?: string): Promise<Recipe> {
+    const now = new Date();
+    await m.update(Recipe, { tenantId: user.tenantId, productId: r.productId, status: 'active' }, { status: 'retired', retiredBy: user.userId, retiredAt: now });
+    return Object.assign(r, { status: 'active' as const, decidedBy: user.userId, decidedAt: now, decisionNote: note || null });
   }
 
   async takeBack(user: AuthUser, id: string) {
@@ -181,12 +185,11 @@ export class RecipesService {
   }
 
   /**
-   * What was really used, against the recipe. Strict refuses use that needs a reason or a report. After two people counted the goods it isn't:
+   * What was really used, against the recipe. Strict refuses use that needs a reason. After two people counted the goods it isn't:
    * their count stands, so it is only noted and told.
    */
   async used(m: EntityManager, tenantId: string, plan: MaterialPlan, given: UsedMaterialDto[] | undefined, strict: boolean): Promise<MaterialPlan> {
     if (given?.some((g) => !plan.lines.some((l) => l.productId === g.productId))) throw ProductionErrors.notOnRecipe();
-    const reports = strict && (await this.settings.getOperational(tenantId)).lossReports;
     const goods = given?.length ? await this.goods(m, tenantId, given.map((g) => g.productId)) : new Map<string, Product>();
     const lines: MaterialPlan['lines'] = [];
     for (const l of plan.lines) {
@@ -195,10 +198,7 @@ export class RecipesService {
       if (g && used > 0) await this.stock.assertQuantity(tenantId, goods.get(l.productId)!, used);
       const room = round3((l.expected * plan.recipe.allowance) / 100);
       const off = Math.abs(round3(used - l.expected)) > room;
-      if (off && strict) {
-        if (reports && used > l.expected) throw ProductionErrors.reportExtra(l.name, l.unitCode, round3(l.expected + room));
-        if (!g?.reason) throw ProductionErrors.reasonNeeded(l.name, l.expected, l.unitCode);
-      }
+      if (off && strict && !g?.reason) throw ProductionErrors.reasonNeeded(l.name, l.expected, l.unitCode);
       lines.push({ ...l, used, off, reason: g?.reason || null });
     }
     if (lines.every((l) => l.used === 0)) throw ProductionErrors.nothingUsed();
@@ -236,7 +236,7 @@ export class RecipesService {
 
   private async mayDecide(user: AuthUser, r: Recipe): Promise<boolean> {
     if (!(await this.access.getAccess(user.tenantId, user.userId)).has('recipes.approve')) return false;
-    return r.createdBy !== user.userId || (await ownersOf(this.db, user.tenantId)).includes(user.userId);
+    return r.createdBy !== user.userId || (await ownersOf(this.db, user.tenantId)).includes(user.userId) || !(await needsSecond(this.db, user.tenantId, user.userId, 'routine'));
   }
 
   private async deciders(tenantId: string, r: Recipe): Promise<{ id: string; name: string }[]> {

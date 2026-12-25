@@ -1,13 +1,16 @@
 /**
  * tracking_links: the customer's own page for one shipment. It only shows, never changes anything, so the token is kept
  * as it is: every message carries the same address.
- * customer_messages: what a customer was told about a shipment, or why it didn't go. Each moment is told once; a person
- * may send again by hand.
+ * customer_messages: what a customer was told about a shipment, or why it didn't go. Each moment is told once by each way;
+ * where it is on the road can be told every so many minutes, and a person may send again by hand.
  */
 import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import type { UpdatesBy } from '../partners/entities/partner.entity';
 import type { UpdateMoment } from '../settings/entities/organisation-settings.entity';
+
+/** `where_now`: where it is, every so many minutes. */
+export type Told = UpdateMoment | 'where_now';
 
 @Entity('tracking_links')
 export class TrackingLink extends TenantBaseEntity {
@@ -18,16 +21,24 @@ export class TrackingLink extends TenantBaseEntity {
   @Index({ unique: true })
   @Column({ length: 43 })
   token: string;
+
+  /** Nobody hears any more every so many minutes where this one is: the customer or the office stopped it. */
+  @Column({ name: 'regular_off', default: false })
+  regularOff: boolean;
 }
 
 @Entity('customer_messages')
-@Index(['shipmentId', 'moment'], { unique: true, where: "moment <> 'by_hand'" })
+@Index(['shipmentId', 'moment', 'channel', 'turn'], { unique: true, where: "moment <> 'by_hand'" })
 export class CustomerMessage extends TenantBaseEntity {
   @Column({ name: 'shipment_id', type: 'uuid' })
   shipmentId: string;
 
   @Column({ length: 20 })
-  moment: UpdateMoment | 'by_hand';
+  moment: Told | 'by_hand';
+
+  /** Which one of the messages about where it is; 0 for everything told once. */
+  @Column({ type: 'int', default: 0 })
+  turn: number;
 
   @Column({ length: 10 })
   channel: UpdatesBy;
@@ -47,6 +58,13 @@ export class CustomerMessage extends TenantBaseEntity {
   /** The arrival time it named, to see later whether that changed much. */
   @Column({ name: 'told_arrives_at', type: 'timestamptz', nullable: true })
   toldArrivesAt: Date | null;
+
+  /** Where the vehicle was then. */
+  @Column({ type: 'double precision', nullable: true })
+  latitude: number | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitude: number | null;
 
   /** Null = Atlas, by itself. */
   @Column({ name: 'sent_by', type: 'uuid', nullable: true })

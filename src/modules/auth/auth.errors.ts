@@ -2,13 +2,11 @@
  * Every error the auth module can return, using Nest's built-in exceptions.
  * Each one has a specific code and message so the frontend can react to it.
  *
- * Nest sends them as: { "code": "EMAIL_ALREADY_REGISTERED", "message": "..." } with the HTTP status.
  *
  * INVALID_CREDENTIALS stays vague on purpose, so attackers can't learn which emails exist.
  */
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -17,8 +15,6 @@ import {
 } from '@nestjs/common';
 
 export const AuthErrors = {
-  emailAlreadyRegistered: () =>
-    new ConflictException({ code: 'EMAIL_ALREADY_REGISTERED', message: 'This email is already registered. Sign in or reset your password.' }),
 
   invalidCredentials: () => new UnauthorizedException({ code: 'INVALID_CREDENTIALS', message: 'Wrong email or password.' }),
 

@@ -5,6 +5,7 @@
  *
  * Every rule is one question to the database, $1 the business, $2 today (its own day), $3 its timezone.
  */
+import { DELIVERIES } from '../invoices/deliveries';
 import { TRIP_FUEL } from '../trips/fuel';
 import type { Area } from './warning.entity';
 
@@ -18,9 +19,8 @@ interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
 export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', cash: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-/** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count, a loss report or a count of a process). */
+/** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved in a process. */
 const BY_HAND = `m.tenant_id = $1 AND m.type::text = 'adjustment' AND m.quantity < 0
-  AND NOT EXISTS (SELECT 1 FROM stock_counts a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id) AND NOT EXISTS (SELECT 1 FROM loss_reports a WHERE a.tenant_id = $1 AND a.adjustment_id = m.source_id)
   AND NOT EXISTS (SELECT 1 FROM process_counts a WHERE a.tenant_id = $1 AND a.record_id = m.source_id)`;
 
 /** A step's usual time: what it took before in the same process, else what the process says. */
@@ -110,7 +110,7 @@ export const RULES: Rule[] = [
             JOIN locations l ON l.id = x.location_id AND l.tenant_id = $1 WHERE x.n >= 4 AND x.n >= x.all_n * 0.8`,
     hit: (r) => ({
       key: `one-hand:${r.id}`, tone: 'warn', branchId: r.branch, aboutUserId: r.who, title: `${r.n === r.all ? 'All' : r.n + ' of the'} ${r.all} losses at ${r.name} were written down by one person.`, why: 'In the last 30 days. That may simply be their job, but then nobody else has looked.',
-      next: 'Let a second person look at every loss: Settings, Theft protection.', href: '/goods-matching', needs: ['chain.view'],
+      next: 'Let a second person look at every loss: count goods in a process.', href: '/goods-matching', needs: ['chain.view'],
     }),
   },
   {
@@ -120,7 +120,7 @@ export const RULES: Rule[] = [
            WHERE m.tenant_id = $1 AND m.type::text = 'reversal' AND m.quantity < 0 AND m.occurred_at > $2::date - 30 AND $3::text IS NOT NULL GROUP BY l.id HAVING count(DISTINCT m.source_id) >= 3`,
     hit: (r) => ({
       key: `voided:${r.id}`, tone: 'warn', branchId: r.branch, title: `${r.n} records of goods coming in were cancelled at ${r.name}.`, why: 'In the last 30 days. Each one took goods out of stock again after they were recorded.',
-      next: 'Check that those goods really never came in.', href: '/goods-receipts', needs: ['chain.view', 'inventory.view'],
+      next: 'Check that those goods really never came in.', href: '/goods-matching', needs: ['chain.view', 'inventory.view'],
     }),
   },
   {
@@ -129,9 +129,11 @@ export const RULES: Rule[] = [
     sql: `SELECT count(*)::int AS n, sum(x.amount)::float8 AS amount FROM (
              SELECT o.id, sum(greatest(l.quantity_delivered - coalesce((SELECT sum(i.quantity) FROM sales_invoice_lines i JOIN sales_invoices s ON s.id = i.invoice_id AND s.status <> 'void' WHERE i.order_line_id = l.id), 0), 0) * l.unit_price) AS amount
                FROM orders o JOIN order_lines l ON l.order_id = o.id WHERE o.tenant_id = $1 AND o.status::text NOT IN ('draft', 'cancelled') AND l.quantity_delivered > 0 AND o.order_date < $2::date - 3 AND $3::text IS NOT NULL
-                AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id) x WHERE x.amount > 0 HAVING count(*) > 0`,
+                AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id
+             UNION ALL
+             SELECT d.id, d.left_over FROM (${DELIVERIES} AND s.status::text = 'delivered') d WHERE d.customer_partner_id IS NOT NULL AND d.day < $2::date - 3 AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1)) x WHERE x.amount > 0 HAVING count(*) > 0`,
     hit: (r, { cash, num }) => ({
-      key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order' : 'orders'} from more than 3 days ago with goods the customer has, and no invoice.`, next: 'Make the invoices: they are listed under Invoices, To invoice.', href: '/invoices', needs: ['invoices.view', 'private.prices'],
+      key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order or delivery' : 'orders and deliveries'} from more than 3 days ago, finished and without an invoice.`, next: 'Make the invoices: they are listed under Invoices, Not invoiced yet.', href: '/invoices?show=to-invoice', needs: ['invoices.view', 'private.prices'],
     }),
   },
   {
@@ -139,7 +141,7 @@ export const RULES: Rule[] = [
     sql: `SELECT count(DISTINCT coalesce(driver_id::text, carrier))::int AS n, sum(collected)::float8 AS amount, extract(day FROM now() - min(created_at))::int AS days FROM cash_collections
           WHERE tenant_id = $1 AND status = 'driver' AND method = 'cash' AND created_at < $2::date - 1 AND $3::text IS NOT NULL HAVING count(*) > 0`,
     hit: (r, { cash }) => ({
-      key: 'cash-held', tone: 'warn', title: `${cash(r.amount)} collected at the door is not given in yet.`, why: `${r.n === 1 ? 'One driver holds' : `${r.n} drivers hold`} it, the oldest for ${r.days} days.`, next: 'Ask for it when they are back, and count it with a second person.',
+      key: 'cash-held', tone: 'warn', title: `${cash(r.amount)} collected at the door is not given in yet.`, why: `${r.n === 1 ? 'One driver holds' : `${r.n} drivers hold`} it, the oldest for ${r.days} days.`, next: 'Ask for it when they are back, and count it.',
       href: '/today/cash', needs: ['cash.view', 'private.prices'],
     }),
   },

@@ -21,6 +21,15 @@ describe('features', () => {
     }
   });
 
+  it('a feature is of one kind in its pack, or shared by all of them', () => {
+    for (const pack of ['logistics', 'supply_chain']) {
+      const own = MODELS.filter((m) => m.pack === pack).flatMap((m) => m.features.filter((f) => !f.shared).map((f) => f.key));
+      expect(own).toEqual([...new Set(own)]);
+      const always = new Set(MODELS.filter((m) => m.pack === pack).flatMap((m) => m.always));
+      expect(own.filter((k) => always.has(k))).toEqual([]);
+    }
+  });
+
   it('adds the packs together, each feature once', () => {
     const on = featuresOn({ packs: [LOGISTICS, SUPPLY], plan: null, own: {} });
     expect([...on].sort()).toEqual([...new Set([...LOGISTICS, ...SUPPLY])].sort());
@@ -40,15 +49,15 @@ describe('features', () => {
   });
 
   it('brings what a feature needs, all the way down', () => {
-    const c = { packs: [], plan: null, own: { transfers: true } };
-    expect(featuresOn(c)).toEqual(['products', 'locations', 'inventory', 'transfers']);
+    const c = { packs: [], plan: null, own: { production: true } };
+    expect(featuresOn(c)).toEqual(['products', 'locations', 'inventory', 'production']);
     expect(why(c, 'products')).toMatchObject({ on: true, why: 'needed' });
   });
 
   it('switching off a feature takes what needs it with it', () => {
     const c = { packs: [SUPPLY], plan: null, own: { products: false } };
     const on = featuresOn(c);
-    for (const k of ['products', 'inventory', 'transfers', 'orders']) expect(on).not.toContain(k);
+    for (const k of ['products', 'inventory', 'orders']) expect(on).not.toContain(k);
     expect(why(c, 'inventory')).toMatchObject({ on: false, why: 'needs' });
   });
 

@@ -19,7 +19,8 @@ import { DeliveryUpdatesService, RETRY } from './delivery-updates.service';
 export class DeliveryUpdatesModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly arrivals: ArrivalsService, private readonly updates: DeliveryUpdatesService) {}
 
-  onModuleInit() {
+  async onModuleInit() {
+    await this.updates.severalWays();
     // Works out arrival times again, then tells customers what is due. Each message is taken once.
     this.jobs.every('deliveries.updates', 60_000, async () => {
       await this.arrivals.refresh();

@@ -2,7 +2,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
-import { AdjustmentType, ReceiptStatus } from '../entities/documents.entity';
+import { AdjustmentType } from '../entities/documents.entity';
 import { MovementType } from '../entities/stock.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -28,7 +28,7 @@ export class IncomingLineDto {
   @ApiProperty({ example: 100 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' })
   quantity: number;
 
-  @ApiPropertyOptional({ example: 850, description: 'What one unit cost. Left out when changing a draft: stays as it was' })
+  @ApiPropertyOptional({ example: 850, description: 'What one unit cost.' })
   @IsOptional() @IsNumber({ maxDecimalPlaces: 4 }) @Min(0, { message: "A cost can't be below zero." })
   unitCost?: number;
 
@@ -70,46 +70,6 @@ export class CreateReceiptDto {
   lines: IncomingLineDto[];
 }
 
-/** Draft only. `lines`, if sent, replaces all lines. */
-export class UpdateReceiptDto {
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  locationId?: string;
-
-  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsUUID()
-  supplierPartnerId?: string | null;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
-  reference?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsDateString(date)
-  receivedAt?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
-  note?: string;
-
-  @ApiPropertyOptional({ type: [IncomingLineDto] })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Add at least one line.' }) @ArrayMaxSize(MAX_LINES)
-  @ValidateNested({ each: true }) @Type(() => IncomingLineDto)
-  lines?: IncomingLineDto[];
-}
-
-export class VoidReceiptDto {
-  @ApiPropertyOptional({ example: 'Entered against the wrong warehouse' })
-  @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
-  reason?: string;
-}
-
-export class ListReceiptsQuery extends Paging {
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  locationId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  supplierPartnerId?: string;
-
-  @ApiPropertyOptional({ enum: ReceiptStatus }) @IsOptional() @IsEnum(ReceiptStatus)
-  status?: ReceiptStatus;
-}
-
 // -------------------------------------------------------------- adjustments
 
 export class AdjustmentLineDto {
@@ -129,6 +89,18 @@ export class AdjustmentLineDto {
   countedQuantity?: number;
 }
 
+/** One product at one warehouse, for a business without processes. */
+export class PutRightDto extends AdjustmentLineDto {
+  @ApiProperty() @IsUUID()
+  locationId: string;
+
+  @ApiProperty({ enum: [AdjustmentType.COUNT, AdjustmentType.DAMAGE, AdjustmentType.LOSS] }) @IsIn([AdjustmentType.COUNT, AdjustmentType.DAMAGE, AdjustmentType.LOSS], { message: 'type must be count, damage or loss.' })
+  type: AdjustmentType;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
+  note?: string;
+}
+
 export class CreateAdjustmentDto {
   @ApiProperty() @IsUUID()
   locationId: string;
@@ -139,7 +111,7 @@ export class CreateAdjustmentDto {
   })
   type: AdjustmentType;
 
-  @ApiPropertyOptional({ description: 'From GET /adjustment-reasons (required; checked by the service)' })
+  @ApiPropertyOptional({ description: 'Required; checked by the service' })
   @IsOptional() @IsUUID()
   reasonId?: string;
 
@@ -163,28 +135,6 @@ export class OpeningBalancesDto {
   @IsArray() @ArrayMinSize(1, { message: 'Add at least one line.' }) @ArrayMaxSize(1000)
   @ValidateNested({ each: true }) @Type(() => IncomingLineDto)
   lines: IncomingLineDto[];
-}
-
-export class ListAdjustmentsQuery extends Paging {
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  locationId?: string;
-
-  @ApiPropertyOptional({ enum: AdjustmentType }) @IsOptional() @IsEnum(AdjustmentType)
-  type?: AdjustmentType;
-}
-
-export class CreateReasonDto {
-  @ApiProperty({ example: 'Rodent damage' })
-  @IsString() @IsNotEmpty({ message: 'Name is required.' }) @MaxLength(80) @Transform(trim)
-  name: string;
-}
-
-export class UpdateReasonDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() @MaxLength(80) @Transform(trim)
-  name?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsBoolean()
-  isActive?: boolean;
 }
 
 // -------------------------------------------------------------------- reads
@@ -266,11 +216,6 @@ export class RecallDto {
   @ApiProperty({ example: 'Supplier recall notice 12/2026' })
   @IsString() @IsNotEmpty({ message: 'Give a reason for the recall.' }) @MaxLength(500) @Transform(trim)
   reason: string;
-}
-
-export class VerifyQuery {
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  locationId?: string;
 }
 
 export class StockOverviewQuery {

@@ -1,7 +1,7 @@
 /**
  * Unit tests for SettingsService, with small in-memory repositories instead of Postgres.
  */
-import { SAFETY_ITEMS } from './entities/organisation-settings.entity';
+import { SAFETY_ITEMS, BORDER_PAPERS } from './entities/organisation-settings.entity';
 import { HttpException } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -41,7 +41,7 @@ async function expectError(promise: Promise<unknown>, code: string) {
   expect((err as HttpException).getResponse()).toMatchObject({ code });
 }
 
-const TRIP_DEFAULTS = { safetyCheck: false, safetyItems: SAFETY_ITEMS, sealTrucks: false, freeWaitMinutes: 60, waitPrice: 0, fuelExtraPercent: 25, returnKm: 50, eveningSummary: false, eveningAt: 19 };
+const TRIP_DEFAULTS = { safetyCheck: false, safetyItems: SAFETY_ITEMS, sealTrucks: false, countTwice: false, borderPapers: BORDER_PAPERS, freeWaitMinutes: 60, waitPrice: 0, fuelExtraPercent: 25, returnKm: 50, eveningSummary: false, eveningAt: 19 };
 
 describe('SettingsService', () => {
   let org: FakeRepo;
@@ -106,7 +106,7 @@ describe('SettingsService', () => {
 
     it('merges nested settings instead of wiping them', async () => {
       const s = await service.updateOrganisation(owner, { settings: { allowBackorders: true, allowNegativeStock: undefined } });
-      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'signature', deliveryLinkHours: 48, lostSignalHours: 2, stopMinutes: 30, offRouteKm: 2, askDriverMinutes: 10, tellArrivals: true, deliveriesUntil: 18, ...TRIP_DEFAULTS, feeFrom: 'client', checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, countStagesApart: false, pickChecker: false, repickMinutes: 30, supervisorAfter: 0, lossReports: false, lossPhoto: false, lossWitness: false, lossOutside: false, surpriseCounts: 0, surpriseProducts: 5, fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: 'email', customerUpdatesWhen: ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] });
+      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'signature', deliveryLinkHours: 48, lostSignalHours: 2, stopMinutes: 30, offRouteKm: 2, askDriverMinutes: 10, tellArrivals: true, deliveriesUntil: 18, ...TRIP_DEFAULTS, feeFrom: 'client', teamSize: null, approvals: 'auto', cashSecondCountFrom: 0, fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: ['email'], customerUpdatesWhen: ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'], customerUpdatesEvery: 0 });
     });
   });
 

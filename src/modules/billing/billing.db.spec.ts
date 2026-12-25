@@ -89,6 +89,12 @@ describe('Billing', () => {
       expect((await next()).total).toBe(2000); // in its pack, but its plan holds it back
       await db.getRepository(Plan).update(b.plan!.id, { features: ['fleet', 'reports'] });
       expect((await next()).total).toBe(0);
+      // A pack it asked for later: paid for as long as it has it.
+      const extra = await db.getRepository(SectorPack).save({ name: `Extra ${b.name}`, key: 'logistics', features: [] } as unknown as SectorPack);
+      await db.getRepository(TenantSetup).update(b.id, { limits: { extras: ['pack:logistics'], prices: { 'pack:logistics': 700 } } });
+      expect((await next()).total).toBe(0);
+      await db.getRepository(TenantSetup).update(b.id, { packIds: [extra.id] });
+      expect((await next())).toMatchObject({ total: 700 });
     });
 
     it('charges the plan, extras and tax, moves the date on, and emails the owner once', async () => {

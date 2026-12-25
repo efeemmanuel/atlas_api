@@ -1,16 +1,14 @@
 /** Goods of a process against a real Postgres database (atlas_test_goods). Receipts, production, transfers, orders, shipments and adjustments are the real services. */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
-import { FileFormatParam } from '../../common/bulk/bulk-routes';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { User } from '../auth/entities/user.entity';
 import { Driver } from '../drivers/entities/driver.entity';
-import { ChainViewService } from '../custody/chain-view.service';
-import { Handover } from '../custody/handover.entity';
 import { AdjustmentsService } from '../inventory/adjustments.service';
-import { AdjustmentReason, AdjustmentType, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine } from '../inventory/entities/documents.entity';
+import { AdjustmentReason, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine } from '../inventory/entities/documents.entity';
 import { Batch, StockBalance, StockMovement } from '../inventory/entities/stock.entity';
 import { ReceiptsService } from '../inventory/receipts.service';
 import { StockQueriesService } from '../inventory/stock-queries.service';
@@ -48,7 +46,7 @@ import { RunsService } from './runs.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { WatchService } from './watch.service';
 import { MatchingScope } from '../matching/matching.dto';
-import { MatchingService, Sum } from '../matching/matching.service';
+import { MatchingService } from '../matching/matching.service';
 
 jest.setTimeout(180_000);
 const T = randomUUID(), OTHER = randomUUID(), LAG = randomUUID(), ABJ = randomUUID();
@@ -58,18 +56,18 @@ const ada = { userId: randomUUID(), tenantId: T, email: 'ada@ezefoods.example.co
 const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
 
 describe('Goods of a process (real database)', () => {
-  let db: DataSource, matching: MatchingService, view: ChainViewService;
+  let db: DataSource, matching: MatchingService;
   let production: ProductionService, receipts: ReceiptsService, adjustments: AdjustmentsService, transfers: TransfersService, orders: OrdersService, shipments: ShipmentsService;
-  let milk: Product, rice: Product, pudding: Product, lagos: Location, ikeja: Location, abuja: Location, customer: Partner, reasons: Record<string, string>;
+  let milk: Product, rice: Product, pudding: Product, lagos: Location, ikeja: Location, abuja: Location, customer: Partner;
   let scope: 'all' | string[] = 'all';
   let logistics = false, runs: RunsService, goods: GoodsService, processId: string, tunde: any, bisi: any, halima: any, held: Map<string, Map<string, 'all' | string[]>>;
   const told: { to: string[]; title: string }[] = [];
   const audit = { record: jest.fn() } as unknown as AuditService;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_goods', [
+    db = await openTestDb('atlas_test_goods', [...WAYBILL_ENTITIES, 
       Role, RoleAssignment, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, Branch, Vehicle, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent, ProcessCount, ProcessGoods,
-      User, Driver, Handover, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
+      User, Driver, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const products = {
@@ -86,15 +84,14 @@ describe('Goods of a process (real database)', () => {
     const sequences = new SequencesService(db);
     const stock = new StockService(products, r(Batch), audit);
     const queries = new StockQueriesService(db, r(StockMovement), r(Batch), locations, products);
-    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit, new RecipesService(db, products, stock, settings, {} as any, {} as any, audit, { add: async () => undefined } as any));
+    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit, new RecipesService(db, products, stock, {} as any, {} as any, audit, { add: async () => undefined } as any));
     receipts = new ReceiptsService(db, r(GoodsReceipt), r(GoodsReceiptLine), stock, locations, partners, sequences, audit);
     adjustments = new AdjustmentsService(db, r(StockAdjustment), r(StockAdjustmentLine), r(AdjustmentReason), stock, locations, products, sequences, audit);
-    transfers = new TransfersService(db, r(Transfer), r(TransferLine), stock, queries, locations, products, sequences, audit);
+    transfers = new TransfersService(stock, locations, products, sequences);
     orders = new OrdersService(db, r(Order), r(OrderLine), r(OrderStatusHistory), r(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, partners, products, locations, settings, sequences, audit, noDiscounts);
-    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), orders, transfers, crew, crew, stock, locations, settings, sequences, audit, { tell: async () => undefined } as any);
+    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), orders, crew, crew, stock, locations, settings, sequences, audit, { tell: async () => undefined } as any);
     const access = { requireScope: async () => scope, getAccess: async () => new Map([['drivers.view', 'all']]) } as any;
     matching = new MatchingService(db, access, products, settings, audit);
-    view = new ChainViewService(db);
 
     const product = (sku: string, name: string, extra: object) => db.getRepository(Product).save({ tenantId: T, sku, name, unitCode: 'CTN', ...extra } as any) as any;
     milk = await product('MILK', 'Peak Milk 24x170g', { isBatchTracked: true, hasExpiry: true });
@@ -106,7 +103,6 @@ describe('Goods of a process (real database)', () => {
     customer = await db.getRepository(Partner).save({ tenantId: T, code: 'CUS-00001', name: 'Mama Ngozi Stores', type: 'business' as any, isCustomer: true, status: 'active' as any });
     await db.getRepository(PartnerAddress).save({ tenantId: T, partnerId: customer.id, type: AddressType.DELIVERY, line1: '12 Market Road', city: 'Ikeja', state: 'Lagos', country: 'NG', isDefault: true });
     await db.getRepository(User).save({ id: ada.userId, tenantId: T, email: ada.email, fullName: 'Ada Eze', passwordHash: 'x' } as any);
-    reasons = Object.fromEntries((await adjustments.listReasons(T)).map((x) => [x.name, x.id]));
   });
   afterAll(() => db?.destroy());
 
@@ -136,7 +132,7 @@ describe('Goods of a process (real database)', () => {
 
   beforeAll(async () => {
     const r = (e: any) => db.getRepository<any>(e);
-    await r(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+    await r(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: { approvals: 'all' } as any });
     for (const moduleKey of MODULE_KEYS) await r(TenantModule).save({ tenantId: T, moduleKey, enabled: true });
     for (const [id, name, c] of [[LAG, 'Lagos', 'LOS'], [ABJ, 'Abuja', 'ABJ']]) await r(Branch).save({ id, tenantId: T, name, code: c, status: 'active' });
     const admin = await r(Role).save({ tenantId: T, name: 'Administrator', isSystem: true });
@@ -150,7 +146,7 @@ describe('Goods of a process (real database)', () => {
     const access: any = { getAccess: async (_t: string, u: string) => held.get(u), requireScope: async (u: any, p: string) => { const s = held.get(u.userId)!.get(p); if (!s) throw Error(`no ${p}`); return s; } };
     const settings: any = { isModuleEnabled: async (_t: string, key: string) => key !== 'shipments' || logistics };
     const sequences = new SequencesService(db);
-    const processes = new ProcessesService(db, settings, sequences, audit);
+    const processes = new ProcessesService(db, sequences, audit);
     runs = new RunsService(db, access, settings, sequences, audit, { get: () => '' } as any, new PlansService(db, access, settings, { plan: async () => null } as any), processes);
     const stock = (production as any).stock;
     goods = new GoodsService(db, runs, access, settings, stock, receipts, production, transfers, shipments, adjustments, { tell: async (_t: string, to: string[], what: any) => { if (to.length) told.push({ to, title: what.title }); } } as any);
@@ -158,6 +154,34 @@ describe('Goods of a process (real database)', () => {
     await processes.decide(tunde, p.id, p.versions[0].id, true, null);
     processId = p.id;
     await expect(processes.create(ada, { name: 'Wrong way round', steps: [{ name: 'Out', goods: 'out' }, { name: 'In', goods: 'in' }] })).rejects.toMatchObject(code('GOODS_FIRST'));
+  });
+
+  it('in a small team only a count that differs waits', async () => {
+    const level = (approvals: string) => db.query(`UPDATE organisation_settings SET settings = jsonb_build_object('approvals', $1::text)`, [approvals]);
+    held.set(halima.userId, new Map([['processes.view', 'all'], ['processes.count', 'all']])); // counts, and nothing else
+    await level('important');
+    try {
+      let r = await draft(100);
+      expect(r.status).toBe('running'); // nobody has to open it
+      const before = await onHand(lagos);
+      r = await count(r, 100, halima);
+      expect(r.counting!.sheets[0]).toMatchObject({ status: 'approved', matched: true, approvedBy: null });
+      expect(await onHand(lagos)).toBe(before + 100);
+      r = await count(r, 99, halima);
+      expect(r.counting!.sheets.at(-1)).toMatchObject({ status: 'counted' });
+      expect(await onHand(lagos)).toBe(before + 100);
+      const c = (await runs.get(ada, r.id, 'all')).counting!.sheets.at(-1)!;
+      await goods.approve(tunde, r.id, c.id, { gapReason: 'Torn bag', payer: 'business' } as any);
+      expect(await onHand(lagos)).toBe(before + 99);
+      await db.query('DELETE FROM process_goods WHERE run_id = $1', [r.id]);
+      await db.query('DELETE FROM process_counts WHERE run_id = $1', [r.id]);
+      await db.query(`UPDATE process_runs SET status = 'cancelled' WHERE id = $1`, [r.id]);
+    } finally {
+      await level('all');
+      held.set(halima.userId, new Map([['processes.view', 'all']]));
+      await db.query(`TRUNCATE stock_movements, stock_balances, goods_receipts, stock_adjustments CASCADE`);
+      told.length = 0;
+    }
   });
 
   it('the whole way: in, counted, moved, ordered, out, and what is missing', async () => {
@@ -306,8 +330,7 @@ describe('Goods of a process (real database)', () => {
     let r = await opened(5, { comesFrom: 'stock' });
     r = await count(r, 5);
     await expect(agree(r)).rejects.toMatchObject(code('NOT_IN_STOCK'));
-    const g = await receipts.create(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 7 }] } as any);
-    await receipts.post(ada, g.id);
+    await receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 7 }] } as any);
     const had = await onHand(lagos);
     r = await agree(await runs.get(ada, r.id, 'all'));
     expect(await onHand(lagos)).toBe(had);

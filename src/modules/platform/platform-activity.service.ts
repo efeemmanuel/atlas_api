@@ -4,10 +4,10 @@
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
-import { findModel, MODULES } from '../settings/catalog';
+import { modelNames, MODULES } from '../settings/catalog';
 import { extraName } from '../settings/extras';
 import { ACTIVITY_KINDS, ActivityFilters, ActivityQuery, ExportActivityQuery } from './dto/platform.dto';
 import { inWords, sentence } from './activity-words';
@@ -188,13 +188,13 @@ const feature = (key: string) => MODULES.find((m) => m.key === key)?.name ?? key
 function setupChanges(before: Json, after: Json, names: Map<string, string>): Change[] {
   const packs = (s: Json) => (s.packIds ?? []).map((id: string) => names.get(id) ?? 'A deleted pack');
   const plan = (s: Json) => (s.planId ? (names.get(s.planId) ?? 'A deleted plan') : 'No plan');
-  const model = (s: Json) => findModel(s.model)?.name ?? 'None';
+  const models = (s: Json) => modelNames(s.models ?? (s.model ? [s.model] : [])); // one only, in older entries
   const turned = (s: Json, on: boolean) => Object.entries(s.features ?? {}).filter(([, v]) => v === on).map(([k]) => feature(k));
   const own = (s: Json, k: string, none: string) => (!(k in (s.limits ?? {})) ? 'As its plan' : s.limits[k] === null ? none : Array.isArray(s.limits[k]) ? s.limits[k].map((x: string) => extraName(`${k === 'themes' ? 'theme' : 'scene'}:${x}`)).join(', ') || 'None' : show(s.limits[k]));
   const limits = [['maxUsers', 'No limit'], ['maxBranches', 'No limit'], ['price', 'None'], ['themes', 'All'], ['scenePacks', 'All']] as const;
   return [
     ...lists('Sector packs', packs(before), packs(after)),
-    ...(same(before.model ?? null, after.model ?? null) ? [] : [{ label: 'Business model', from: model(before), to: model(after) }]),
+    ...lists('Kind of business', models(before), models(after)),
     ...(same(before.planId, after.planId) ? [] : [{ label: 'Plan', from: plan(before), to: plan(after) }]),
     ...limits.filter(([k]) => own(before, k, '') !== own(after, k, '')).map(([k, none]) => ({ label: label(k), from: own(before, k, none), to: own(after, k, none) })),
     ...lists('Paid extras', (before.limits?.extras ?? []).map(extraName), (after.limits?.extras ?? []).map(extraName)),

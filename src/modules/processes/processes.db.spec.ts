@@ -17,11 +17,9 @@ import { MODULE_KEYS } from '../settings/catalog';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
-import { Transfer, TransferLine } from '../transfers/transfer.entity';
 import { StepAction, StepDto } from './process.dto';
 import { LinkType, MOMENT_KEYS, Process, ProcessRun, ProcessRunEvent, ProcessRunLink, ProcessRunStep, ProcessVersion } from './process.entity';
 import { ProcessCount, ProcessGoods } from './goods.entity';
-import { Handover, HandoverStage, HandoverStatus } from '../custody/handover.entity';
 import { DayTotal } from '../facts/facts.entity';
 import { Batch, StockBalance } from '../inventory/entities/stock.entity';
 import { Recipe } from '../production/recipe.entity';
@@ -75,10 +73,10 @@ describe('Processes (real database)', () => {
   const link = (recordType: LinkType, recordId: string) => ({ recordType, recordId });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_processes', [ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, PlatformAdmin, Branch, Location, Product, Order, OrderLine, Shipment, ShipmentLine, Transfer, TransferLine, GoodsReceipt, GoodsReceiptLine, ProductionReceipt, Handover, DayTotal, Batch, StockBalance, Recipe, Vehicle, OrganisationSettings, TenantModule, TenantSequence, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]);
+    db = await openTestDb('atlas_test_processes', [ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, PlatformAdmin, Branch, Location, Product, Order, OrderLine, Shipment, ShipmentLine, GoodsReceipt, GoodsReceiptLine, ProductionReceipt, DayTotal, Batch, StockBalance, Recipe, Vehicle, OrganisationSettings, TenantModule, TenantSequence, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
-      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: { approvals: 'all' } as any });
       for (const moduleKey of name === 'Eze Foods' ? MODULE_KEYS : ['shipments', 'fleet']) await repo(TenantModule).save({ tenantId: t.id, moduleKey, enabled: true });
       if (T) OTHER = t.id;
       else T = t.id;
@@ -89,13 +87,13 @@ describe('Processes (real database)', () => {
     [amaka, kemi, stranger] = [await person(T, 'Amaka Eze'), await person(T, 'Kemi Ade'), await person(OTHER, 'Bola Okoro')];
     const settings: any = { isModuleEnabled: async (t: string, k: string) => t === T || ['shipments', 'fleet'].includes(k) };
     const log: any = { record: async (e: any) => audit.push(e.action) };
-    processes = new ProcessesService(db, settings, new SequencesService(db), log);
+    processes = new ProcessesService(db, new SequencesService(db), log);
     const access: any = { getAccess: async () => scopes, requireScope: async (_u: any, p: string) => scopes.get(p) };
-    const recipes = new RecipesService(db, { findUnit: async () => ({ allowsDecimals: true }) } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const recipes = new RecipesService(db, { findUnit: async () => ({ allowsDecimals: true }) } as any, {} as any, {} as any, {} as any, {} as any, {} as any);
     runs = new RunsService(db, access, settings, new SequencesService(db), log, { get: () => 'https://atlas.example.com/' } as any, new PlansService(db, access, settings, recipes), processes);
   });
   beforeEach(() => {
-    scopes = new Map(['processes.view', 'processes.start', 'orders.view', 'shipments.view', 'transfers.view', 'inventory.view', 'production.view'].map((k) => [k, 'all']));
+    scopes = new Map(['processes.view', 'processes.start', 'orders.view', 'shipments.view', 'inventory.view', 'production.view'].map((k) => [k, 'all']));
     audit.length = 0;
   });
   afterAll(() => db?.destroy());
@@ -248,27 +246,19 @@ describe('Processes (real database)', () => {
     expect(r.vehicles).toEqual({ planned: 1, actual: 2 });
   });
 
-  it('receipts, production and transfers count too; drafts and voided ones do not', async () => {
-    const p = await ready([step('Made', { doneWhen: 'goods_made', needsCheck: true }), step('In stock', { doneWhen: 'goods_received' }), step('Left', { doneWhen: 'transfer_sent' }), step('Arrived', { doneWhen: 'transfer_received' })]);
+  it('production counts too, a voided one does not; a step that waits for a record can still be ended by hand, with a note', async () => {
+    const p = await ready([step('Made', { doneWhen: 'goods_made', needsCheck: true }), step('Left', { doneWhen: 'goods_left' })]);
     const made = await repo(ProductionReceipt).save({ tenantId: T, number: `PRD-${++n}`, locationId: LAGOS, branchId: LAGOS, productId: rice, quantity: 60, producedAt: '2026-12-01', status: 'voided' });
-    const grn = await repo(GoodsReceipt).save({ tenantId: T, number: `GRN-${++n}`, locationId: LAGOS, branchId: LAGOS, receivedAt: '2026-12-01' });
-    await repo(GoodsReceiptLine).save({ tenantId: T, receiptId: grn.id, lineNumber: 1, productId: rice, quantity: 60 });
-    const trf = await repo(Transfer).save({ tenantId: T, number: `TRF-${++n}`, sourceLocationId: LAGOS, destinationLocationId: KANO, sourceBranchId: LAGOS, destinationBranchId: KANO });
-    await repo(TransferLine).save({ tenantId: T, transferId: trf.id, lineNumber: 1, productId: rice, quantityRequested: 10 });
-    let r = await start(p.id, { goods: [{ productId: rice, planned: 50 }, { productId: rice, planned: 10 }], links: [link('production', made.id), link('goods_receipt', grn.id), link('transfer', trf.id)] });
-    expect(states(r)).toEqual(['active', 'waiting', 'waiting', 'waiting']);
-    expect(r.goods).toMatchObject([{ planned: 60, made: 0, received: 0 }]);
+    let r = await start(p.id, { goods: [{ productId: rice, planned: 50 }, { productId: rice, planned: 10 }], links: [link('production', made.id)] });
+    expect(states(r)).toEqual(['active', 'waiting']);
+    expect(r.goods).toMatchObject([{ planned: 60, made: 0 }]);
     await repo(ProductionReceipt).update(made.id, { status: 'posted' });
-    await repo(GoodsReceipt).update(grn.id, { status: 'posted', postedAt: new Date() });
-    await repo(Transfer).update(trf.id, { status: 'dispatched', dispatchedAt: new Date() });
-    await repo(TransferLine).update({ transferId: trf.id }, { quantityDispatched: 10 });
     r = await look(r);
-    expect(states(r)).toEqual(['checking', 'done', 'done', 'waiting']);
-    expect(r.goods).toMatchObject([{ made: 60, received: 60, left: 10 }]);
+    expect(states(r)).toEqual(['checking', 'waiting']);
+    expect(r.goods).toMatchObject([{ made: 60 }]);
     r = await act(r, 0, 'check', undefined, kemi);
-    expect(states(r)).toEqual(['done', 'done', 'done', 'active']);
-    await expect(act(r, 3, 'done')).rejects.toMatchObject(code('NOTE_REQUIRED'));
-    expect((await act(r, 3, 'done', 'Seen on the phone')).status).toBe('done');
+    await expect(act(r, 1, 'done')).rejects.toMatchObject(code('NOTE_REQUIRED'));
+    expect((await act(r, 1, 'done', 'Seen on the phone')).status).toBe('done');
   });
 
   it('only records this person may see can be linked, once', async () => {
@@ -339,7 +329,7 @@ describe('Processes (real database)', () => {
   describe('plans', () => {
     const inDays = (d: number) => new Date(Date.now() + 3_600_000 + d * 86_400_000).toISOString().slice(0, 10); // Lagos
     let oil: string, palm: string, store: string;
-    const all = ['inventory.view', 'recipes.view', 'vehicles.view', 'private.costs', 'private.prices', 'handovers.make'];
+    const all = ['inventory.view', 'recipes.view', 'vehicles.view', 'private.costs', 'private.prices'];
     const see = () => all.forEach((k) => scopes.set(k, 'all'));
     const make = (quantity: number, more: object = {}) => ({ template: 'make_and_ship', branchId: LAGOS, goods: [{ productId: oil, planned: quantity }], ...more });
 
@@ -429,20 +419,14 @@ describe('Processes (real database)', () => {
       await expect(runs.change(amaka, x.id, { title: 'Again' }, 'all')).rejects.toMatchObject(code('RUN_ENDED'));
     });
 
-    it('made means all of it, and goods two people still count come in by themselves', async () => {
+    it('made means all of it', async () => {
       see();
       let r = await start((await ready([step('Made', { doneWhen: 'goods_made' })])).id, { goods: [{ productId: oil, planned: 100 }] });
       const made = async (quantity: number) => repo(ProductionReceipt).save({ tenantId: T, number: `PRD-${++n}`, locationId: store, branchId: LAGOS, productId: oil, quantity, producedAt: '2026-12-01', status: 'posted' });
       r = await runs.link(amaka, r.id, link('production', (await made(60)).id), 'all');
       expect([r.status, r.goods[0].made]).toEqual(['running', 60]);
       expect((await runs.needs(amaka, r.id, 'all'))!.materials).toMatchObject([{ needed: 4000 }]); // for the 40 still to make
-      const h = await repo(Handover).save({ tenantId: T, number: `HND-${++n}`, stage: HandoverStage.PRODUCTION, branchId: LAGOS, locationId: store, lines: [], makerId: amaka.userId });
-      const loading = await repo(Handover).save({ tenantId: T, number: `HND-${++n}`, stage: HandoverStage.SHIPMENT_LOADING, branchId: LAGOS, sourceId: LAGOS, lines: [], makerId: amaka.userId });
-      await expect(runs.link(amaka, r.id, link('handover', loading.id), 'all')).rejects.toMatchObject(code('RECORD_NOT_FOUND'));
-      r = await runs.link(amaka, r.id, link('handover', h.id), 'all');
-      expect(r.status).toBe('running');
-      await repo(Handover).update(h.id, { status: HandoverStatus.CONFIRMED, resultId: (await made(40)).id });
-      r = await look(r);
+      r = await runs.link(amaka, r.id, link('production', (await made(40)).id), 'all');
       expect([r.status, r.goods[0].made]).toEqual(['done', 100]);
       expect(await runs.needs(amaka, r.id, 'all')).toBeNull();
     });

@@ -2,6 +2,7 @@
  * Goods matching against a real Postgres database (atlas_test_matching). Production, receipts, transfers, orders, shipments and adjustments are the real services,
  * with losses planted at every place goods can go missing.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -11,7 +12,6 @@ import { openTestDb } from '../../common/testing/test-db';
 import { User } from '../auth/entities/user.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { ChainViewService } from '../custody/chain-view.service';
-import { Handover } from '../custody/handover.entity';
 import { AdjustmentsService } from '../inventory/adjustments.service';
 import { AdjustmentReason, AdjustmentType, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine } from '../inventory/entities/documents.entity';
 import { Batch, StockBalance, StockMovement } from '../inventory/entities/stock.entity';
@@ -51,8 +51,8 @@ describe('Goods matching (real database)', () => {
   const audit = { record: jest.fn() } as unknown as AuditService;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_matching', [
-      User, Driver, Handover, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
+    db = await openTestDb('atlas_test_matching', [...WAYBILL_ENTITIES, 
+      User, Driver, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const products = {
@@ -69,12 +69,12 @@ describe('Goods matching (real database)', () => {
     const sequences = new SequencesService(db);
     const stock = new StockService(products, r(Batch), audit);
     const queries = new StockQueriesService(db, r(StockMovement), r(Batch), locations, products);
-    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit, new RecipesService(db, products, stock, settings, {} as any, {} as any, audit, { add: async () => undefined } as any));
+    production = new ProductionService(db, r(ProductionReceipt), stock, locations, sequences, audit, new RecipesService(db, products, stock, {} as any, {} as any, audit, { add: async () => undefined } as any));
     receipts = new ReceiptsService(db, r(GoodsReceipt), r(GoodsReceiptLine), stock, locations, partners, sequences, audit);
     adjustments = new AdjustmentsService(db, r(StockAdjustment), r(StockAdjustmentLine), r(AdjustmentReason), stock, locations, products, sequences, audit);
-    transfers = new TransfersService(db, r(Transfer), r(TransferLine), stock, queries, locations, products, sequences, audit);
+    transfers = new TransfersService(stock, locations, products, sequences);
     orders = new OrdersService(db, r(Order), r(OrderLine), r(OrderStatusHistory), r(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, partners, products, locations, settings, sequences, audit, noDiscounts);
-    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), orders, transfers, crew, crew, stock, locations, settings, sequences, audit, { tell: async () => undefined } as any);
+    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), orders, crew, crew, stock, locations, settings, sequences, audit, { tell: async () => undefined } as any);
     const access = { requireScope: async () => scope, getAccess: async () => new Map([['drivers.view', 'all']]) } as any;
     matching = new MatchingService(db, access, products, settings, audit);
     view = new ChainViewService(db);
@@ -94,19 +94,14 @@ describe('Goods matching (real database)', () => {
   afterAll(() => db?.destroy());
 
   const make = async (quantity: number, batchNumber = 'M-01', location = lagos) => (await production.create(ada, { locationId: location.id, productId: milk.id, quantity, batchNumber, expiresAt: '2027-12-31' } as any)) as any;
-  const buy = async (quantity: number, location = lagos) => {
-    const g = await receipts.create(ada, { locationId: location.id, lines: [{ productId: rice.id, quantity }] } as any);
-    return receipts.post(ada, g.id);
-  };
+  const buy = (quantity: number, location = lagos) => receipts.cameIn(ada, { locationId: location.id, lines: [{ productId: rice.id, quantity }] });
   const adjust = (type: AdjustmentType, product: Product, location: Location, quantity: number, reason: string, batchId?: string) =>
     adjustments.create(ada, { locationId: location.id, type, reasonId: reasons[reason], lines: [{ productId: product.id, batchId, ...(type === AdjustmentType.COUNT ? { countedQuantity: quantity } : { quantity }) }] } as any);
   const send = async (product: Product, from: Location, to: Location, quantity: number, batchId?: string) => {
-    const t = await transfers.create(ada, { sourceLocationId: from.id, destinationLocationId: to.id, lines: [{ productId: product.id, batchId, quantity, batchOverrideReason: 'Asked for by the shop' }] } as any);
-    await transfers.confirm(ada, t.id);
-    await transfers.dispatch(ada, t.id, {} as any);
-    return t;
+    const id = await db.transaction((m) => transfers.sendNow(m, ada, { sourceLocationId: from.id, destinationLocationId: to.id, lines: [{ productId: product.id, batchId, quantity }] }));
+    return { id, lineId: (await db.getRepository(TransferLine).findOneByOrFail({ transferId: id })).id };
   };
-  const receive = (t: any, quantity?: number) => transfers.receive(ada, t.id, { ...(quantity !== undefined && { lines: [{ lineId: t.lines[0].id, quantity, shortfallReason: 'Not on the truck' }] }) } as any, 'all', 'all');
+  const receive = (t: { id: string; lineId: string }, quantity?: number) => db.transaction((m) => transfers.receiveIn(m, ada, t.id, quantity === undefined ? [] : [{ lineId: t.lineId, quantity, shortfallReason: 'Not on the truck' }]));
   const load = async (product: Product, from: Location, quantity: number) => {
     const o = await orders.create(ada, { branchId: from.branchId, customerPartnerId: customer.id, lines: [{ productId: product.id, shipFromLocationId: from.id, quantity, unitPrice: 100 }] } as any);
     await orders.confirm(ada, o.id);
@@ -215,14 +210,6 @@ describe('Goods matching (real database)', () => {
     expect(await sum({ productId: rice.id })).toMatchObject({ used: r0.used, warehouses: r0.warehouses, unexplained: 0 });
     expect(await sum({ productId: milk.id })).toMatchObject(m0);
     expect((await sum({ productId: pudding.id })).total).toBe(0);
-  });
-
-  it('a voided record stops counting', async () => {
-    const before = await sum({ productId: rice.id });
-    const g = await buy(40);
-    expect((await sum({ productId: rice.id })).bought).toBe(before.bought + 40);
-    await receipts.void(ada, g.id, 'Wrong supplier');
-    expect(await sum({ productId: rice.id })).toMatchObject({ bought: before.bought, unexplained: 0 });
   });
 
   it('stock changed behind the back of Atlas shows as not explained', async () => {

@@ -33,7 +33,7 @@ describe('Delivery costs (real database)', () => {
   beforeAll(async () => {
     db = await openTestDb('atlas_test_costs', [DeliveryCost, CostType, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Branch, Driver, Vehicle]);
     const audit = { record: jest.fn() } as unknown as AuditService;
-    const shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), ...(Array(9).fill(null) as [any, any, any, any, any, any, any, any, any]), { tell: async () => undefined } as any);
+    const shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), ...(Array(8).fill(null) as [any, any, any, any, any, any, any, any]), { tell: async () => undefined } as any);
     const settings = { getOrganisation: async () => ({ currency: 'NGN', country: 'NG' }) };
     costs = new CostsService(db, db.getRepository(DeliveryCost), db.getRepository(CostType), shipments, settings as any, audit);
 

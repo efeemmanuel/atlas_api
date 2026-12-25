@@ -26,6 +26,9 @@ import { OrganisationSettings } from '../settings/entities/organisation-settings
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { SettingsService } from '../settings/settings.service';
 import { CreateTenantDto, ListTenantsQuery } from './dto/platform.dto';
+import { ATLAS } from '../notices/notice.entity';
+import { PackRequest } from './entities/pack-request.entity';
+import { PackRequestsService } from './pack-requests.service';
 import { Plan } from './entities/plan.entity';
 import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
@@ -57,10 +60,12 @@ describe('Platform admin', () => {
   let efe: AuthUser;
   const emails: { to: string; html: string }[] = [];
   let mailWorks = true;
+  let requests: PackRequestsService;
+  const told: { tenantId: string; href: string }[] = [];
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Unit, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, SectorPack, Plan, TenantSetup, PackRequest, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Unit, Invitation, OrganisationSettings, TenantModule, AuditLog, stub('orders'), stub('shipments')]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
@@ -75,6 +80,7 @@ describe('Platform admin', () => {
     catalog = new PlatformCatalogService(r(SectorPack), r(Plan), db, settings, audit);
     tenants = new PlatformTenantsService(db, catalog, settings, branches, access, tenantAuth, employees, audit);
     activity = new PlatformActivityService(db, audit);
+    requests = new PackRequestsService(db, tenants, catalog, access, { tell: async (tenantId: string, _ids: unknown, t: { href: string }) => void told.push({ tenantId, href: t.href }) } as any, audit);
     strategy = new JwtStrategy(config, r(User), r(Tenant), r(PlatformAdmin));
     await catalog.onModuleInit();
 
@@ -301,23 +307,113 @@ describe('Platform admin', () => {
 
     it('a business model gives its own features, and only what is ticked on top', async () => {
       const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
-      const start = ['alerts', 'cash', 'costs', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
-      const t = await bringIn({ setup: { packIds: [logistics], model: 'dispatch' } });
+      const start = ['alerts', 'cash', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
+      const t = await bringIn({ setup: { packIds: [logistics], models: ['dispatch'] } });
       expect(await on(t.id)).toEqual(start);
-      expect(await tenants.get(t.id)).toMatchObject({ model: 'dispatch', setup: { model: 'dispatch' } });
-      expect(await settings.getPlan(t.id)).toMatchObject({ model: 'Dispatch', packs: ['Logistics'] });
+      expect(await tenants.get(t.id)).toMatchObject({ models: ['dispatch'], modelNames: ['Dispatch'], setup: { models: ['dispatch'] } });
+      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Dispatch'], packs: ['Logistics'] });
 
-      await tenants.changeSetup(efe, t.id, { packIds: [logistics], model: 'dispatch', features: { routes: true, invoices: false } });
-      expect(await on(t.id)).toEqual([...start.filter((k) => k !== 'invoices'), 'routes'].sort());
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['dispatch'], features: { staff: true, invoices: false } });
+      expect(await on(t.id)).toEqual([...start.filter((k) => k !== 'invoices'), 'staff'].sort());
       // Both kinds of work: the other pack comes whole beside the model.
-      await tenants.changeSetup(efe, t.id, { packIds: [logistics, supply], model: 'dispatch' });
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics, supply], models: ['dispatch'] });
       expect(await on(t.id)).toEqual([...new Set([...start, ...PACKS[1].features])].sort());
       await tenants.changeSetup(efe, t.id, { packIds: [logistics] });
       expect(await on(t.id)).toEqual([...PACKS[0].features].sort());
-      expect((await activity.list({ page: 1, limit: 1, tenantId: t.id })).data[0]).toMatchObject({ changes: expect.arrayContaining([{ label: 'Business model', from: 'Dispatch', to: 'None' }]) });
+      expect((await activity.list({ page: 1, limit: 1, tenantId: t.id })).data[0]).toMatchObject({ changes: expect.arrayContaining([{ label: 'Kind of business', added: [], removed: ['Dispatch'] }]) });
 
-      expect(await code(bringIn({ setup: { packIds: [supply], model: 'dispatch' } }))).toBe('MODEL_NEEDS_PACK');
-      expect(await code(bringIn({ setup: { packIds: [logistics], model: 'dispatch', features: { shipments: false } } }))).toBe('MODEL_NEEDS');
+      expect(await code(bringIn({ setup: { packIds: [supply], models: ['dispatch'] } }))).toBe('MODEL_NEEDS_PACK');
+      expect(await code(bringIn({ setup: { packIds: [logistics], models: ['dispatch'], features: { shipments: false } } }))).toBe('MODEL_NEEDS');
+    });
+
+    it('kinds of business side by side, in two packs or in one; each works without the other', async () => {
+      const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
+      const seller = ['alerts', 'customers', 'invoices', 'reports', 'shipments', 'warnings'], shop = ['alerts', 'customers', 'inventory', 'invoices', 'locations', 'orders', 'products', 'reports', 'warnings'];
+      expect(await on((await bringIn({ setup: { packIds: [supply], models: ['own_logistics'] } })).id)).toEqual(seller); // no vehicles or drivers
+      const t = await bringIn({ setup: { packIds: [supply], models: ['small_business'] } });
+      expect(await on(t.id)).toEqual(shop);
+      await tenants.changeSetup(efe, t.id, { packIds: [supply], models: ['small_business', 'own_logistics'] });
+      expect(await on(t.id)).toEqual([...new Set([...shop, ...seller])].sort());
+      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Small business owner', 'Own logistics'], packKeys: ['supply_chain'] });
+      // Two in the same pack: the features of both, and what the second one always needs can't be unticked.
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['haulage', 'dispatch'] });
+      const both = await on(t.id);
+      expect(both).toEqual(expect.arrayContaining([...seller, 'fleet', 'hires', 'cash', 'waybills', 'costs']));
+      expect(both).not.toContain('orders');
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['haulage', 'dispatch'], features: { fleet: false } }))).toBe('MODEL_NEEDS');
+    });
+
+  it('nothing of another pack: not in the pack, not for one business, not from before', async () => {
+      const [logistics, supply] = [await pack('Logistics'), await pack('Supply chain')];
+      expect(await code(catalog.updatePack(efe, logistics.id, { features: [...logistics.features, 'products'], applyTo: 'all' }))).toBe('OTHER_PACK');
+      expect(await code(bringIn({ setup: { packIds: [logistics.id], models: ['dispatch'], features: { inventory: true } } }))).toBe('OTHER_PACK');
+      // As it was on a real one: ticked before this rule, in the pack and for one business.
+      const [a, b, both] = [await bringIn({ setup: { packIds: [logistics.id] } }), await bringIn({ setup: { packIds: [logistics.id], models: ['dispatch'] } }), await bringIn({ setup: { packIds: [logistics.id, supply.id] } })];
+      const [clean, all] = [await on(a.id), await on(both.id)];
+      await db.query(`UPDATE sector_packs SET features = features || '{products,locations,inventory}' WHERE id = $1`, [logistics.id]);
+      await db.query(`UPDATE tenant_setups SET features = '{"orders":true,"staff":true}' WHERE tenant_id = $1`, [b.id]);
+      await db.query(`UPDATE tenant_modules SET enabled = true WHERE tenant_id = ANY($1) AND module_key IN ('products','locations','inventory','orders','staff')`, [[a.id, b.id]]);
+      await catalog.onModuleInit();
+      expect((await pack('Logistics')).features).toEqual(logistics.features);
+      expect([await on(a.id), await on(both.id)]).toEqual([clean, all]);
+      expect(await on(b.id)).toEqual(expect.arrayContaining(['staff', 'cash']));
+      expect(await on(b.id)).not.toEqual(expect.arrayContaining(['orders']));
+      expect((await db.query(`SELECT details FROM audit_logs WHERE tenant_id = $1 AND action = 'platform.packs_apart'`, [a.id]))[0].details.off).toEqual(expect.arrayContaining(['Products', 'Warehouses', 'Inventory']));
+    });
+
+    it('a business with one kind, from before there could be more, keeps it', async () => {
+      const t = await bringIn({ setup: { packIds: [(await pack('Logistics')).id] } });
+      await db.query(`UPDATE tenant_setups SET model = 'dispatch' WHERE tenant_id = $1`, [t.id]);
+      await catalog.onModuleInit();
+      expect((await tenants.get(t.id)).setup.models).toEqual(['dispatch']);
+    });
+
+    it('asks for another pack; a yes adds it, its roles and its price, and touches nothing it had', async () => {
+      const supply = (await pack('Supply chain')).id;
+      const plan = await catalog.createPlan(efe, { name: 'Starter shop', price: 5000, features: ['products', 'locations', 'inventory', 'customers', 'orders', 'reports'], addOns: { 'pack:logistics': 3000 } } as any);
+      const t = await bringIn({ setup: { packIds: [supply], models: ['small_business'], planId: plan.id } });
+      const owner = await join(t.email);
+      const [{ id: userId }] = await db.query('SELECT id FROM users WHERE email = $1', [t.email]);
+      const amaka: AuthUser = { userId, tenantId: t.id, email: t.email };
+      expect(owner).toBeTruthy();
+      const before = await on(t.id);
+
+      const { packs } = await requests.options(t.id);
+      expect(packs.find((p) => p.key === 'supply_chain')).toMatchObject({ has: true });
+      expect(packs.find((p) => p.key === 'logistics')).toMatchObject({ has: false, price: 3000, models: expect.arrayContaining([expect.objectContaining({ key: 'haulage', brings: expect.arrayContaining(['Shipments']) })]) });
+      expect(await code(requests.ask(amaka, { pack: 'supply_chain' }))).toBe('HAS_ALREADY');
+      expect(await code(requests.ask(amaka, { pack: 'logistics', model: 'small_business' }))).toBe('MODEL_NEEDS_PACK');
+      const [r] = (await requests.ask(amaka, { pack: 'logistics', model: 'haulage', note: 'We bought a truck' })).data;
+      expect(r).toMatchObject({ status: 'waiting', packName: 'Logistics', modelName: 'Haulage', listed: 3000 });
+      expect(await code(requests.ask(amaka, { pack: 'logistics', model: 'dispatch' }))).toBe('REQUEST_WAITING');
+      expect(told.at(-1)).toMatchObject({ tenantId: ATLAS, href: `/platform/tenants/${t.id}` });
+      expect(await on(t.id)).toEqual(before); // nothing before the yes
+
+      await requests.approve(efe, r.id);
+      expect(await on(t.id)).toEqual(expect.arrayContaining([...before, 'shipments'])); // its plan doesn't hold back what it pays for
+      expect((await tenants.get(t.id)).setup).toMatchObject({ models: ['small_business', 'haulage'], limits: { extras: ['pack:logistics'] } });
+      expect((await db.getRepository(Role).findBy({ tenantId: t.id })).filter((x) => x.name === 'Dispatcher')).toHaveLength(1);
+      expect(await code(requests.approve(efe, r.id))).toBe('REQUEST_DECIDED');
+      expect(told.at(-1)).toMatchObject({ tenantId: t.id });
+
+      // Another kind of business in a pack it has: a price of its own, and its plan doesn't hold it back either.
+      expect(await code(requests.ask(amaka, { pack: 'supply_chain', model: 'small_business' }))).toBe('HAS_ALREADY');
+      const [more] = (await requests.ask(amaka, { pack: 'supply_chain', model: 'own_production' })).data;
+      expect(more.listed).toBeNull();
+      await requests.approve(efe, more.id, 2000);
+      expect(await on(t.id)).toContain('production');
+      expect((await tenants.get(t.id)).extraPrices).toEqual({ 'kind:own_production': 2000 });
+      expect((await tenants.get(t.id)).setup).toMatchObject({ models: ['small_business', 'haulage', 'own_production'], limits: { extras: ['pack:logistics', 'kind:own_production'] } });
+
+      // Another price than the plan's is kept; a no changes nothing.
+      const [a] = (await requests.ask(amaka, { pack: 'analytics' })).data;
+      await requests.approve(efe, a.id, 1500);
+      expect((await tenants.get(t.id)).extraPrices).toEqual({ 'kind:own_production': 2000, 'pack:analytics': 1500 });
+      const other = await bringIn({ setup: { packIds: [supply] } });
+      const [no] = (await requests.ask({ ...amaka, tenantId: other.id }, { pack: 'logistics' })).data;
+      await requests.refuse(efe, no.id, 'Let us talk about it first');
+      expect((await requests.mine(other.id)).data[0]).toMatchObject({ status: 'refused', answer: 'Let us talk about it first' });
+      expect(await on(other.id)).not.toContain('shipments');
     });
 
     it('routes became a feature of its own: whoever had shipments keeps them, once', async () => {
@@ -341,7 +437,7 @@ describe('Platform admin', () => {
 
     it('every other pack goes, and its businesses move to the three', async () => {
       const save = (name: string, features: string[]) => db.getRepository(SectorPack).save({ name, features });
-      const [transport, cold, odd] = [await save('Transport company', ['fleet', 'invoices']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];
+      const [transport, cold, odd] = [await save('Transport company', ['fleet', 'reports']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];
       const plan = await catalog.createPlan(efe, { name: 'Old plan', price: 1, features: ['fleet', 'shipments', 'reports', 'analytics'] });
       const [a, b, c, own] = [await bringIn({ setup: { packIds: [transport.id], planId: plan.id } }), await bringIn({ setup: { packIds: [cold.id] } }), await bringIn({ setup: { packIds: [odd.id] } }), await bringIn({ setup: { packIds: [], features: { orders: true } } })];
       const had = await on(own.id);
@@ -378,11 +474,10 @@ describe('Platform admin', () => {
     it('a business from before packs existed keeps exactly what it had', async () => {
       const t = await bringIn();
       await db.getRepository(TenantSetup).delete({ tenantId: t.id });
-      await db.getRepository(OrganisationSettings).update({ tenantId: t.id }, { sectorPreset: 'transport' as any });
       await db.transaction((m) => settings.setModules(m, t.id, ['fleet', 'shipments', 'products'], null));
       await catalog.onModuleInit();
       const { setup } = await tenants.get(t.id);
-      expect(setup.packIds).toEqual([(await pack('Logistics')).id, (await pack('Analytics')).id]);
+      expect(setup.packIds).toEqual([(await pack('Logistics')).id, (await pack('Supply chain')).id]);
       await tenants.changeSetup(efe, t.id, setup); // worked out again from the setup: the same
       expect(await on(t.id)).toEqual(['fleet', 'products', 'shipments']);
     });

@@ -39,14 +39,15 @@ import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
-import { openSeal, openTheSeal } from '../trips/leave';
+import { isTruck, openSeal, openTheSeal } from '../trips/leave';
+import { countsBlind } from '../waybills/leaving';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { toCollect } from '../cash/collect';
 import { PodErrors } from './pod.errors';
 import { agree, assertAgreed, toAgree } from '../consent/consent';
-import { text } from '../templates/mail';
+import { mail, text } from '../templates/mail';
 
 const S = ShipmentStatus;
 const CODE_MINUTES = 15;
@@ -80,7 +81,7 @@ export class PodService {
   // ================================================================== staff
 
   /** Returns the token once. Earlier open links of the same role for this shipment are closed. */
-  async issueLink(user: AuthUser, shipmentId: string, role: LinkRole, scope: BranchScope = 'all') {
+  async issueLink(user: AuthUser, shipmentId: string, role: LinkRole, scope: BranchScope = 'all', send?: 'email' | 'sms') {
     const shipment = await this.shipments.get(user.tenantId, shipmentId, scope);
     const open = role === LinkRole.DRIVER ? [...LOADING_OPEN, S.IN_TRANSIT] : RECEIVING_OPEN;
     if (!open.includes(shipment.status)) throw ShipmentErrors.invalidStatus(shipment.number, shipment.status, `given a ${role} link`);
@@ -94,7 +95,19 @@ export class PodService {
     });
     await this.record(user.tenantId, user.userId, 'delivery_link.issued', shipmentId, { role, linkId: link.id });
     const base = this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001';
-    return { linkId: link.id, role, token, url: `${base}/d/${token}`, expiresAt: link.expiresAt };
+    const url = `${base}/d/${token}`;
+    return { linkId: link.id, role, token, url, expiresAt: link.expiresAt, sent: send && role === LinkRole.DRIVER ? await this.sendLink(shipment, url, send) : null };
+  }
+
+  /** To whoever carries it. A message that can't go out doesn't undo the link: the office can still copy it. */
+  private async sendLink(s: Shipment, url: string, by: 'email' | 'sms'): Promise<boolean> {
+    const [own] = s.driverId ? await this.dataSource.query('SELECT full_name AS name, phone, email FROM drivers WHERE id = $1 AND tenant_id = $2', [s.driverId, s.tenantId]) : [];
+    const who = own ?? { name: s.truckDriver, phone: s.truckDriverPhone, email: s.truckDriverEmail };
+    if (!who[by === 'email' ? 'email' : 'phone']) return false;
+    const values = { driver: who.name, number: s.number, link: url };
+    if (by === 'sms') return (await this.messaging.sms(s.tenantId, who.phone, await text(this.dataSource, s.tenantId, 'sms.driver_link', values))).sent;
+    const m = await mail(this.dataSource, s.tenantId, 'driver.link', values);
+    return (await this.messaging.email(s.tenantId, who.email, m.subject, m.html)).sent;
   }
 
   /** Custody records, proof and the loaded-vs-received difference per line. */
@@ -146,6 +159,8 @@ export class PodService {
     const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
     const organisation = await this.settings.getOrganisation(link.tenantId);
+    const countTwice = !!ops.countTwice && isTruck(shipment) && (await this.settings.isModuleEnabled(link.tenantId, 'waybills'));
+    const blind = countTwice && link.role === LinkRole.DRIVER && (await countsBlind(this.links.manager, shipment));
     return {
       role: link.role,
       expiresAt: link.expiresAt,
@@ -157,9 +172,11 @@ export class PodService {
         expectedDeliveryFrom: shipment.expectedDeliveryFrom,
         expectedDeliveryTo: shipment.expectedDeliveryTo,
       },
+      /** Two people count: the driver first, without being told how many there should be. */
+      countTwice, blind,
       lines: shipment.lines.map((l) => {
         const p = products.find((x) => x.id === l.productId);
-        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
+        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: blind ? null : l.quantityPlanned, loaded: blind ? null : l.quantityLoaded };
       }),
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
       /** There is a seal on the doors: whoever receives the goods reads its number, without being told what it should be. */
@@ -344,16 +361,6 @@ export class PodService {
   // ================================================================ helpers
 
   /** Wrong, expired and used links all get the same answer. */
-  /**
-   * For offline sync: which business and link a token belongs to, even if it has since been used
-   * or has expired, so a repeated action can be answered from its stored outcome.
-   */
-  async linkForSync(token: string): Promise<{ id: string; tenantId: string }> {
-    const link = await this.links.findOne({ where: { tokenHash: sha256(token ?? '') }, select: { id: true, tenantId: true } });
-    if (!link) throw PodErrors.linkInvalid();
-    return link;
-  }
-
   private async findLink(manager: EntityManager, token: string, lock = false) {
     const link = await manager.findOne(DeliveryLink, {
       where: { tokenHash: sha256(token ?? ''), usedAt: IsNull(), expiresAt: MoreThan(new Date()) },

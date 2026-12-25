@@ -14,15 +14,3 @@ export const holdersOf = (db: Db, tenantId: string, permission: string, branchId
 
 /** The people who run the business. They hear when something that protects it was used, bent or switched off. */
 export const ownersOf = async (db: Db, tenantId: string): Promise<string[]> => (await db.query(`SELECT DISTINCT u.id ${PEOPLE} AND r.is_system`, [tenantId])).map((r: { id: string }) => r.id);
-
-/**
- * People with this permission who stand outside a branch: owners, head office, and people of other branches. Somebody whose role is
- * limited to branches with this one among them, or who works there according to Staff management, belongs to it.
- */
-export const outsidersOf = (db: Db, tenantId: string, permission: string, branchId: string): Promise<Holder[]> =>
-  db.query(
-    `SELECT u.id, u.full_name AS name ${PEOPLE} GROUP BY u.id, u.full_name
-     HAVING bool_or(r.is_system) OR (bool_or(r.permissions ? $2) AND NOT bool_or(a.scope_type <> 'tenant' AND $3::uuid = ANY(a.branch_ids))
-        AND NOT EXISTS (SELECT 1 FROM staff_profiles p WHERE p.tenant_id = $1 AND p.user_id = u.id AND p.branch_id = $3::uuid)) ORDER BY name`,
-    [tenantId, permission, branchId],
-  );

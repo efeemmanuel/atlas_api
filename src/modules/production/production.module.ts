@@ -20,7 +20,7 @@ import { RecipesService } from './recipes.service';
   imports: [TypeOrmModule.forFeature([ProductionReceipt, Recipe]), AccessModule, InventoryModule, LocationsModule, NoticesModule, ProductsModule, SequencesModule, SettingsModule],
   controllers: [ProductionController, RecipesController],
   providers: [ProductionService, RecipesService],
-  // Chain of custody posts confirmed production handovers.
+  // Processes record what was made, once its count is approved.
   exports: [ProductionService, RecipesService],
 })
 export class ProductionModule implements OnModuleInit {

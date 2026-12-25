@@ -18,16 +18,15 @@ export class ModuleGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const moduleKey = this.reflector.getAllAndOverride<string | undefined>(REQUIRED_MODULE_KEY, [
+    const keys = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_MODULE_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!moduleKey) return true;
+    if (!keys?.length) return true;
 
     const user: AuthUser | undefined = context.switchToHttp().getRequest().user;
-    if (!user || !(await this.settings.isModuleEnabled(user.tenantId, moduleKey))) {
-      throw SettingsErrors.moduleDisabled(findModule(moduleKey)?.name ?? moduleKey);
-    }
-    return true;
+    // With several, any one of them is enough.
+    for (const key of keys) if (user && (await this.settings.isModuleEnabled(user.tenantId, key))) return true;
+    throw SettingsErrors.moduleDisabled(findModule(keys[0])?.name ?? keys[0]);
   }
 }

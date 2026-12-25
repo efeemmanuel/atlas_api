@@ -23,7 +23,12 @@ import { ProductionReceipt } from '../production/production-receipt.entity';
 import { ProductionService } from '../production/production.service';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { InvoiceSettings, SalesInvoice, SalesInvoiceLine, SalesPayment } from './invoice.entity';
+import { Tenant } from '../auth/entities/tenant.entity';
+import { MessageTemplate } from '../templates/template.entity';
+import { Shipment } from '../shipments/shipment.entity';
+import { assertInvoiceFits } from './deliveries';
 import { InvoicesService } from './invoices.service';
+import { InvoiceSendingService } from './sending.service';
 
 jest.setTimeout(60_000);
 const T = '00000000-0000-4000-8000-0000000000aa', OTHER = '00000000-0000-4000-8000-0000000000ab', LAGOS = '00000000-0000-4000-8000-0000000000b1', KANO = '00000000-0000-4000-8000-0000000000b2';
@@ -31,14 +36,15 @@ const code = (c: string) => ({ response: { code: c } });
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
 
 describe('Invoices and payments (real database)', () => {
-  let db: DataSource, invoices: InvoicesService, receipts: ReceiptsService, adjustments: AdjustmentsService, production: ProductionService, plan: any = null;
+  let db: DataSource, invoices: InvoicesService, sending: InvoiceSendingService, receipts: ReceiptsService, adjustments: AdjustmentsService, production: ProductionService, plan: any = null;
   let rice: Product, oil: Product, shop: Partner, store: Location, amaka: any, bisi: any, n = 0;
   const told: any[] = [], mails: any[] = [];
   const repo = (e: any) => db.getRepository<any>(e);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_invoices', [Branch, SalesInvoice, SalesInvoiceLine, SalesPayment, InvoiceSettings, Order, OrderLine, Partner, Product, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin, Notice, Location, Batch, StockMovement, StockBalance, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, ProductionReceipt]);
+    db = await openTestDb('atlas_test_invoices', [Branch, Tenant, MessageTemplate, Shipment, SalesInvoice, SalesInvoiceLine, SalesPayment, InvoiceSettings, Order, OrderLine, Partner, Product, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin, Notice, Location, Batch, StockMovement, StockBalance, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, ProductionReceipt]);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Eze Foods', legalName: 'Eze Foods Ltd', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY' });
+    await repo(Tenant).save([{ id: T, name: 'Eze Foods', slug: 'eze-foods-inv', country: 'NG', status: 'active' }]);
     const audit: any = { record: async () => undefined };
     const partners: any = {
       get: async (tenantId: string, id: string) => repo(Partner).findOneByOrFail({ id, tenantId }),
@@ -47,7 +53,9 @@ describe('Invoices and payments (real database)', () => {
     const products: any = { assertActiveProduct: async (tenantId: string, id: string) => repo(Product).findOneByOrFail({ id, tenantId }), findUnit: async (_t: string, unit: string) => ({ code: unit, allowsDecimals: true }) };
     const locations: any = { assertActiveLocation: async (tenantId: string, id: string) => repo(Location).findOneByOrFail({ id, tenantId }) };
     const sequences = new SequencesService(db), stock = new StockService(products, repo(Batch), audit);
-    invoices = new InvoicesService(db, partners, { assertActiveBranch: async () => undefined } as any, sequences, { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) } as any, { emailLater: async (_t: string, to: string, subject: string, html: string) => void mails.push({ to, subject, html }) } as any, audit);
+    invoices = new InvoicesService(db, partners, { assertActiveBranch: async () => undefined } as any, sequences, { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) } as any, audit);
+    const went = (by: string) => async (_t: string, to: string, ...rest: any[]) => { mails.push({ by, to, subject: rest[0], html: rest[1] ?? '' }); return by === 'whatsapp' ? { sent: false, error: 'WhatsApp refused it.' } : { sent: true }; };
+    sending = new InvoiceSendingService(db, invoices, partners, { resolve: async (_t: string, kind: string) => (kind === 'whatsapp' ? null : {}) } as any, { email: went('email'), sms: went('sms'), whatsapp: went('whatsapp') } as any, { get: () => 'https://atlas.example.com/' } as any, audit);
     receipts = new ReceiptsService(db, repo(GoodsReceipt), repo(GoodsReceiptLine), stock, locations, partners, sequences, audit);
     adjustments = Object.assign(Object.create(AdjustmentsService.prototype), { dataSource: db, stock, locations, sequences, audit, get: async () => ({ number: 'ADJ', lines: [] }), record: async () => undefined });
     production = new ProductionService(db, repo(ProductionReceipt), stock, locations, sequences, audit, { plan: async () => plan, used: async () => plan, noteDifference: async () => undefined } as any);
@@ -63,7 +71,7 @@ describe('Invoices and payments (real database)', () => {
   afterAll(() => db?.destroy());
 
   beforeEach(async () => {
-    await db.query('DELETE FROM sales_payments; DELETE FROM sales_invoice_lines; DELETE FROM sales_invoices; DELETE FROM invoice_settings; DELETE FROM order_lines; DELETE FROM orders; DELETE FROM stock_movements; DELETE FROM stock_balances; DELETE FROM goods_receipt_lines; DELETE FROM goods_receipts; DELETE FROM stock_adjustment_lines; DELETE FROM stock_adjustments; DELETE FROM production_receipts; DELETE FROM products; DELETE FROM partners; DELETE FROM locations');
+    await db.query('DELETE FROM sales_payments; DELETE FROM shipments; DELETE FROM sales_invoice_lines; DELETE FROM sales_invoices; DELETE FROM invoice_settings; DELETE FROM order_lines; DELETE FROM orders; DELETE FROM stock_movements; DELETE FROM stock_balances; DELETE FROM goods_receipt_lines; DELETE FROM goods_receipts; DELETE FROM stock_adjustment_lines; DELETE FROM stock_adjustments; DELETE FROM production_receipts; DELETE FROM products; DELETE FROM partners; DELETE FROM locations');
     told.length = mails.length = 0; plan = null;
     rice = await repo(Product).save({ tenantId: T, sku: 'RICE', name: 'Rice 25kg', unitCode: 'BAG', costPrice: 30000 }); oil = await repo(Product).save({ tenantId: T, sku: 'OIL', name: 'Palm oil', unitCode: 'BAG' });
     shop = await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Folake Stores', isCustomer: true, email: 'folake@example.com', phone: '+2348031234567' });
@@ -142,13 +150,102 @@ describe('Invoices and payments (real database)', () => {
       expect((await invoices.list(T, { page: 1, limit: 20 } as any, [KANO])).total).toBe(0);
     });
 
-    it('goes to the customer by email, safely written', async () => {
+    it('goes to the customer every way, safely written, and says which one failed', async () => {
       const i = await make({ customerPartnerId: shop.id, branchId: LAGOS, extras: [{ text: '<b>Haulage</b>', unitPrice: 500 }] });
-      expect((await invoices.email(bisi, i.id, 'all')).emailedAt).toBeTruthy();
-      expect(mails).toMatchObject([{ to: 'folake@example.com', subject: expect.stringContaining('INV-') }]);
-      expect(mails[0].html).not.toContain('<b>');
+      const r = await sending.send(bisi, i.id, 'invoice', ['email', 'sms', 'whatsapp'], 'all');
+      expect(r.results).toEqual([{ by: 'email', sent: true, problem: null }, { by: 'sms', sent: true, problem: null }, { by: 'whatsapp', sent: false, problem: 'WhatsApp refused it.' }]);
+      expect(r.invoice.sent).toMatchObject([{ what: 'invoice', by: 'email' }, { what: 'invoice', by: 'sms' }]);
+      const email = mails.find((m) => m.by === 'email'), sms = mails.find((m) => m.by === 'sms');
+      expect(email).toMatchObject({ to: 'folake@example.com', subject: expect.stringContaining(i.number) });
+      expect(email.html).not.toContain('<b>');
+      expect(sms.subject).toMatch(/500\.00 to pay by .*https:\/\/atlas\.example\.com\/i\/[\w-]{32}$/);
       await repo(Partner).update(shop.id, { email: null });
-      await expect(invoices.email(bisi, i.id, 'all')).rejects.toMatchObject(code('CUSTOMER_HAS_NO_EMAIL'));
+      expect((await sending.send(bisi, i.id, 'invoice', ['email'], 'all')).results).toMatchObject([{ sent: false, problem: 'This customer has no email address yet.' }]);
+      expect((await sending.share(bisi, i.id, 'invoice', 'all')).ways).toMatchObject([{ by: 'email', problem: expect.stringContaining('no email') }, { by: 'sms', problem: null }, { by: 'whatsapp', problem: 'Not connected yet.' }]);
+    });
+
+    it("the customer's page shows the invoice and nothing private; a receipt only once money came in", async () => {
+      const i = await make({ orderId: (await order()).id });
+      await expect(sending.share(bisi, i.id, 'receipt', 'all')).rejects.toMatchObject(code('INVOICE_NOT_PAID'));
+      const { url } = await sending.share(bisi, i.id, 'invoice', 'all'), token = url.split('/i/')[1];
+      expect((await sending.share(amaka, i.id, 'reminder', 'all')).url).toBe(url);
+      const page = await sending.page(token);
+      expect(page).toMatchObject({ business: { name: 'Eze Foods' }, invoice: { number: i.number, left: 500000.5, seller: { name: 'Eze Foods Ltd' } }, payments: [] });
+      expect(JSON.stringify(page)).not.toMatch(/unitCost|Bisi|productId/);
+      await pay(500000.5, { invoiceId: i.id });
+      expect(await sending.page(token)).toMatchObject({ invoice: { status: 'paid', left: 0 }, payments: [{ amount: 500000.5, method: 'transfer' }] });
+      await expect(sending.send(bisi, i.id, 'reminder', ['sms'], 'all')).rejects.toMatchObject(code('INVOICE_PAID'));
+      await sending.send(bisi, i.id, 'receipt', ['sms'], 'all');
+      expect(mails.at(-1).subject).toMatch(/we received .*500,000\.50/);
+      for (const bad of ['', 'x', `${token}'`, token.slice(1) + 'A']) await expect(sending.page(bad)).rejects.toMatchObject(code('INVOICE_PAGE_CLOSED'));
+      await repo(Tenant).update(T, { status: 'suspended' });
+      await expect(sending.page(token)).rejects.toMatchObject(code('INVOICE_PAGE_CLOSED'));
+      await repo(Tenant).update(T, { status: 'active' });
+    });
+  });
+
+  describe('deliveries', () => {
+    const ship = (more: object = {}) => repo(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: LAGOS, sourceType: 'direct', customerPartnerId: shop.id, destinationAddress: { line1: '5 Allen', city: 'Ikeja' }, status: 'delivered', deliveredAt: new Date('2026-03-14T10:00:00Z'), charge: 15000, ...more });
+    const waiting = async (scope: any = 'all') => (await invoices.toInvoice(T, { page: 1, limit: 20 } as any, scope)).data;
+
+    it('many deliveries of one customer go on one invoice, each once', async () => {
+      const a = await ship(), b = await ship({ waitingCharge: 2000 });
+      expect(await waiting()).toMatchObject([{ kind: 'deliveries', count: 2, customer: 'Folake Stores', number: null, amount: 32000 }]);
+      expect(await invoices.summary(T, 'all', {})).toMatchObject({ toInvoice: 32000, toInvoiceCount: 2 });
+      expect(await waiting([KANO])).toEqual([]);
+      const start = await invoices.startDeliveries(T, { customerPartnerId: shop.id }, 'all');
+      expect(start.deliveries).toMatchObject([{ number: a.number, left: 15000, picked: true, fixed: false }, { number: b.number, left: 17000 }]);
+      const i = await make({ deliveries: [{ shipmentId: a.id }, { shipmentId: b.id }] });
+      expect(i).toMatchObject({ customerPartnerId: shop.id, branchId: LAGOS, total: 32000, lines: [{ text: `Delivery ${a.number} to Ikeja, 14 March`, shipmentId: a.id }, { amount: 15000 }, { amount: 2000 }] });
+      await expect(make({ deliveries: [{ shipmentId: a.id }] })).rejects.toMatchObject(code('DELIVERY_INVOICED'));
+      expect(await waiting()).toEqual([]);
+      await invoices.void(amaka, i.id, 'Wrong', 'all');
+      expect(await waiting()).toHaveLength(1);
+    });
+
+    it('waiting added later is charged on its own; what is on an invoice can only go up', async () => {
+      const a = await ship(), i = await make({ deliveries: [{ shipmentId: a.id }] });
+      const terms = { charge: 15000, waitingCharge: null, feeFrom: null };
+      await assertInvoiceFits(db, T, a, { ...terms, waitingCharge: 500 });
+      for (const [next, other] of [[{ ...terms, charge: 14000 }], [{ ...terms, feeFrom: 'receiver' }], [terms, true]] as any[]) await expect(assertInvoiceFits(db, T, a, next, other)).rejects.toMatchObject({ response: { code: 'DELIVERY_INVOICED', message: expect.stringContaining(i.number) } });
+      await repo(Shipment).update(a.id, { waitingCharge: 3000 });
+      expect((await make({ deliveries: [{ shipmentId: a.id }] })).total).toBe(3000);
+    });
+
+    it('a price typed on the invoice becomes the price of the delivery; one is needed', async () => {
+      const a = await ship({ charge: null, status: 'assigned', deliveredAt: null });
+      expect(await waiting()).toEqual([]);
+      expect((await invoices.startDeliveries(T, { shipmentId: a.id }, 'all')).deliveries).toMatchObject([{ price: null, picked: true }]);
+      await expect(make({ deliveries: [{ shipmentId: a.id }] })).rejects.toMatchObject(code('DELIVERY_NO_PRICE'));
+      expect((await make({ deliveries: [{ shipmentId: a.id, price: 12000 }], extras: [{ text: 'Packing', unitPrice: 500 }] })).total).toBe(12500);
+      expect((await repo(Shipment).findOneByOrFail({ id: a.id })).charge).toBe(12000);
+    });
+
+    it('what the receiver paid at the door is never invoiced, waiting is', async () => {
+      const a = await ship({ feeFrom: 'receiver' });
+      expect(await waiting()).toEqual([]);
+      await repo(Shipment).update(a.id, { waitingCharge: 700 });
+      expect((await make({ deliveries: [{ shipmentId: a.id, price: 99 }] })).total).toBe(700);
+    });
+
+    it('two people at the same moment, other customers, branches and businesses', async () => {
+      const a = await ship(), other = await repo(Partner).save({ tenantId: T, code: 'CUS-2', name: 'Kemi Stores', isCustomer: true });
+      const b = await ship({ customerPartnerId: other.id }), c = await ship({ customerPartnerId: null }), d = await ship({ status: 'cancelled' }), k = await ship({ branchId: KANO });
+      const pick = (...x: any[]) => ({ deliveries: x.map((y) => ({ shipmentId: y.id })) });
+      for (const bad of [pick(a, b), pick(a, k), { ...pick(a), customerPartnerId: other.id }]) await expect(make(bad)).rejects.toMatchObject(code('DELIVERIES_DIFFER'));
+      await expect(make(pick(c))).rejects.toMatchObject(code('DELIVERY_NO_CUSTOMER'));
+      await expect(make(pick(d))).rejects.toMatchObject(code('DELIVERY_NOT_FOUND'));
+      await expect(make(pick(a), bisi, [KANO])).rejects.toMatchObject(code('DELIVERY_NOT_FOUND'));
+      await expect(make(pick(a), { ...bisi, tenantId: OTHER })).rejects.toMatchObject(code('DELIVERY_NOT_FOUND'));
+      const done = await Promise.allSettled([make(pick(a)), make(pick(a), amaka), make(pick(a))]);
+      expect(done.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    });
+
+    it('the price of bringing an order goes along with its goods', async () => {
+      const o = await order(), a = await ship({ sourceType: 'order', orderId: o.id, customerPartnerId: null });
+      expect((await invoices.start(T, o.id, 'all')).deliveries).toMatchObject([{ id: a.id, left: 15000 }]);
+      expect(await make({ orderId: o.id, deliveries: [{ shipmentId: a.id }] })).toMatchObject({ total: 515000.5, orderId: o.id });
+      expect(await waiting()).toEqual([]);
     });
   });
 
@@ -202,23 +299,18 @@ describe('Invoices and payments (real database)', () => {
 
   describe('cost prices', () => {
     const cost = async (p: Product) => (await repo(Product).findOneByOrFail({ id: p.id })).costPrice;
-    const buy = async (lines: any[]) => { const r = await receipts.create(amaka, { locationId: store.id, lines } as any); await receipts.post(amaka, r.id); return r; };
+    const buy = (lines: any[]) => receipts.cameIn(amaka, { locationId: store.id, lines } as any);
 
-    it('is the average of what is in stock, and a voided receipt leaves it again', async () => {
+    it('is the average of what is in stock', async () => {
       await buy([{ productId: oil.id, quantity: 10, unitCost: 100 }]);
-      const dear = await buy([{ productId: oil.id, quantity: 20, unitCost: 150 }, { productId: oil.id, quantity: 10, unitCost: 210 }]);
+      await buy([{ productId: oil.id, quantity: 20, unitCost: 150 }, { productId: oil.id, quantity: 10, unitCost: 210 }]);
       expect(await cost(oil)).toBe(152.5); // (1,000 + 3,000 + 2,100) / 40
       await buy([{ productId: oil.id, quantity: 5 }]); // cost not known
       expect(await cost(oil)).toBe(152.5);
-      await receipts.void(amaka, dear.id, 'Wrong supplier');
-      expect(await cost(oil)).toBeGreaterThan(90);
-      expect(await cost(oil)).toBeLessThan(125);
     });
 
-    it('stays on a draft changed by somebody who may not see it', async () => {
-      const r = await receipts.create(amaka, { locationId: store.id, lines: [{ productId: oil.id, quantity: 10, unitCost: 100 }] } as any);
-      expect((await receipts.update({ ...bisi, hidden: ['costs'] }, r.id, { lines: [{ productId: oil.id, quantity: 12, unitCost: 1 }] } as any)).lines).toMatchObject([{ quantity: 12, unitCost: 100 }]);
-      expect((await receipts.update(amaka, r.id, { lines: [{ productId: oil.id, quantity: 12, unitCost: null }] } as any)).lines).toMatchObject([{ unitCost: null }]);
+    it('is left out for somebody who may not see it', async () => {
+      expect((await receipts.cameIn({ ...bisi, hidden: ['costs'] } as any, { locationId: store.id, lines: [{ productId: oil.id, quantity: 12, unitCost: 1 }] } as any)).lines).toMatchObject([{ quantity: 12, unitCost: null }]);
     });
 
     it('opening stock can bring its cost', async () => {

@@ -14,7 +14,7 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 const date = { strict: true };
 
 export class ShipmentLineDto {
-  @ApiProperty({ description: 'An order line or transfer line id' }) @IsUUID()
+  @ApiProperty({ description: 'An order line id' }) @IsUUID()
   sourceLineId: string;
 
   @ApiProperty({ example: 20 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' })
@@ -22,11 +22,8 @@ export class ShipmentLineDto {
 }
 
 export class CreateShipmentDto {
-  @ApiPropertyOptional({ description: 'Exactly one of orderId / transferId' }) @IsOptional() @IsUUID()
-  orderId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  transferId?: string;
+  @ApiProperty() @IsUUID()
+  orderId: string;
 
   @ApiPropertyOptional({ type: [ShipmentLineDto], description: 'Defaults to everything left to ship' })
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShipmentLineDto)
@@ -78,6 +75,44 @@ export class ItemDto {
   quantity: number;
 }
 /** A delivery on its own, without an order or stock. */
+/** A rented truck, and who goes along. Left out = stays as it is, null = taken away. */
+export class TruckDto {
+  @ApiPropertyOptional({ example: 'KJA-482XB' }) @IsOptional() @IsString() @MaxLength(20) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  truckPlate?: string | null;
+
+  @ApiPropertyOptional({ enum: VehicleType }) @IsOptional() @IsEnum(VehicleType)
+  truckType?: VehicleType | null;
+
+  @ApiPropertyOptional({ example: 'Sani Umar' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
+  truckDriver?: string | null;
+
+  @ApiPropertyOptional({ example: '08031234567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
+  truckDriverPhone?: string | null;
+
+  @ApiPropertyOptional({ example: 'sani@example.com' }) @IsOptional() @IsEmail({}, { message: "Enter the driver's email like name@example.com." }) @MaxLength(254) @Transform(trim)
+  truckDriverEmail?: string | null;
+
+  @ApiPropertyOptional({ description: 'The user who follows the load (GET /following/people)' }) @IsOptional() @IsUUID()
+  followedBy?: string | null;
+}
+
+/** Whoever carries it, when it isn't a driver of the business: a name, and a phone or an email for their link. Nothing about them is kept anywhere else. */
+export class RiderDto extends OmitType(TruckDto, ['truckDriver', 'followedBy'] as const) {
+  @ApiProperty({ example: 'Sani Umar' }) @IsString() @IsNotEmpty({ message: 'Enter who carries it.' }) @MaxLength(150) @Transform(trim)
+  truckDriver: string;
+
+  @ApiPropertyOptional({ example: 'GIG Logistics', description: 'Who they ride for, if anybody' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
+  providerName?: string;
+}
+
+export class SendOrderDto extends RiderDto {
+  @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
+  deliverOn?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
+  note?: string;
+}
+
 export class CreateDeliveryDto {
   @ApiProperty() @IsUUID()
   branchId: string;
@@ -121,11 +156,14 @@ export class CreateDeliveryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   vehicleId?: string;
 
+  @ApiPropertyOptional({ type: RiderDto, description: 'Instead of driverId: somebody from outside carries it (needs shipments.assign)' }) @IsOptional() @ValidateNested() @Type(() => RiderDto)
+  rider?: RiderDto;
+
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   note?: string;
 }
 /** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
-export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId'] as const) {}
+export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {}
 
 export const DAY_VIEWS = ['waiting', 'on_road', 'delivered', 'late', 'failed'] as const;
 export class DayQuery {
@@ -168,24 +206,6 @@ export class UpdateShipmentDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   note?: string;
-}
-
-/** A rented truck, and who goes along. Left out = stays as it is, null = taken away. */
-export class TruckDto {
-  @ApiPropertyOptional({ example: 'KJA-482XB' }) @IsOptional() @IsString() @MaxLength(20) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  truckPlate?: string | null;
-
-  @ApiPropertyOptional({ enum: VehicleType }) @IsOptional() @IsEnum(VehicleType)
-  truckType?: VehicleType | null;
-
-  @ApiPropertyOptional({ example: 'Sani Umar' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
-  truckDriver?: string | null;
-
-  @ApiPropertyOptional({ example: '08031234567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
-  truckDriverPhone?: string | null;
-
-  @ApiPropertyOptional({ description: 'The user who follows the load (GET /following/people)' }) @IsOptional() @IsUUID()
-  followedBy?: string | null;
 }
 
 export class ChangeTruckDto extends TruckDto {
@@ -310,9 +330,6 @@ export class ListShipmentsQuery {
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   orderId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  transferId?: string;
 
   @ApiPropertyOptional({ description: 'Open shipments past their delivery window' })
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()

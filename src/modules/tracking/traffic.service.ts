@@ -1,5 +1,5 @@
 /**
- * TrafficService: asks TomTom for the way along some places and how long it takes with traffic. One key serves all of Atlas,
+ * TrafficService: asks TomTom for the way along some places and how long it takes with traffic, and what a place is called. One key serves all of Atlas,
  * so everybody shares one daily number of questions. Null means no answer: whoever asked works with a guess.
  */
 import { Injectable, Logger } from '@nestjs/common';
@@ -10,6 +10,7 @@ const DAILY = 2400;
 /** After TomTom fails, leave it alone for this long. */
 const REST_MS = 10 * 60_000;
 const ROUTE_POINTS = 200;
+const NAMES = 5000;
 
 export type Point = [lat: number, lng: number];
 export interface Way { legs: { minutes: number; km: number; trafficMinutes: number }[]; path: Point[] }
@@ -20,15 +21,44 @@ export class TrafficService {
   private used = { day: '', count: 0 };
   private restUntil = 0;
 
+  /** Names of places, by about a kilometre. */
+  private readonly names = new Map<string, string | null>();
+
   constructor(private readonly config: ConfigService) {}
 
-  /** `places` in the order they are visited, at least two. `leaveAt` in the past means now. */
-  async along(places: Point[], vehicleType: string | null, leaveAt?: Date): Promise<Way | null> {
+  /** The key, when there is a question left for today. */
+  private take(): string | null {
     const key = this.config.get<string>('TOMTOM_API_KEY');
     const day = new Date().toISOString().slice(0, 10);
     if (this.used.day !== day) this.used = { day, count: 0 };
     if (!key || Date.now() < this.restUntil || this.used.count >= DAILY) return null;
     this.used.count++;
+    return key;
+  }
+
+  /** The part of town and the town a place is in, such as "Ojota, Lagos". */
+  async placeName(lat: number, lng: number): Promise<string | null> {
+    const at = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    if (this.names.has(at)) return this.names.get(at)!;
+    const key = this.take();
+    if (!key) return null;
+    try {
+      const res = await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${at}.json?${new URLSearchParams({ key })}`, { signal: AbortSignal.timeout(5_000) });
+      if (!res.ok) return null;
+      const a = (await res.json()).addresses?.[0]?.address;
+      const name = [...new Set([a?.municipalitySubdivision, a?.municipality].filter(Boolean))].join(', ') || null;
+      if (this.names.size >= NAMES) this.names.clear();
+      this.names.set(at, name);
+      return name;
+    } catch {
+      return null; // a message without the name is fine
+    }
+  }
+
+  /** `places` in the order they are visited, at least two. `leaveAt` in the past means now. */
+  async along(places: Point[], vehicleType: string | null, leaveAt?: Date): Promise<Way | null> {
+    const key = this.take();
+    if (!key) return null;
     const mode = vehicleType === 'motorbike' ? 'motorcycle' : ['truck', 'tanker', 'trailer'].includes(vehicleType ?? '') ? 'truck' : 'car';
     const later: Record<string, string> = leaveAt && leaveAt.getTime() > Date.now() + 60_000 ? { departAt: leaveAt.toISOString().replace(/\.\d+Z$/, 'Z') } : {};
     const url = `https://api.tomtom.com/routing/1/calculateRoute/${places.map((p) => p.map((x) => Number(x.toFixed(6))).join(',')).join(':')}/json?${new URLSearchParams({ key, traffic: 'true', travelMode: mode, ...later })}`;

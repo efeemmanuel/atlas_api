@@ -34,8 +34,13 @@ export const PlatformErrors = {
 
   analyticsAlone: () => new BadRequestException({ code: 'ANALYTICS_ALONE', message: 'Analytics needs records to work on. Choose Logistics or Supply chain with it.' }),
   packNotFound: () => new NotFoundException({ code: 'PACK_NOT_FOUND', message: 'Sector pack not found.' }),
+  otherPack: (feature: string) => new BadRequestException({ code: 'OTHER_PACK', message: `${feature} belongs to another sector pack. Choose that pack with it.` }),
   modelNeedsPack: (model: string, pack: string) => new BadRequestException({ code: 'MODEL_NEEDS_PACK', message: `${model} is a kind of ${pack} business. Choose the ${pack} pack with it.` }),
   modelNeeds: (model: string, feature: string) => new BadRequestException({ code: 'MODEL_NEEDS', message: `A ${model} business can't work without ${feature}.` }),
+  requestNotFound: () => new NotFoundException({ code: 'REQUEST_NOT_FOUND', message: 'Request not found.' }),
+  requestDecided: () => new ConflictException({ code: 'REQUEST_DECIDED', message: 'This request was already answered or taken back.' }),
+  requestWaiting: (what: string) => new ConflictException({ code: 'REQUEST_WAITING', message: `You already asked for ${what}. Atlas will answer soon.` }),
+  hasAlready: (what: string) => new ConflictException({ code: 'HAS_ALREADY', message: `This business already has ${what}.` }),
   planNotFound: () => new NotFoundException({ code: 'PLAN_NOT_FOUND', message: 'Plan not found.' }),
   retired: (name: string) => new ConflictException({ code: 'RETIRED', message: `${name} is retired, so it can't be given to a business.` }),
   themeNotInPlan: () => new ConflictException({ code: 'THEME_NOT_IN_PLAN', message: 'That theme is not in the plan you chose. Choose another, or add it for this business.' }),

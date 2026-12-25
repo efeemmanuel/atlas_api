@@ -3,6 +3,7 @@
  * emptied on every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
  * Shipments, orders and stock are the real services; drivers and vehicles are small stand-ins.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { TRIP_ENTITIES } from '../trips/trip.entity';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -25,10 +26,8 @@ import { ROAD_ENTITIES } from '../road/road.entity';
 import { RoadService } from '../road/road.service';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
-import { Transfer, TransferLine } from '../transfers/transfer.entity';
-import { TransfersService } from '../transfers/transfers.service';
 import { ChainService } from '../custody/chain.service';
-import { ChainLink } from '../custody/handover.entity';
+import { ChainLink } from '../custody/chain.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { Consent, CONSENT_ENTITIES } from '../consent/consent.entity';
@@ -57,8 +56,8 @@ describe('Proof of delivery (real database)', () => {
   let lastCode = '';
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_pod', [...TRIP_ENTITIES, ...ROAD_ENTITIES, 
-      ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+    db = await openTestDb('atlas_test_pod', [...WAYBILL_ENTITIES, ...TRIP_ENTITIES, ...ROAD_ENTITIES, 
+      ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     await db.query('CREATE TABLE IF NOT EXISTS drivers (id uuid, tenant_id uuid, full_name text)');
@@ -92,8 +91,7 @@ describe('Proof of delivery (real database)', () => {
     stock = new StockService(products as any, db.getRepository(Batch), audit);
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), locations as any, products as any);
     orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, { get: async (_t: string, id: string) => ({ id, name: 'Lagos', status: 'active' }) } as any, { assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }) } as any, products as any, locations as any, settings as any, sequences, audit, noDiscounts);
-    const transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
-    shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), orders, transfers, crew as any, crew as any, stock, locations as any, settings as any, sequences, audit, { tell: async () => undefined } as any);
+    shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), orders, crew as any, crew as any, stock, locations as any, settings as any, sequences, audit, { tell: async () => undefined } as any);
     pod = new PodService(db, db.getRepository(DeliveryLink), db.getRepository(CustodyRecord), shipments, settings as any, { get: (k: string) => (k === 'NODE_ENV' ? 'test' : undefined) } as unknown as ConfigService, audit, { raiseShortage: jest.fn() } as any, new ChainService(db.getRepository(ChainLink)), { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any, new TrackingService(db), {} as any, { tell: async () => undefined } as any, new RoadService(db, settings as any, { tell: async () => undefined } as any, audit));
 
     rice = await db.getRepository(Product).save({ tenantId: T, sku: 'RICE-50', name: 'Rice 50kg', unitCode: 'BAG', isBatchTracked: false, hasExpiry: false });

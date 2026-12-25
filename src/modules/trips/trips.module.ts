@@ -18,6 +18,7 @@ import { TripsService } from './trips.service';
   imports: [TypeOrmModule.forFeature(TRIP_ENTITIES), AccessModule, CostsModule, DriversModule, NoticesModule, SettingsModule, ShipmentsModule, VehiclesModule],
   controllers: [TripsController, TripInsightsController, DriverTripController],
   providers: [TripsService, TripInsightsService],
+  exports: [TripsService],
 })
 export class TripsModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly trips: TripsService) {}

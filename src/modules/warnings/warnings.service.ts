@@ -34,7 +34,6 @@ const STANDS_OUT: Record<string, { area: Area; module: string; href?: string; ne
   'below-cost': { area: 'business', module: 'invoices', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'private.costs', 'products.view'], next: 'Change the price before the next order.' },
   owed: { area: 'business', module: 'invoices', needs: ['analytics.view', 'analytics.sales', 'private.prices'], next: 'Remind the customers who are late.' },
   materials: { area: 'supply_chain', module: 'production', href: '/production', needs: ['production.view', 'private.costs', 'private.prices'], next: 'Weigh the materials for one run with two people.' },
-  counts: { area: 'supply_chain', module: 'counts', href: '/stock-counts', needs: ['counts.view', 'inventory.view'], next: 'See at which warehouse the counts differ.' },
   'runs-out': { area: 'supply_chain', module: 'inventory', href: '/stock', needs: ['inventory.view', 'products.view'], next: 'Order or produce more now.' },
   late: { area: 'logistics', module: 'shipments', href: '/shipments', needs: ['shipments.view'], next: 'Plan those deliveries for another hour.' },
   'per-delivery': { area: 'logistics', module: 'costs', href: '/routes', needs: ['costs.view', 'shipments.view'], next: 'Put more deliveries on one vehicle: Routes, Suggest routes.' },

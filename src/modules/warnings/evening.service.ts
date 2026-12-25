@@ -29,7 +29,6 @@ const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('
 const WAITING: { module: string; sql: string; say: (n: number) => string; href: string }[] = [
   { module: 'costs', sql: `SELECT count(*)::int AS n FROM trip_money WHERE tenant_id = $1 AND kind = 'spent' AND status = 'waiting'`, say: (n) => `${many(n, 'receipt')} of drivers to check`, href: '/shipments' },
   { module: 'plans', sql: `SELECT count(*)::int AS n FROM process_counts WHERE tenant_id = $1 AND status = 'counted'`, say: (n) => `${many(n, 'count')} in processes to approve`, href: '/plans' },
-  { module: 'counts', sql: `SELECT count(*)::int AS n FROM stock_counts WHERE tenant_id = $1 AND status = 'submitted'`, say: (n) => `${many(n, 'stock count')} to approve`, href: '/stock-counts' },
   { module: 'orders', sql: `SELECT count(*)::int AS n FROM orders WHERE tenant_id = $1 AND discount_status = 'waiting' AND status = 'draft'`, say: (n) => `${many(n, 'order')} below the price`, href: '/orders' },
   { module: 'plans', sql: `SELECT count(*)::int AS n FROM process_versions WHERE tenant_id = $1 AND status = 'waiting'`, say: (n) => `${many(n, 'process template')} to approve`, href: '/processes' },
   { module: 'production', sql: `SELECT count(*)::int AS n FROM recipes WHERE tenant_id = $1 AND status = 'waiting'`, say: (n) => `${many(n, 'recipe')} to approve`, href: '/recipes' },

@@ -1,4 +1,5 @@
 /** Safety check, seal, trip money, fuel, waiting, profit, score and loads for the way back, against a real Postgres database (atlas_test_trips, emptied on every run). */
+import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
@@ -35,7 +36,7 @@ describe('Trips (real database)', () => {
   const told: { to: string[]; title: string; detail: string }[] = [];
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_trips', [...TRIP_ENTITIES, ...ROAD_ENTITIES, ...HIRE_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
+    db = await openTestDb('atlas_test_trips', [SalesInvoice, SalesInvoiceLine, ...TRIP_ENTITIES, ...ROAD_ENTITIES, ...HIRE_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
     await db.query(`DROP TABLE IF EXISTS users, roles, role_assignments, locations, drivers, products, orders, organisation_settings CASCADE`);
     await db.query(`CREATE TABLE users (id uuid, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean, permissions jsonb)`);
@@ -45,7 +46,7 @@ describe('Trips (real database)', () => {
     await db.query(`CREATE TABLE products (id uuid, tenant_id uuid, weight_kg numeric)`);
     await db.query(`CREATE TABLE orders (id uuid, customer_partner_id uuid)`);
     await db.query(`CREATE TABLE organisation_settings (tenant_id uuid, settings jsonb, timezone text)`);
-    await db.query(`INSERT INTO organisation_settings VALUES ($1, '{}', 'Africa/Lagos')`, [T]);
+    await db.query(`INSERT INTO organisation_settings VALUES ($1, '{"approvals":"all"}', 'Africa/Lagos')`, [T]);
     await db.query(`INSERT INTO users VALUES ($1,$5,'Ada Eze','active'), ($2,$5,'Bola Ade','active'), ($3,$5,'Ngozi Obi','active'), ($4,$5,'Kemi Ojo','active')`, [ada.userId, bola.userId, owner, kemi.userId, T]);
     await db.query(`INSERT INTO roles VALUES ($1,true,'[]'), ($2,false,'["trips.money"]')`, [id(0xc1), id(0xc2)]);
     await db.query(`INSERT INTO role_assignments VALUES ($1,$4,$5,'tenant',NULL), ($2,$4,$6,'branches',$7), ($3,$4,$6,'branches',$7)`, [owner, ada.userId, bola.userId, T, id(0xc1), id(0xc2), [LAG]]);
@@ -188,6 +189,16 @@ describe('Trips (real database)', () => {
       const twice = [await photo(s, null, 'raced'), await photo(other, null, 'raced')];
       const done = await Promise.allSettled([trips.spent(s, { amount: 1, costTypeId: toll, photoId: twice[0] } as any, null), trips.spent(other, { amount: 1, costTypeId: toll, photoId: twice[1] } as any, null)]);
       expect(done.map((d) => d.status).sort()).toEqual(['fulfilled', 'rejected']);
+    });
+
+    it('in a small team what the office writes down counts at once; what a driver sends is still looked at', async () => {
+      await db.query(`UPDATE organisation_settings SET settings = '{"approvals":"important"}'`);
+      const s = await load();
+      await receipt(s, bola.userId, 5_000);
+      expect(await costsOf(s)).toBe(5_000);
+      await receipt(s, null, 3_000, {}, 'from the road');
+      expect(await costsOf(s)).toBe(5_000);
+      await db.query(`UPDATE organisation_settings SET settings = '{"approvals":"all"}'`);
     });
 
     it('a mistake is undone with its costs, and only here', async () => {

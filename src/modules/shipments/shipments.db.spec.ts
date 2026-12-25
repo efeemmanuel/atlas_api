@@ -1,8 +1,9 @@
 /**
  * Shipment tests against a real Postgres database (separate atlas_test_shipments database,
  * emptied on every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
- * Orders, transfers and stock are the real services; drivers and vehicles are small stand-ins.
+ * Orders and stock are the real services; drivers and vehicles are small stand-ins.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -17,8 +18,7 @@ import { OrdersService } from '../orders/orders.service';
 import { AddressType, Partner, PartnerAddress } from '../partners/entities/partner.entity';
 import { Product, ProductCategory, Unit } from '../products/entities/product.entity';
 import { SettingsService } from '../settings/settings.service';
-import { Transfer, TransferLine } from '../transfers/transfer.entity';
-import { TransfersService } from '../transfers/transfers.service';
+import { DeliveryLink } from '../pod/pod.entity';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsService } from './shipments.service';
 
@@ -42,14 +42,14 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
 const noDiscounts = { priced: async () => undefined, stops: async () => false, ask: async () => undefined } as any;
 
 describe('Shipments (real database)', () => {
-  let db: DataSource, stock: StockService, orders: OrdersService, transfers: TransfersService, shipments: ShipmentsService;
-  let indomie: Product, rice: Product, lagos: Location, abuja: Location, customer: Partner;
-  let proofRequired = false;
+  let db: DataSource, stock: StockService, orders: OrdersService, shipments: ShipmentsService;
+  let indomie: Product, rice: Product, lagos: Location, customer: Partner;
+  let proofRequired = false, processes = true;
   const availability: Record<string, string> = { [MUSA]: 'available', [EMEKA]: 'available', [TRUCK]: 'available', [VAN]: 'available' };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_shipments', [
-      Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+    db = await openTestDb('atlas_test_shipments', [...WAYBILL_ENTITIES, 
+      DeliveryLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, 
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const audit = { record: jest.fn() } as unknown as AuditService;
@@ -71,7 +71,7 @@ describe('Shipments (real database)', () => {
       get: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }),
       assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }),
     };
-    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: proofRequired }), isModuleEnabled: async () => true, getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: proofRequired }), isModuleEnabled: async (_t: string, key: string) => key !== 'plans' || processes, getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const crew = (names: Record<string, string>) => ({
       assertAssignable: async () => undefined,
       get: async (_t: string, id: string) => ({ fullName: names[id], registrationNumber: names[id] }),
@@ -82,17 +82,16 @@ describe('Shipments (real database)', () => {
     stock = new StockService(products as any, db.getRepository(Batch), audit);
     const queries = new StockQueriesService(db, db.getRepository(StockMovement), db.getRepository(Batch), locations as any, products as any);
     orders = new OrdersService(db, db.getRepository(Order), db.getRepository(OrderLine), db.getRepository(OrderStatusHistory), db.getRepository(PartnerAddress), stock, queries, branches as any, partners as any, products as any, locations as any, settings as any, sequences, audit, noDiscounts);
-    transfers = new TransfersService(db, db.getRepository(Transfer), db.getRepository(TransferLine), stock, queries, locations as any, products as any, sequences, audit);
     shipments = new ShipmentsService(
       db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason),
-      orders, transfers, crew({ [MUSA]: 'Musa Bello', [EMEKA]: 'Emeka Obi' }) as any, crew({ [TRUCK]: 'LND-482-XA', [VAN]: 'KJA-110-BC' }) as any,
+      orders, crew({ [MUSA]: 'Musa Bello', [EMEKA]: 'Emeka Obi' }) as any, crew({ [TRUCK]: 'LND-482-XA', [VAN]: 'KJA-110-BC' }) as any,
       stock, locations as any, settings as any, sequences, audit, { tell: async () => undefined } as any,
     );
 
     indomie = await db.getRepository(Product).save({ tenantId: T, sku: 'IND-40', name: 'Indomie 40x70g', unitCode: 'CTN', isBatchTracked: true, hasExpiry: true });
     rice = await db.getRepository(Product).save({ tenantId: T, sku: 'RICE-50', name: 'Rice 50kg', unitCode: 'BAG', isBatchTracked: false, hasExpiry: false });
     lagos = await db.getRepository(Location).save({ tenantId: T, branchId: LAG, code: 'LAG-WH1', name: 'Lagos Main Warehouse', type: 'warehouse' as any, status: LocationStatus.ACTIVE });
-    abuja = await db.getRepository(Location).save({ tenantId: T, branchId: ABJ, code: 'ABJ-STORE', name: 'Abuja Store', type: 'store' as any, status: LocationStatus.ACTIVE });
+    await db.getRepository(Location).save({ tenantId: T, branchId: ABJ, code: 'ABJ-STORE', name: 'Abuja Store', type: 'store' as any, status: LocationStatus.ACTIVE });
     customer = await db.getRepository(Partner).save({ tenantId: T, code: 'CUS-00001', name: 'Mama Ngozi Stores', type: 'business' as any, isCustomer: true, status: 'active' as any });
     await db.getRepository(PartnerAddress).save({ tenantId: T, partnerId: customer.id, type: AddressType.DELIVERY, line1: '12 Market Road', city: 'Ikeja', state: 'Lagos', country: 'NG', isDefault: true, contactName: 'Ngozi', contactPhone: '+2348031112222' });
     const soon = await db.getRepository(Batch).save({ tenantId: T, productId: indomie.id, batchNumber: 'SOON', expiresAt: '2027-02-28' });
@@ -169,6 +168,28 @@ describe('Shipments (real database)', () => {
     await shipments.cancel(ada, second.id, 'Test');
   });
 
+  it('an order goes with any rider: a name and a phone, no vehicle or driver on record', async () => {
+    const order = await confirmedOrder(rice, 2);
+    const s = await shipments.sendOrder(ada, order.id, { truckDriver: 'Sani Umar', truckDriverPhone: '08031112222', truckDriverEmail: 'sani@example.com', deliverOn: '2026-12-24' });
+    expect(s).toMatchObject({ status: 'assigned', provision: 'external', providerName: 'Sani Umar', truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222', truckDriverEmail: 'sani@example.com', driverId: null, vehicleId: null, expectedDeliveryTo: '2026-12-24' });
+    await expectError(shipments.sendOrder(ada, order.id, { truckDriver: 'Emeka Obi' }), 'SOURCE_NOT_SHIPPABLE');
+    // Somebody else carries it now: the first one's phone and email don't stay.
+    expect(await shipments.assign(ada, s.id, { provision: 'external' as any, truckDriver: 'Emeka Obi' })).toMatchObject({ truckDriverPhone: null, truckDriverEmail: null });
+    await shipments.cancel(ada, s.id, 'Test');
+  });
+
+  it('the customer takes the order themselves: out of stock and fulfilled in one step, but never beside a process', async () => {
+    const order = await confirmedOrder(rice, 3);
+    const before = await balance(rice, lagos);
+    await expectError(shipments.collected(ada, order.id), 'THROUGH_PROCESS');
+    processes = false;
+    await expectError(shipments.collected(ada, order.id, [ABJ]), 'ORDER_NOT_FOUND');
+    await shipments.collected(ada, order.id);
+    processes = true;
+    expect((await orders.get(T, order.id)).status).toBe('fulfilled');
+    expect(await balance(rice, lagos)).toEqual({ onHand: before.onHand - 3, reserved: before.reserved - 3 });
+  });
+
   it('the planned leaving time of a draft can be changed and cleared', async () => {
     const order = await confirmedOrder(rice, 1);
     const s = await shipments.create(ada, { orderId: order.id, plannedDispatchAt: '2026-12-24T08:00:00+01:00' });
@@ -216,21 +237,6 @@ describe('Shipments (real database)', () => {
     await expectError(shipments.deliver(ada, s.id, {}), 'DELAY_REASON_REQUIRED');
     const done = await shipments.deliver(ada, s.id, { delayReasonId: await reason('delay', 'Traffic') });
     expect(done).toMatchObject({ status: 'delivered', onTime: false });
-  });
-
-  it('a transfer shipment dispatches the transfer, and the transfer cannot be dispatched on its own', async () => {
-    const t = await transfers.create(ada, { sourceLocationId: lagos.id, destinationLocationId: abuja.id, lines: [{ productId: rice.id, quantity: 12 }] });
-    await transfers.confirm(ada, t.id);
-    const s = await shipments.create(ada, { transferId: t.id });
-    expect(s.destinationLocationId).toBe(abuja.id);
-    await expectError(shipments.create(ada, { transferId: t.id }), 'TRANSFER_ALREADY_CARRIED');
-    await expectError(transfers.dispatch(ada, t.id, {}), 'LINKED_TO_SHIPMENT');
-    await shipments.assign(ada, s.id, internal());
-    const before = await balance(rice, lagos);
-    await shipments.dispatch(ada, s.id, undefined);
-    expect((await transfers.get(T, t.id)).status).toBe('dispatched');
-    expect(await balance(rice, lagos)).toEqual({ onHand: before.onHand - 12, reserved: before.reserved - 12 });
-    await expectError(shipments.returnGoods(ada, s.id, lagos.id, false, undefined), 'SHIPMENT_INVALID_STATUS');
   });
 
   it('staff cannot record a delivery themselves when proof is required', async () => {
