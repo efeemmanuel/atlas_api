@@ -1,5 +1,5 @@
 /** The rules for which features a business ends up with, and authenticator codes. */
-import { MODULES, PACKS } from '../settings/catalog';
+import { MODELS, modelFeatures, MODULES, PACKS } from '../settings/catalog';
 import { featuresOn, keepOn, resolveFeatures } from './features';
 import { matchTotp, newTotpSecret, seal, stepNow, totpAt, unseal } from './totp';
 
@@ -9,6 +9,16 @@ const why = (c: Parameters<typeof resolveFeatures>[0], key: string) => resolveFe
 describe('features', () => {
   it('every pack brings what its own features need', () => {
     for (const p of PACKS) for (const k of p.features) expect(MODULES.find((m) => m.key === k)!.requires.filter((r) => !p.features.includes(r))).toEqual([]);
+  });
+
+  it('every business model works from its own features, and can tick only real ones of its own', () => {
+    const real = MODULES.map((m) => m.key);
+    for (const m of MODELS) {
+      const ticks = m.features.map((f) => f.key);
+      expect([...featuresOn({ packs: [modelFeatures(m)], plan: null, own: {} })].sort()).toEqual([...modelFeatures(m)].sort()); // nothing drags in what the screen doesn't show
+      expect([...m.always, ...ticks].filter((k) => !real.includes(k))).toEqual([]);
+      expect(new Set([...m.always, ...ticks]).size).toBe(m.always.length + ticks.length);
+    }
   });
 
   it('adds the packs together, each feature once', () => {

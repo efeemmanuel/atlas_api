@@ -6,7 +6,7 @@ import {
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
-import { MODULE_KEYS } from '../../settings/catalog';
+import { MODEL_KEYS, MODULE_KEYS } from '../../settings/catalog';
 import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
 import { CatalogStatus } from '../entities/sector-pack.entity';
 
@@ -172,6 +172,9 @@ export class OwnLimitsDto {
 export class SetupDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true })
   packIds: string[];
+
+  @ApiPropertyOptional({ enum: MODEL_KEYS, nullable: true, description: 'What kind of business it is. Null = everything in its packs' }) @IsOptional() @IsIn(MODEL_KEYS, { message: 'Choose one of the business models.' })
+  model?: string | null;
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsUUID()
   planId?: string | null;

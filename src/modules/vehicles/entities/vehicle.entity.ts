@@ -20,6 +20,10 @@ export enum VehicleType {
   BUS = 'bus',
   TANKER = 'tanker',
   MOTORBIKE = 'motorbike',
+  TRICYCLE = 'tricycle',
+  BICYCLE = 'bicycle',
+  PICKUP = 'pickup',
+  TRAILER = 'trailer',
   CAR = 'car',
   OTHER = 'other',
 }
@@ -101,6 +105,14 @@ export class Vehicle extends TenantBaseEntity {
 
   @Column({ type: 'enum', enum: VehicleStatus, default: VehicleStatus.ACTIVE })
   status: VehicleStatus;
+
+  /** Whose vehicle it is from day to day, on a trip or not. A driver has at most one. Null = nobody's. */
+  @Index({ unique: true })
+  @Column({ name: 'assigned_driver_id', type: 'uuid', nullable: true })
+  assignedDriverId: string | null;
+
+  @Column({ name: 'assigned_at', type: 'timestamptz', nullable: true })
+  assignedAt: Date | null;
 
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy: string | null;

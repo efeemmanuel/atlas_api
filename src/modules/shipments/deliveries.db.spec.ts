@@ -13,6 +13,10 @@ import { OrganisationSettings } from '../settings/entities/organisation-settings
 import { SettingsService } from '../settings/settings.service';
 import { ShipmentArrival } from '../tracking/position.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
+import { VehiclesService } from '../vehicles/vehicles.service';
+import { DriversService } from '../drivers/drivers.service';
+import { withAssigned } from '../vehicles/assigned';
+import { withNow } from '../vehicles/on-the-road';
 import { DeliveriesService } from './deliveries.service';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsService } from './shipments.service';
@@ -88,6 +92,54 @@ describe('Direct deliveries (real database)', () => {
     // The last two at the same moment.
     await Promise.all([shipments.deliver(user, b.id, {}), shipments.deliver(user, c.id, {})]);
     expect([await free(musa, Driver), await free(bike, Vehicle)]).toEqual(['available', 'available']);
+  });
+
+  it('says who is out with which vehicle, and for whom, to people who may know', async () => {
+    const [a, b] = [await make({ driverId: musa, vehicleId: bike }), await make({ driverId: musa, vehicleId: bike, customerId: undefined })];
+    const all = { has: () => true }, rows = [{ id: bike }, { id: van }];
+    expect(await withNow(db, T, 'vehicle', rows, all)).toEqual([{ id: bike, now: null }, { id: van, now: null }]); // nothing has left yet
+    await shipments.dispatch(user, a.id, undefined);
+    await shipments.dispatch(user, b.id, undefined);
+    const now = { driver: { id: musa, name: 'Musa Sani' }, vehicle: { id: bike, registration: 'LSR-1', type: 'motorbike' }, deliveries: 2, clients: ['Mama Ngozi'] };
+    expect(await withNow(db, T, 'vehicle', rows, all)).toEqual([{ id: bike, now }, { id: van, now: null }]);
+    expect(await withNow(db, T, 'driver', [{ id: musa }], all)).toEqual([{ id: musa, now }]);
+    expect(await withNow(db, T, 'driver', [{ id: musa }], new Map([['drivers.view', 'all']]))).toEqual([{ id: musa, now: { driver: now.driver } }]);
+    expect(await withNow(db, OTHER, 'vehicle', rows, all)).toEqual([{ id: bike, now: null }, { id: van, now: null }]);
+    await shipments.deliver(user, a.id, {});
+    await shipments.deliver(user, b.id, {});
+    expect((await withNow(db, T, 'vehicle', rows, all))[0].now).toBeNull();
+  });
+
+  it('gives a vehicle to one driver to keep, and moves them only when asked', async () => {
+    const audit = { record: jest.fn() } as any, none: any = {};
+    const service = new VehiclesService(repo(Vehicle), none, none, none, audit);
+    const all = { has: () => true };
+    const has = async () => (await withAssigned(db, T, 'vehicle', [{ id: bike }, { id: van }], all)).map((x: any) => x.assigned?.name ?? null);
+    expect(await has()).toEqual([null, null]);
+    await service.assignDriver(user, bike, { driverId: musa });
+    expect(await has()).toEqual(['Musa Sani', null]);
+    expect(await withAssigned(db, T, 'driver', [{ id: musa }, { id: emeka }], all)).toMatchObject([{ assigned: { id: bike, registration: 'LSR-1', type: 'motorbike' } }, { assigned: null }]);
+    expect(await withAssigned(db, T, 'driver', [{ id: musa }], { has: () => false })).toEqual([{ id: musa }]);
+    expect((await withAssigned(db, OTHER, 'vehicle', [{ id: bike }], all))[0].assigned).toBeNull();
+    // Has one already.
+    await expect(service.assignDriver(user, van, { driverId: musa })).rejects.toMatchObject({ response: { code: 'DRIVER_HAS_VEHICLE', message: 'Musa Sani already has LSR-1.' } });
+    await service.assignDriver(user, van, { driverId: musa, move: true });
+    expect(await has()).toEqual([null, 'Musa Sani']);
+    // Two people at once: one vehicle in the end.
+    await Promise.allSettled([service.assignDriver(user, bike, { driverId: emeka }), service.assignDriver(user, van, { driverId: emeka })]);
+    expect((await has()).filter((n) => n === 'Emeka Obi')).toHaveLength(1);
+    // Not outside their branches, nor other businesses.
+    await expect(service.assignDriver(user, bike, { driverId: musa, move: true }, 'all', [LEKKI])).rejects.toMatchObject(code('DRIVER_NOT_FOUND'));
+    await expect(service.assignDriver({ ...user, tenantId: OTHER }, bike, { driverId: musa })).rejects.toMatchObject(code('VEHICLE_NOT_FOUND'));
+    // Somebody who left keeps nothing, and can't be given one.
+    await service.assignDriver(user, bike, { driverId: emeka, move: true });
+    const drivers = new DriversService(repo(Driver), none, none, none, audit);
+    await drivers.deactivate(user, emeka);
+    expect((await has())[0]).toBeNull();
+    await expect(service.assignDriver(user, bike, { driverId: emeka })).rejects.toMatchObject(code('DRIVER_NOT_ACTIVE'));
+    await repo(Driver).update({ id: emeka }, { status: 'active' });
+    await service.assignDriver(user, van, { driverId: null });
+    expect(await has()).toEqual([null, null]);
   });
 
   it('can be put right until it leaves', async () => {

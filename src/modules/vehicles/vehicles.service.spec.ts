@@ -108,6 +108,12 @@ describe('VehiclesService', () => {
     await expectError(service.create(ada, truck({ registrationNumber: 'X1', branchId: ABJ })), 'BRANCH_INACTIVE');
   });
 
+  it('lets a bicycle go out without papers', async () => {
+    const bicycle = await service.create(ada, truck({ registrationNumber: 'BICYCLE-1', type: VehicleType.BICYCLE }));
+    await expect(service.assertAssignable('t-1', bicycle.id)).resolves.toMatchObject({ id: bicycle.id });
+    expect((await service.assignable('t-1', {})).map((x) => x.id)).toEqual([bicycle.id]);
+  });
+
   it('needs every required document; expired insurance removes it from assignable', async () => {
     const v = await service.create(ada, truck());
     await expectError(service.assertAssignable('t-1', v.id), 'VEHICLE_DOCUMENT_MISSING', 'KJA-123-XY has no Insurance document on file.');

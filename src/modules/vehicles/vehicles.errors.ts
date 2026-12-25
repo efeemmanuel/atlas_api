@@ -3,6 +3,11 @@ import { BadRequestException, ConflictException, NotFoundException, Unprocessabl
 import { displayDate } from '../drivers/drivers.errors';
 
 export const VehicleErrors = {
+  driverHasVehicle: (name: string, reg: string) =>
+    new ConflictException({ code: 'DRIVER_HAS_VEHICLE', message: `${name} already has ${reg}.` }),
+
+  driverNotActive: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_NOT_ACTIVE', message: `${name} isn't an active driver.` }),
+
   notFound: () => new NotFoundException({ code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' }),
 
   registrationTaken: (reg: string, code?: string) =>

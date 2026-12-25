@@ -202,7 +202,10 @@ export class DriversService {
     const driver = await this.get(user.tenantId, id, scope);
     if (driver.status === DriverStatus.INACTIVE) throw DriverErrors.alreadyInactive(driver.fullName);
     if (driver.availability === DriverAvailability.ON_TRIP) throw DriverErrors.onTrip(driver.fullName);
-    return this.setStatus(user, driver, DriverStatus.INACTIVE, null);
+    const gone = await this.setStatus(user, driver, DriverStatus.INACTIVE, null);
+    // Their vehicle is free for somebody else.
+    await this.drivers.query('UPDATE vehicles SET assigned_driver_id = NULL, assigned_at = NULL WHERE tenant_id = $1 AND assigned_driver_id = $2', [user.tenantId, id]);
+    return gone;
   }
 
   /** For Shipments only: the driver has left on a trip. */

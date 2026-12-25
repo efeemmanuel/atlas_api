@@ -78,8 +78,9 @@ export class WarningsService {
     const f = await this.analytics.figures(everything, c);
     for (const i of await this.insights.of(everything, c, f.now, f.before)) {
       const w = STANDS_OUT[i.key];
+      const routes = w?.href !== '/routes' || on.has('routes');
       // Goods missing has its own, sharper rules above.
-      if (w && on.has(w.module) && (i.tone === 'bad' || i.tone === 'warn')) hits.push({ key: i.key, tone: i.tone, title: i.text, why: i.why, next: w.next, area: w.area, href: w.href ?? `/analytics?tab=${i.tab}`, needs: w.needs, feature: w.module });
+      if (w && on.has(w.module) && (i.tone === 'bad' || i.tone === 'warn')) hits.push({ key: i.key, tone: i.tone, title: i.text, why: i.why, next: routes ? w.next : 'Give more deliveries to one driver.', area: w.area, href: !routes ? '/today' : w.href ?? `/analytics?tab=${i.tab}`, needs: w.needs, feature: w.module });
     }
 
     const fresh = await this.db.transaction(async (m) => {

@@ -1,7 +1,7 @@
 /** Request DTOs for vehicles, documents and maintenance. */
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString } from 'class-validator';
+import { IsIn, IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString, ValidateIf } from 'class-validator';
 import { Ownership, VehicleAvailability, VehicleStatus, VehicleType } from '../entities/vehicle.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -83,6 +83,14 @@ export class ListVehiclesQuery {
 
   @ApiPropertyOptional({ default: 20, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
   limit: number = 20;
+}
+
+export class AssignDriverDto {
+  @ApiProperty({ nullable: true, description: 'null = nobody has it any more' }) @ValidateIf((o) => o.driverId !== null) @IsUUID()
+  driverId: string | null;
+
+  @ApiPropertyOptional({ description: 'Take the driver off the vehicle they have now' }) @IsOptional() @IsBoolean()
+  move?: boolean;
 }
 
 export class AssignableVehiclesQuery {
