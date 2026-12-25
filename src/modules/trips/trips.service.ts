@@ -6,6 +6,7 @@
  * Whoever wrote a receipt down never checks it, unless nobody else could. A checked receipt becomes a delivery cost, so reports, analytics and forecasts
  * read it like any other; for a route it is shared evenly between its shipments. Nothing is deleted: entries are refused or undone.
  */
+import { assertInvoiceFits } from '../invoices/deliveries';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -357,6 +358,7 @@ export class TripsService {
       if ((await this.db.query('SELECT 1 FROM cash_collections WHERE tenant_id = $1 AND shipment_id = $2', [s.tenantId, s.id])).length) throw CashErrors.alreadyCollected();
       checkTerms({ ...s, charge: dto.charge ?? null });
     }
+    if (Object.keys(change).length) await assertInvoiceFits(this.db, s.tenantId, s, { ...s, ...change });
     if (Object.keys(change).length) await this.db.getRepository(Shipment).update({ id: s.id, tenantId: s.tenantId }, change);
     await this.record(s, user.userId, 'trip.priced', { ...change, before: { charge: s.charge, waitingCharge: s.waitingCharge } });
   }

@@ -15,6 +15,7 @@
  * Driver and vehicle are freed when the shipment ends (delivered, returned). Every status change
  * writes a shipment_events row and an audit entry. Branch scope comes from the origin location.
  */
+import { assertInvoiceFits } from '../invoices/deliveries';
 import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -283,6 +284,7 @@ export class ShipmentsService {
       if (old.length > dto.items.length) await manager.delete(ShipmentLine, old.slice(dto.items.length).map((l) => l.id));
       await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { ...(old[i] ?? { tenantId: user.tenantId, shipmentId: id, lineNumber: i + 1, productId: null, batches: [] }), description: x.description, quantityPlanned: x.quantity })));
       const { expectedDeliveryTo: due, destinationAddress: address } = s;
+      await assertInvoiceFits(manager, user.tenantId, s, { ...facts, waitingCharge: s.waitingCharge }, s.customerPartnerId !== facts.customerPartnerId);
       Object.assign(s, facts);
       if (s.expectedDeliveryTo !== due || (s.destinationAddress?.line1 ?? null) !== (address?.line1 ?? null)) await this.askAgain(manager, s);
       await manager.save(s);

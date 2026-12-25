@@ -2,6 +2,7 @@
  * InvoicesService: what customers owe, and the money that came in.
  *
  *  - An invoice for an order takes its prices from the order, never from whoever makes it, and no unit is ever invoiced twice (the order is locked meanwhile).
+ *  - Deliveries are charged at their own price; one invoice can take many of them (`deliveries.ts`). Sending is in `sending.service.ts`.
  *  - Several invoices can be paid at once: the one asked for first, then the oldest. More than is owed is refused.
  *  - Nothing is deleted. A wrong invoice is cancelled, a wrong payment reversed, both with a reason; the owners hear about a reversal.
  *  - Goods delivered but not invoiced yet are money nobody asked for: `toInvoice` finds them.
@@ -15,15 +16,13 @@ import { BranchScope } from '../access/access.service';
 import { ownersOf } from '../access/holders';
 import { addDays, minus, plus, todayIn, totals } from '../billing/days';
 import { BranchesService } from '../branches/branches.service';
-import { MessagingService } from '../integrations/senders.service';
 import { NoticesService } from '../notices/notices.service';
 import { Order } from '../orders/order.entity';
 import { PartnersService } from '../partners/partners.service';
 import { InvoiceSettings, SalesInvoice, SalesInvoiceLine, SalesPayment } from './invoice.entity';
+import { BILLABLE, Billable, DELIVERIES, forForm, linesOf } from './deliveries';
 import { InvoiceErrors } from './invoices.errors';
-import { InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, RecordPaymentDto, ToInvoiceQuery } from './invoices.dto';
-import { salesInvoiceValues } from './sales-invoice-email';
-import { mail } from '../templates/mail';
+import { DeliveriesQuery, InvoiceDeliveryDto, InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, RecordPaymentDto, ToInvoiceQuery } from './invoices.dto';
 
 const FREE = ['draft', 'cancelled'];
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -40,7 +39,6 @@ export class InvoicesService {
     private readonly branches: BranchesService,
     private readonly sequences: SequencesService,
     private readonly notices: NoticesService,
-    private readonly messaging: MessagingService,
     private readonly audit: AuditService,
   ) {}
 
@@ -71,6 +69,7 @@ export class InvoicesService {
     if (q.status === 'overdue') where += ` AND i.status = 'open' AND i.due_on < $2::date`;
     else if (q.status) where += ` AND i.status = ${add(q.status)}`;
     if (q.orderId) where += ` AND i.order_id = ${add(q.orderId)}`;
+    if (q.shipmentId) where += ` AND EXISTS (SELECT 1 FROM sales_invoice_lines x WHERE x.invoice_id = i.id AND x.shipment_id = ${add(q.shipmentId)})`;
     if (q.search) { const s = add(this.like(q.search)); where += ` AND (i.number ILIKE ${s} OR i.bill_to->>'name' ILIKE ${s} OR o.number ILIKE ${s})`; }
     const rows: any[] = await this.db.query(
       `SELECT ${ROW}, count(*) OVER ()::int AS n FROM sales_invoices i LEFT JOIN orders o ON o.id = i.order_id WHERE i.tenant_id = $1 ${where}
@@ -90,19 +89,23 @@ export class InvoicesService {
     const p2: unknown[] = [tenantId, `${today.slice(0, 7)}-01`];
     const [b] = await this.db.query(`SELECT coalesce(sum(p.amount), 0)::float8 AS received FROM sales_payments p WHERE p.tenant_id = $1 AND p.reversed_at IS NULL AND p.paid_on >= $2::date ${this.where('p', p2, scope, q, 'paid_on')}`, p2);
     const p3: unknown[] = [tenantId];
-    const [c] = await this.db.query(`SELECT coalesce(sum(x.amount), 0)::float8 AS "toInvoice", count(*)::int AS "toInvoiceCount" FROM (${this.uninvoiced(p3, scope, q)}) x`, p3);
+    const [c] = await this.db.query(`SELECT coalesce(sum(x.amount), 0)::float8 AS "toInvoice", coalesce(sum(x.count), 0)::int AS "toInvoiceCount" FROM (${this.uninvoiced(p3, scope, q)}) x`, p3);
     return { ...a, ...b, ...c, currency };
   }
 
   private uninvoiced(params: unknown[], scope: BranchScope, q: { branchId?: string; customerPartnerId?: string; from?: string; to?: string }) {
-    return `SELECT o.id, o.number, o.branch_id AS "branchId", o.customer_partner_id AS "customerPartnerId", c.name AS customer, o.order_date::text AS "orderDate", o.currency,
+    return `SELECT o.id::text AS id, 'order' AS kind, 1 AS count, o.number, o.branch_id AS "branchId", o.customer_partner_id AS "customerPartnerId", c.name AS customer, o.order_date::text AS "orderDate", o.currency,
                    round(sum(greatest(l.quantity_delivered - ${INVOICED}, 0) * l.unit_price), 2)::float8 AS amount
               FROM orders o JOIN order_lines l ON l.order_id = o.id JOIN partners c ON c.id = o.customer_partner_id
              WHERE o.tenant_id = $1 AND o.status NOT IN ('draft', 'cancelled') AND l.quantity_delivered > 0 ${this.where('o', params, scope, q, 'order_date')}
-             GROUP BY o.id, c.name HAVING sum(greatest(l.quantity_delivered - ${INVOICED}, 0) * l.unit_price) > 0`;
+             GROUP BY o.id, c.name HAVING sum(greatest(l.quantity_delivered - ${INVOICED}, 0) * l.unit_price) > 0
+             UNION ALL
+            SELECT min(d.id::text), 'deliveries', count(*)::int, CASE WHEN count(*) = 1 THEN min(d.number) END, d.branch_id, d.customer_partner_id, c.name, min(d.day)::text, s.currency, round(sum(d.left_over), 2)::float8
+              FROM (${DELIVERIES} AND s.status::text = 'delivered') d JOIN partners c ON c.id = d.customer_partner_id JOIN organisation_settings s ON s.tenant_id = $1
+             WHERE d.left_over > 0 ${this.where('d', params, scope, q, 'day')} GROUP BY d.branch_id, d.customer_partner_id, c.name, s.currency`;
   }
 
-  /** Orders with goods the customer has, and no invoice for them. */
+  /** Orders with goods the customer has and no invoice for them, and finished deliveries nobody charged for (together per customer). */
   async toInvoice(tenantId: string, q: ToInvoiceQuery, scope: BranchScope) {
     const params: unknown[] = [tenantId];
     const add = (v: unknown) => `$${params.push(v)}`;
@@ -120,8 +123,46 @@ export class InvoicesService {
     return {
       order: { id: order.id, number: order.number, branchId: order.branchId, customerPartnerId: order.customerPartnerId, currency: order.currency, status: order.status },
       lines: lines.map((l) => ({ ...l, left: round3(Math.max(l.quantity - l.invoiced, 0)), suggested: this.suggest(l, delivered) })),
+      deliveries: (await this.deliveriesOf(this.db.manager, tenantId, `d.order_id = $2 AND d.left_over > 0`, [orderId])).map(forForm),
       settings: await this.settingsOf(tenantId),
     };
+  }
+
+  /** What the form starts with for a customer: every delivery that still has something to invoice. From one delivery: its customer, and itself even without a price. */
+  async startDeliveries(tenantId: string, q: DeliveriesQuery, scope: BranchScope) {
+    let { customerPartnerId, branchId } = q;
+    if (q.shipmentId) {
+      const [d] = await this.deliveriesOf(this.db.manager, tenantId, 'd.id = $2', [q.shipmentId]);
+      if (!d || (scope !== 'all' && !scope.includes(d.branchId))) throw InvoiceErrors.deliveryNotFound();
+      if (!d.customerPartnerId) throw InvoiceErrors.deliveryNoCustomer(d.number);
+      ({ customerPartnerId, branchId } = d as { customerPartnerId: string; branchId: string });
+    }
+    if (!customerPartnerId) throw InvoiceErrors.customerRequired();
+    if (branchId && scope !== 'all' && !scope.includes(branchId)) throw InvoiceErrors.branch();
+    const [customer, deliveries, settings] = await Promise.all([
+      this.partners.get(tenantId, customerPartnerId),
+      this.deliveriesOf(this.db.manager, tenantId, `d.customer_partner_id = $2 AND (d.left_over > 0 OR d.id = $3) AND ($4::uuid IS NULL OR d.branch_id = $4) AND ($5::uuid[] IS NULL OR d.branch_id = ANY($5::uuid[]))`,
+        [customerPartnerId, q.shipmentId ?? null, branchId ?? null, scope === 'all' ? null : scope]),
+      this.settingsOf(tenantId),
+    ]);
+    return { customer: { id: customer.id, name: customer.name }, branchId: branchId ?? null, settings, deliveries: deliveries.map((d) => ({ ...forForm(d), branchId: d.branchId, picked: q.shipmentId ? d.id === q.shipmentId : d.status === 'delivered' })) };
+  }
+
+  /** Oldest first, so nothing old is forgotten when there are more than fit on one invoice. */
+  private deliveriesOf(m: EntityManager, tenantId: string, where: string, params: unknown[]): Promise<Billable[]> {
+    return m.query(`SELECT ${BILLABLE} FROM (${DELIVERIES}) d WHERE ${where} ORDER BY d.day NULLS LAST, d.created_at LIMIT 200`, [tenantId, ...params]);
+  }
+
+  /** The deliveries on a new invoice, held so nobody else charges for them at the same moment. All of one customer and one branch. */
+  private async pickDeliveries(m: EntityManager, tenantId: string, wanted: InvoiceDeliveryDto[], scope: BranchScope) {
+    const ids = wanted.map((w) => w.shipmentId);
+    await m.query('SELECT id FROM shipments WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [tenantId, ids]);
+    const found = await this.deliveriesOf(m, tenantId, 'd.id = ANY($2::uuid[])', [ids]);
+    if (found.length !== ids.length || (scope !== 'all' && found.some((d) => !scope.includes(d.branchId)))) throw InvoiceErrors.deliveryNotFound();
+    const orphan = found.find((d) => !d.customerPartnerId);
+    if (orphan) throw InvoiceErrors.deliveryNoCustomer(orphan.number);
+    if (new Set(found.map((d) => `${d.customerPartnerId}${d.branchId}`)).size > 1) throw InvoiceErrors.deliveriesDiffer();
+    return found.map((d) => ({ d, ...linesOf(d, wanted.find((w) => w.shipmentId === d.id)?.price) }));
   }
   private suggest = (l: { quantity: number; delivered: number; invoiced: number }, delivered: boolean) => round3(Math.max((delivered ? l.delivered : l.quantity) - l.invoiced, 0));
 
@@ -139,7 +180,7 @@ export class InvoicesService {
 
   async get(tenantId: string, id: string, scope: BranchScope) {
     const [i] = await this.db.query(
-      `SELECT ${ROW}, i.bill_to AS "billTo", i.tax_name AS "taxName", i.tax_rate::float8 AS "taxRate", i.tax::float8 AS tax, i.note, i.emailed_at AS "emailedAt", i.void_reason AS "voidReason", i.created_at AS "createdAt",
+      `SELECT ${ROW}, i.bill_to AS "billTo", i.tax_name AS "taxName", i.tax_rate::float8 AS "taxRate", i.tax::float8 AS tax, i.note, i.sent, i.void_reason AS "voidReason", i.created_at AS "createdAt",
               coalesce(u.full_name, a.full_name) AS by, coalesce(vu.full_name, va.full_name) AS "voidedBy", i.voided_at AS "voidedAt"
          FROM sales_invoices i LEFT JOIN orders o ON o.id = i.order_id LEFT JOIN users u ON u.id = i.created_by LEFT JOIN platform_admins a ON a.id = i.created_by LEFT JOIN users vu ON vu.id = i.voided_by LEFT JOIN platform_admins va ON va.id = i.voided_by
         WHERE i.tenant_id = $1 AND i.id = $3`, [tenantId, (await this.business(tenantId)).today, id]);
@@ -150,13 +191,13 @@ export class InvoicesService {
               coalesce(u.full_name, a.full_name) AS "recordedBy", coalesce(ru.full_name, ra.full_name) AS "reversedBy"
          FROM sales_payments p CROSS JOIN LATERAL jsonb_array_elements(p.parts) x LEFT JOIN users u ON u.id = p.recorded_by LEFT JOIN platform_admins a ON a.id = p.recorded_by LEFT JOIN users ru ON ru.id = p.reversed_by LEFT JOIN platform_admins ra ON ra.id = p.reversed_by
         WHERE p.tenant_id = $1 AND p.customer_partner_id = $2 AND x->>'invoiceId' = $3 ORDER BY p.created_at`, [tenantId, i.customerPartnerId, id]);
-    return { ...i, lines: lines.map((l) => ({ id: l.id, productId: l.productId, text: l.text, quantity: l.quantity, unitPrice: l.unitPrice, amount: l.amount, unitCost: l.unitCost })), payments, seller: await this.seller(tenantId) };
+    return { ...i, lines: lines.map((l) => ({ id: l.id, productId: l.productId, shipmentId: l.shipmentId, text: l.text, quantity: l.quantity, unitPrice: l.unitPrice, amount: l.amount, unitCost: l.unitCost })), payments, seller: await this.seller(tenantId) };
   }
 
   private async seller(tenantId: string) {
     const s = await this.settingsOf(tenantId);
-    const [t] = await this.db.query('SELECT coalesce(legal_name, trading_name) AS name, contact_email AS email, contact_phone AS phone, address FROM organisation_settings WHERE tenant_id = $1', [tenantId]);
-    return { name: t.name, email: t.email ?? '', phone: t.phone ?? '', address: [t.address?.line1, t.address?.city, t.address?.state].filter(Boolean).join(', '), bankName: s.bankName, accountName: s.accountName, accountNumber: s.accountNumber, instructions: s.instructions };
+    const [t] = await this.db.query('SELECT coalesce(legal_name, trading_name) AS name, logo_url AS "logoUrl", contact_email AS email, contact_phone AS phone, address FROM organisation_settings WHERE tenant_id = $1', [tenantId]);
+    return { name: t.name, logoUrl: t.logoUrl, email: t.email ?? '', phone: t.phone ?? '', address: [t.address?.line1, t.address?.city, t.address?.state].filter(Boolean).join(', '), bankName: s.bankName, accountName: s.accountName, accountNumber: s.accountNumber, instructions: s.instructions };
   }
 
   // ================================================================ invoices
@@ -167,21 +208,31 @@ export class InvoicesService {
     const issuedOn = dto.issuedOn ?? today, dueOn = dto.dueOn ?? addDays(issuedOn, rules.daysToPay);
     if (issuedOn > today) throw InvoiceErrors.inFuture();
     if (dueOn < issuedOn) throw InvoiceErrors.dueBeforeIssue();
-    if (!dto.orderId) dto.branchId ??= await this.onlyBranch(user.tenantId, scope);
-    if (!dto.orderId && (!dto.customerPartnerId || !dto.branchId)) throw InvoiceErrors.customerRequired();
+    const services = !dto.orderId && !dto.deliveries?.length;
+    if (services) dto.branchId ??= await this.onlyBranch(user.tenantId, scope);
+    if (services && (!dto.customerPartnerId || !dto.branchId)) throw InvoiceErrors.customerRequired();
 
     const invoice = await this.db.transaction(async (m) => {
       const order = dto.orderId ? await this.order(m, user.tenantId, dto.orderId, scope, true) : null;
       if (order && FREE.includes(order.status)) throw InvoiceErrors.orderNotReady(order.number);
-      const branchId = order?.branchId ?? dto.branchId!;
-      if (!order) {
+      const deliveries = dto.deliveries?.length ? await this.pickDeliveries(m, user.tenantId, dto.deliveries, scope) : [];
+      const first = deliveries[0]?.d;
+      if (first && (order ? first.customerPartnerId !== order.customerPartnerId || first.branchId !== order.branchId : (dto.customerPartnerId ?? first.customerPartnerId) !== first.customerPartnerId)) throw InvoiceErrors.deliveriesDiffer();
+      const branchId = order?.branchId ?? first?.branchId ?? dto.branchId!;
+      if (services) {
         if (scope !== 'all' && !scope.includes(branchId)) throw InvoiceErrors.branch();
         await this.branches.assertActiveBranch(user.tenantId, branchId);
       }
-      const customer = order ? await this.partners.get(user.tenantId, order.customerPartnerId) : await this.partners.assertActiveCustomer(user.tenantId, dto.customerPartnerId!);
-      const lines = [...(order ? await this.fromOrder(m, user.tenantId, order, dto) : []), ...(dto.extras ?? []).map((x) => ({ orderLineId: null, productId: null, text: x.text, quantity: x.quantity ?? 1, unitPrice: x.unitPrice, unitCost: null }))]
+      const customer = order || first ? await this.partners.get(user.tenantId, (order ?? first).customerPartnerId!) : await this.partners.assertActiveCustomer(user.tenantId, dto.customerPartnerId!);
+      const lines = [...(order ? await this.fromOrder(m, user.tenantId, order, dto) : []),
+        ...deliveries.flatMap(({ d, lines: own }) => own.map((l) => ({ orderLineId: null, shipmentId: d.id, productId: null, quantity: 1, unitCost: null, ...l }))),
+        ...(dto.extras ?? []).map((x) => ({ orderLineId: null, productId: null, text: x.text, quantity: x.quantity ?? 1, unitPrice: x.unitPrice, unitCost: null }))]
         .map((l) => ({ ...l, amount: Math.round(l.quantity * Math.round(l.unitPrice * 100)) / 100 }));
       if (!lines.length) throw InvoiceErrors.empty();
+      for (const { d, charge } of deliveries.filter((x) => x.charge !== undefined)) {
+        await m.query('UPDATE shipments SET charge = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2', [user.tenantId, d.id, charge]);
+        await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'trip.priced', entityType: 'shipment', entityId: d.id, details: { charge, before: { charge: d.charge } } }, m);
+      }
       const address = order?.deliveryAddress;
       const saved = await m.save(m.create(SalesInvoice, {
         tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'INV', m), branchId, orderId: order?.id ?? null, customerPartnerId: customer.id,
@@ -207,7 +258,7 @@ export class InvoicesService {
     const delivered = lines.some((l) => l.delivered > 0);
     if (dto.lines?.some((x) => !lines.find((l) => l.id === x.orderLineId))) throw InvoiceErrors.lineNotOnOrder();
     const wanted = lines.map((l) => ({ l, quantity: dto.lines ? (dto.lines.find((x) => x.orderLineId === l.id)?.quantity ?? 0) : this.suggest(l, delivered) })).filter((x) => x.quantity > 0);
-    if (!wanted.length && !dto.extras?.length) throw InvoiceErrors.nothingLeft(order.number);
+    if (!wanted.length && !dto.extras?.length && !dto.deliveries?.length) throw InvoiceErrors.nothingLeft(order.number);
     return wanted.map(({ l, quantity }) => {
       const left = round3(l.quantity - l.invoiced);
       if (quantity > left) throw InvoiceErrors.tooMany(l.name, Math.max(left, 0));
@@ -223,18 +274,6 @@ export class InvoicesService {
       return m.save(Object.assign(x, { status: 'void', voidedBy: user.userId, voidedAt: new Date(), voidReason: reason }));
     });
     await this.record(user, 'invoice.voided', id, { name: i.number, reason, total: i.total });
-    return this.get(user.tenantId, id, scope);
-  }
-
-  async email(user: AuthUser, id: string, scope: BranchScope) {
-    const i = await this.get(user.tenantId, id, scope);
-    if (i.status === 'void') throw InvoiceErrors.alreadyVoid(i.number);
-    const customer = await this.partners.get(user.tenantId, i.customerPartnerId);
-    if (!customer.email) throw InvoiceErrors.noEmail();
-    const { subject, html } = await mail(this.db, user.tenantId, 'invoice', salesInvoiceValues(i));
-    await this.messaging.emailLater(user.tenantId, customer.email, subject, html);
-    await this.db.getRepository(SalesInvoice).update({ id, tenantId: user.tenantId }, { emailedAt: new Date() });
-    await this.record(user, 'invoice.emailed', id, { name: i.number });
     return this.get(user.tenantId, id, scope);
   }
 

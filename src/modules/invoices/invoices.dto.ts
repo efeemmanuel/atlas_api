@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { IsDay } from '../billing/days';
-import { INVOICE_STATUSES, InvoiceStatus, PAY_METHODS, PayMethod } from './invoice.entity';
+import { INVOICE_STATUSES, InvoiceStatus, PAY_METHODS, PayMethod, SEND_WAYS, SEND_WHATS, SendWay, SendWhat } from './invoice.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const CASH = { maxDecimalPlaces: 2 };
@@ -16,12 +16,18 @@ export class InvoiceExtraDto {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) quantity?: number;
   @ApiProperty({ description: 'For one' }) @IsNumber(CASH, { message: 'Enter an amount with at most 2 decimals.' }) @Min(0.01, { message: 'An amount must be above zero.' }) @Max(1e11) unitPrice: number;
 }
+export class InvoiceDeliveryDto {
+  @ApiProperty() @IsUUID() shipmentId: string;
+  @ApiPropertyOptional({ description: "Another price than the delivery has; the delivery gets it too" }) @IsOptional() @IsNumber(CASH, { message: 'Enter an amount with at most 2 decimals.' }) @Min(0.01, { message: 'An amount must be above zero.' }) @Max(1e11) price?: number;
+}
 export class MakeInvoiceDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() orderId?: string;
   @ApiPropertyOptional({ description: 'Without an order' }) @IsOptional() @IsUUID() customerPartnerId?: string;
   @ApiPropertyOptional({ description: 'Without an order' }) @IsOptional() @IsUUID() branchId?: string;
   @ApiPropertyOptional({ type: [InvoiceOrderLineDto], description: 'Left out: all that was delivered and not invoiced yet, or the whole order while nothing was delivered' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique((x: InvoiceOrderLineDto) => x?.orderLineId) @ValidateNested({ each: true }) @Type(() => InvoiceOrderLineDto) lines?: InvoiceOrderLineDto[];
+  @ApiPropertyOptional({ type: [InvoiceDeliveryDto], description: 'Deliveries to charge for, all of one customer and branch' })
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique((x: InvoiceDeliveryDto) => x?.shipmentId) @ValidateNested({ each: true }) @Type(() => InvoiceDeliveryDto) deliveries?: InvoiceDeliveryDto[];
   @ApiPropertyOptional({ type: [InvoiceExtraDto] }) @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => InvoiceExtraDto) extras?: InvoiceExtraDto[];
   @ApiPropertyOptional() @IsOptional() @IsDay() issuedOn?: string;
   @ApiPropertyOptional() @IsOptional() @IsDay() dueOn?: string;
@@ -37,6 +43,13 @@ export class RecordPaymentDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim) reference?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim) note?: string;
   @ApiPropertyOptional({ description: 'Save although another payment has this reference' }) @IsOptional() @IsBoolean() confirmDuplicate?: boolean;
+  @ApiPropertyOptional({ enum: SEND_WAYS, isArray: true, description: 'Send the customer a receipt for `invoiceId`' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(SEND_WAYS, { each: true }) receiptBy?: SendWay[];
+}
+export class ShareInvoiceDto {
+  @ApiProperty({ enum: SEND_WHATS }) @IsIn(SEND_WHATS) what: SendWhat;
+}
+export class SendInvoiceDto extends ShareInvoiceDto {
+  @ApiProperty({ enum: SEND_WAYS, isArray: true }) @IsArray() @ArrayNotEmpty({ message: 'Choose how to send it.' }) @ArrayUnique() @IsIn(SEND_WAYS, { each: true }) by: SendWay[];
 }
 export class ReasonDto {
   @ApiProperty() @IsString() @Transform(trim) @MinLength(1, { message: 'Say why.' }) @MaxLength(500) reason: string;
@@ -54,6 +67,7 @@ class PageQuery {
 export class ListInvoicesQuery extends PageQuery {
   @ApiPropertyOptional({ enum: [...INVOICE_STATUSES, 'overdue'] }) @IsOptional() @IsIn([...INVOICE_STATUSES, 'overdue']) status?: InvoiceStatus | 'overdue';
   @ApiPropertyOptional() @IsOptional() @IsUUID() orderId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() shipmentId?: string;
 }
 export class ListPaymentsQuery extends PageQuery {
   @ApiPropertyOptional({ enum: PAY_METHODS }) @IsOptional() @IsIn(PAY_METHODS) method?: PayMethod;
@@ -62,6 +76,11 @@ export class BranchQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
 }
 export class ToInvoiceQuery extends PageQuery {}
+export class DeliveriesQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() customerPartnerId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
+  @ApiPropertyOptional({ description: 'Start from this delivery: its customer and branch' }) @IsOptional() @IsUUID() shipmentId?: string;
+}
 
 class AllInvoiceSettings {
   @ApiProperty() @IsString() @MaxLength(30) @Transform(trim) taxName: string;

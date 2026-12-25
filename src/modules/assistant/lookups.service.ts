@@ -257,11 +257,11 @@ export class LookupsService {
     },
     not_invoiced: {
       needs: (a) => a.held.has('invoices.view') && a.held.has('private.prices'),
-      help: () => 'Delivered goods nobody invoiced yet: money the business forgot to ask for.',
+      help: () => 'Delivered goods and finished deliveries nobody invoiced yet: money the business forgot to ask for.',
       run: async (a) => {
         const scope = a.access.get('invoices.view')!;
         const [r, s] = await Promise.all([this.invoices.toInvoice(a.user.tenantId, { branchId: a.branchId, page: 1, limit: ROWS } as any, scope), this.invoices.summary(a.user.tenantId, scope, { branchId: a.branchId })]);
-        return { name: 'not_invoiced', title: 'Delivered, never invoiced', headers: ['Order', 'Customer', 'Ordered on', 'Not invoiced'], rows: r.data.map((x: any) => [x.number, x.customer, this.day(x.orderDate), this.money(a, x.amount)]), href: '/invoices', note: r.total ? `${this.money(a, s.toInvoice)} in all, on ${r.total} orders.` : 'Everything that was delivered has an invoice.' };
+        return { name: 'not_invoiced', title: 'Delivered, never invoiced', headers: ['What', 'Customer', 'Since', 'Not invoiced'], rows: r.data.map((x: any) => [x.number ?? `${x.count} deliveries`, x.customer, this.day(x.orderDate), this.money(a, x.amount)]), href: '/invoices?show=to-invoice', note: r.total ? `${this.money(a, s.toInvoice)} in all, on ${s.toInvoiceCount} orders and deliveries.` : 'Everything that was delivered has an invoice.' };
       },
     },
   };

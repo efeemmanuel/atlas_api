@@ -10,13 +10,14 @@ import { NoticesModule } from '../notices/notices.module';
 import { PartnersModule } from '../partners/partners.module';
 import { SettingsModule } from '../settings/settings.module';
 import { InvoiceSettings, SalesInvoice, SalesInvoiceLine, SalesPayment } from './invoice.entity';
-import { InvoicesController } from './invoices.controller';
+import { InvoicePageController, InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
+import { InvoiceSendingService } from './sending.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([SalesInvoice, SalesInvoiceLine, SalesPayment, InvoiceSettings]), AccessModule, BranchesModule, IntegrationsModule, NoticesModule, PartnersModule, SequencesModule, SettingsModule],
-  controllers: [InvoicesController],
-  providers: [InvoicesService],
+  controllers: [InvoicesController, InvoicePageController],
+  providers: [InvoicesService, InvoiceSendingService],
   exports: [InvoicesService],
 })
 export class InvoicesModule implements OnModuleInit {

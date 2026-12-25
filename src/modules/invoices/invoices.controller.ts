@@ -1,21 +1,25 @@
 /**
  * What customers owe (signed in, under /api/v1). Every route needs the "Invoices and payments" module, and seeing prices.
  *
- *   GET  /invoices, /invoices/summary, /invoices/to-invoice, /invoices/start/:orderId, /invoices/:id      invoices.view
- *   POST /invoices, /invoices/:id/email                                                                  invoices.manage
+ *   GET  /invoices, /invoices/summary, /invoices/to-invoice, /invoices/start/:orderId, /invoices/deliveries, /invoices/:id      invoices.view
+ *   POST /invoices, /invoices/:id/share|send                                                             invoices.manage
  *   POST /invoices/:id/void                                                                              invoices.void
  *   GET  /customer-payments      invoices.view        POST /customer-payments      payments.record
  *   POST /customer-payments/:id/reverse               payments.reverse
+ *   GET  /invoice-page/:token   no sign-in; the token is the key; rate-limited
  *   GET/PATCH /invoice-settings  invoices.view / settings.manage
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { BranchQuery, InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, ReasonDto, RecordPaymentDto, ToInvoiceQuery } from './invoices.dto';
+import { BranchQuery, DeliveriesQuery, InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, ReasonDto, RecordPaymentDto, SendInvoiceDto, ShareInvoiceDto, ToInvoiceQuery } from './invoices.dto';
 import { InvoicesService } from './invoices.service';
+import { InvoiceSendingService } from './sending.service';
 
 const PRICES = 'private.prices';
 
@@ -26,6 +30,7 @@ const PRICES = 'private.prices';
 export class InvoicesController {
   constructor(
     private readonly invoices: InvoicesService,
+    private readonly sending: InvoiceSendingService,
     private readonly access: AccessService,
   ) {}
   private scope = (user: AuthUser, key = 'invoices.view') => this.access.requireScope(user, key);
@@ -55,6 +60,11 @@ export class InvoicesController {
     return this.invoices.start(user.tenantId, orderId, await this.scope(user, 'invoices.manage'));
   }
 
+  @Get('invoices/deliveries') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: "A customer's deliveries that aren't invoiced yet" })
+  async deliveries(@CurrentUser() user: AuthUser, @Query() q: DeliveriesQuery) {
+    return this.invoices.startDeliveries(user.tenantId, q, await this.scope(user, 'invoices.manage'));
+  }
+
   @Get('invoices/:id') @RequirePermission('invoices.view', PRICES) @ApiOperation({ summary: 'One invoice with its lines and payments' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.invoices.get(user.tenantId, id, await this.scope(user));
@@ -65,9 +75,14 @@ export class InvoicesController {
     return this.invoices.make(user, dto, await this.scope(user, 'invoices.manage'));
   }
 
-  @Post('invoices/:id/email') @RequirePermission('invoices.manage', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Email it to the customer' })
-  async email(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.invoices.email(user, id, await this.scope(user, 'invoices.manage'));
+  @Post('invoices/:id/share') @RequirePermission('invoices.manage', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: "The customer's page, the words to send, and which ways work" })
+  async share(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ShareInvoiceDto) {
+    return this.sending.share(user, id, dto.what, await this.scope(user, 'invoices.manage'));
+  }
+
+  @Post('invoices/:id/send') @RequirePermission('invoices.manage', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Send the invoice, a reminder or a receipt by email, SMS and WhatsApp' })
+  async send(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SendInvoiceDto) {
+    return this.sending.send(user, id, dto.what, dto.by, await this.scope(user, 'invoices.manage'));
   }
 
   @Post('invoices/:id/void') @RequirePermission('invoices.void', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Cancel an invoice nothing was paid on' })
@@ -82,7 +97,11 @@ export class InvoicesController {
 
   @Post('customer-payments') @RequirePermission('payments.record', PRICES) @ApiOperation({ summary: 'Record money that came in; it pays the oldest invoices first' })
   async pay(@CurrentUser() user: AuthUser, @Body() dto: RecordPaymentDto) {
-    return this.invoices.pay(user, dto, await this.scope(user, 'payments.record'));
+    const scope = await this.scope(user, 'payments.record');
+    const payment = await this.invoices.pay(user, dto, scope);
+    // The money is recorded by now: a receipt that doesn't go out must not look like it wasn't.
+    const receipt = dto.invoiceId && dto.receiptBy?.length ? (await this.sending.send(user, dto.invoiceId, 'receipt', dto.receiptBy, scope).catch(() => null))?.results ?? [] : null;
+    return { ...payment, receipt };
   }
 
   @Post('customer-payments/:id/reverse') @RequirePermission('payments.reverse', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Take back a payment recorded by mistake. The owners are told' })
@@ -98,5 +117,18 @@ export class InvoicesController {
   @Patch('invoice-settings') @RequirePermission('settings.manage') @ApiOperation({ summary: 'Change them. The other owners hear when the bank account changes' })
   save(@CurrentUser() user: AuthUser, @Body() dto: InvoiceSettingsDto) {
     return this.invoices.saveSettings(user, dto);
+  }
+}
+
+@ApiTags('Invoice page (no login)')
+@Public()
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('invoice-page')
+export class InvoicePageController {
+  constructor(private readonly sending: InvoiceSendingService) {}
+
+  @Get(':token') @ApiOperation({ summary: 'What the customer sees of their invoice' })
+  page(@Param('token') token: string) {
+    return this.sending.page(token);
   }
 }

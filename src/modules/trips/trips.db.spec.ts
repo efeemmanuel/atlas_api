@@ -1,4 +1,5 @@
 /** Safety check, seal, trip money, fuel, waiting, profit, score and loads for the way back, against a real Postgres database (atlas_test_trips, emptied on every run). */
+import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
@@ -35,7 +36,7 @@ describe('Trips (real database)', () => {
   const told: { to: string[]; title: string; detail: string }[] = [];
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_trips', [...TRIP_ENTITIES, ...ROAD_ENTITIES, ...HIRE_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
+    db = await openTestDb('atlas_test_trips', [SalesInvoice, SalesInvoiceLine, ...TRIP_ENTITIES, ...ROAD_ENTITIES, ...HIRE_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
     await db.query(`DROP TABLE IF EXISTS users, roles, role_assignments, locations, drivers, products, orders, organisation_settings CASCADE`);
     await db.query(`CREATE TABLE users (id uuid, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean, permissions jsonb)`);

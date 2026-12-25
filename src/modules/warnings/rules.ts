@@ -5,6 +5,7 @@
  *
  * Every rule is one question to the database, $1 the business, $2 today (its own day), $3 its timezone.
  */
+import { DELIVERIES } from '../invoices/deliveries';
 import { TRIP_FUEL } from '../trips/fuel';
 import type { Area } from './warning.entity';
 
@@ -128,9 +129,11 @@ export const RULES: Rule[] = [
     sql: `SELECT count(*)::int AS n, sum(x.amount)::float8 AS amount FROM (
              SELECT o.id, sum(greatest(l.quantity_delivered - coalesce((SELECT sum(i.quantity) FROM sales_invoice_lines i JOIN sales_invoices s ON s.id = i.invoice_id AND s.status <> 'void' WHERE i.order_line_id = l.id), 0), 0) * l.unit_price) AS amount
                FROM orders o JOIN order_lines l ON l.order_id = o.id WHERE o.tenant_id = $1 AND o.status::text NOT IN ('draft', 'cancelled') AND l.quantity_delivered > 0 AND o.order_date < $2::date - 3 AND $3::text IS NOT NULL
-                AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id) x WHERE x.amount > 0 HAVING count(*) > 0`,
+                AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id
+             UNION ALL
+             SELECT d.id, d.left_over FROM (${DELIVERIES} AND s.status::text = 'delivered') d WHERE d.customer_partner_id IS NOT NULL AND d.day < $2::date - 3 AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1)) x WHERE x.amount > 0 HAVING count(*) > 0`,
     hit: (r, { cash, num }) => ({
-      key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order' : 'orders'} from more than 3 days ago with goods the customer has, and no invoice.`, next: 'Make the invoices: they are listed under Invoices, To invoice.', href: '/invoices', needs: ['invoices.view', 'private.prices'],
+      key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order or delivery' : 'orders and deliveries'} from more than 3 days ago, finished and without an invoice.`, next: 'Make the invoices: they are listed under Invoices, Not invoiced yet.', href: '/invoices?show=to-invoice', needs: ['invoices.view', 'private.prices'],
     }),
   },
   {
