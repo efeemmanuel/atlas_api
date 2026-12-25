@@ -43,6 +43,7 @@ import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
 import { SearchModule } from './modules/search/search.module';
 import { ProcessesModule } from './modules/processes/processes.module';
+import { ConsentModule } from './modules/consent/consent.module';
 import { TemplatesModule } from './modules/templates/templates.module';
 import { NoticesModule } from './modules/notices/notices.module';
 import { MatchingModule } from './modules/matching/matching.module';
@@ -57,6 +58,8 @@ import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
 import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
 import { FactsModule } from './modules/facts/facts.module';
+import { MessagesModule } from './modules/messages/messages.module';
+import { RoadModule } from './modules/road/road.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
@@ -108,6 +111,8 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     PodModule,
     TrackingModule,
     DeliveryUpdatesModule,
+    RoadModule,
+    MessagesModule,
     CostsModule,
     AlertsModule,
     CustodyModule,
@@ -121,6 +126,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     TasksModule,
     NoticesModule,
     TemplatesModule,
+    ConsentModule,
     StaffModule,
     CountsModule,
     MatchingModule,

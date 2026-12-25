@@ -1,7 +1,7 @@
 /**
  * SendsService: a message somebody wrote themselves, sent to many people, now or on a day they chose.
  * A business writes to its customers or its people, the Atlas team to the businesses. The words are kept as they were when it was sent off;
- * who gets it is looked up when it goes. Customers who asked for no messages are left out.
+ * who gets it is looked up when it goes. Customers get it only if they agreed to news and didn't ask for no messages.
  *   SEND_JOB   when its time comes: writes down who gets it and makes one job for each
  *   MAIL_JOB   one email. After a stop halfway it isn't sent again: twice the same news is worse than none.
  */
@@ -157,5 +157,5 @@ function who(a: Audience, tenantId: string, picked: string[] | null, branches: s
     return { params, sql: `SELECT t.id, u.name, t.name AS business, u.email FROM tenants t JOIN LATERAL (SELECT full_name AS name, email FROM users WHERE tenant_id = t.id AND is_owner AND status = 'active' ORDER BY created_at LIMIT 1) u ON true WHERE t.status <> 'suspended'${only('t.id')}` };
   if (a === 'people')
     return { params, sql: `SELECT u.id, u.full_name AS name, '' AS business, u.email FROM users u WHERE u.tenant_id = ${p(tenantId)} AND u.status = 'active'${only('u.id')}${branches ? ` AND EXISTS (SELECT 1 FROM role_assignments r WHERE r.user_id = u.id AND r.tenant_id = u.tenant_id AND r.branch_ids && ${p(branches)}::uuid[])` : ''}` };
-  return { params, sql: `SELECT c.id, c.name, '' AS business, c.email FROM partners c WHERE c.tenant_id = ${p(tenantId)} AND c.is_customer AND c.status = 'active' AND coalesce(c.email, '') <> '' AND c.updates_by IS DISTINCT FROM 'none'${only('c.id')}${branches ? ` AND (c.branch_id IS NULL OR c.branch_id = ANY(${p(branches)}::uuid[]))` : ''}` };
+  return { params, sql: `SELECT c.id, c.name, '' AS business, c.email FROM partners c WHERE c.tenant_id = ${p(tenantId)} AND c.is_customer AND c.status = 'active' AND coalesce(c.email, '') <> '' AND c.updates_by IS DISTINCT FROM 'none' AND c.news_agreed_at IS NOT NULL${only('c.id')}${branches ? ` AND (c.branch_id IS NULL OR c.branch_id = ANY(${p(branches)}::uuid[]))` : ''}` };
 }

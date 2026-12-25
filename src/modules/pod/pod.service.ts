@@ -10,6 +10,7 @@
  * Link holders (no login):
  *   open           what the shipment carries and what's expected
  *   confirmLoading driver confirms loaded quantities (custody record)
+ *   agree          the driver ticks that sharing their position is fine; without it none is taken
  *   position       where the driver's phone is, while the goods are on the road
  *   sendCode       a 6-digit code for the receiver by SMS (15 minutes, 5 tries; logged in dev when no SMS provider)
  *   receive        quantities per line (shortages need a reason) + proof as the business requires;
@@ -36,10 +37,13 @@ import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentLine, ShipmentSource, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
+import { AnswerDto, ReportDto } from '../road/road.dto';
+import { RoadService } from '../road/road.service';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodErrors } from './pod.errors';
+import { agree, assertAgreed, toAgree } from '../consent/consent';
 import { text } from '../templates/mail';
 
 const S = ShipmentStatus;
@@ -68,6 +72,7 @@ export class PodService {
     private readonly tracking: TrackingService,
     private readonly phones: PhonesService,
     private readonly notices: NoticesService,
+    private readonly road: RoadService,
   ) {}
 
   // ================================================================== staff
@@ -138,6 +143,7 @@ export class PodService {
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
+    const organisation = await this.settings.getOrganisation(link.tenantId);
     return {
       role: link.role,
       expiresAt: link.expiresAt,
@@ -154,6 +160,13 @@ export class PodService {
         return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
       }),
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
+      business: organisation.tradingName,
+      /** Whom to call, and the country for its emergency number. */
+      office: { phone: organisation.contactPhone, country: organisation.country },
+      /** Atlas wants to know why the vehicle stopped, or left the planned road. */
+      ask: link.role === LinkRole.DRIVER ? await this.road.ask(link.tenantId, shipment.id) : null,
+      /** What the driver still has to agree to before sharing a position. */
+      consent: link.role === LinkRole.DRIVER ? await toAgree(this.dataSource, { tenantId: link.tenantId, linkId: link.id }, 'location') : null,
     };
   }
 
@@ -179,6 +192,14 @@ export class PodService {
     return { confirmed: true, lines };
   }
 
+  async agree(token: string, version: number) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    const [who] = await this.dataSource.query(`SELECT coalesce(d.full_name, s.truck_driver) AS name FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id WHERE s.id = $1 AND s.tenant_id = $2`, [link.shipmentId, link.tenantId]);
+    await agree(this.dataSource, { tenantId: link.tenantId, linkId: link.id, name: who?.name ?? 'The driver' }, 'location', version);
+    return { agreed: true };
+  }
+
   async position(token: string, dto: PositionDto) {
     const manager = this.links.manager;
     const link = await this.findLink(manager, token);
@@ -186,11 +207,26 @@ export class PodService {
     const shipment = await manager.findOneBy(Shipment, { id: link.shipmentId, tenantId: link.tenantId });
     if (!shipment) throw PodErrors.linkInvalid();
     if (!ON_ROAD.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
+    await assertAgreed(manager, { tenantId: link.tenantId, linkId: link.id }, 'location');
     await this.tracking.record(manager, shipment, dto);
     // A long trip mustn't outlive its link: while the driver uses it on the road, it stays open.
     const hours = (await this.settings.getOperational(link.tenantId)).deliveryLinkHours;
     if (link.expiresAt.getTime() - Date.now() < (hours * 3600_000) / 2) await manager.update(DeliveryLink, { id: link.id }, { expiresAt: new Date(Date.now() + hours * 3600_000) });
-    return { saved: true };
+    return { saved: true, ask: await this.road.ask(link.tenantId, shipment.id) };
+  }
+
+  /** The driver says why they stopped or took another road. */
+  async answer(token: string, id: string, dto: AnswerDto) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    return this.road.answer(link.tenantId, link.shipmentId, id, dto);
+  }
+
+  /** SOS, or something about the road. Needs no consent to share a position: whoever presses it sends this one place on purpose. */
+  async report(token: string, dto: ReportDto) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    return this.road.report(await this.shipments.get(link.tenantId, link.shipmentId), dto);
   }
 
   /** A fresh 6-digit code, sent to the receiver by SMS. In dev, when it couldn't be sent, it is logged. */

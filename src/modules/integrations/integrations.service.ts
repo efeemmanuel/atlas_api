@@ -17,6 +17,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SaveIntegrationDto } from './dto/integration.dto';
 import { Integration, IntegrationCheck, IntegrationKind } from './integration.entity';
+import { agree, ConsentErrors, nameOf, toAgree } from '../consent/consent';
 import { IntegrationErrors } from './integrations.errors';
 import { canCheck, checkConnection } from './provider-call';
 import { PROVIDERS } from './providers';
@@ -71,7 +72,8 @@ export class IntegrationsService {
         [tenantId, provider],
       ),
     ]);
-    return { ...service, checks, changes };
+    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId, business: true }, 'ai') : null;
+    return { ...service, checks, changes, /** What somebody has to agree to before a key is saved. */ consent };
   }
 
   private present(key: string, def: (typeof PROVIDERS)[string], rows: Integration[]) {
@@ -116,6 +118,11 @@ export class IntegrationsService {
     const secrets = { ...(existing ? this.decrypt(existing.secret) : {}), ...given };
     for (const k of def.secrets) if (!secrets[k]) throw IntegrationErrors.fieldRequired(k);
 
+    // An AI service gets what people ask it and what it reads, so somebody says yes to that first.
+    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId: user.tenantId, business: true }, 'ai') : null;
+    if (consent && dto.agreed === undefined) throw ConsentErrors.needed(consent.title);
+    if (consent && dto.agreed !== consent.version) throw ConsentErrors.changed();
+
     const result = canCheck(provider) ? await this.tryCheck({ provider, settings, secrets }) : null;
     if (existing?.live && result && !result.ok) throw IntegrationErrors.changeRefused(result.detail);
 
@@ -136,6 +143,7 @@ export class IntegrationsService {
         lastTestOk: null,
       }),
     );
+    if (consent) await agree(this.integrations.manager, { tenantId: user.tenantId, userId: user.userId, name: await nameOf(this.integrations.manager, user) }, 'ai', consent.version);
     if (result) await this.note(row, 'check', result.ok, result.detail);
     // Never the secret values: only which ones were changed.
     await this.log(user, row, existing ? 'integration.changed' : 'integration.connected', { settings, secretsChanged: Object.keys(given) });

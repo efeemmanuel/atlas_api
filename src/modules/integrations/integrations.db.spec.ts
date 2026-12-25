@@ -2,6 +2,7 @@
  * Integrations tests against a real Postgres database (separate atlas_test_integrations database).
  * No provider is ever called: global fetch is replaced and the requests it receives are checked.
  */
+import { CONSENT_ENTITIES } from '../consent/consent.entity';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -37,7 +38,7 @@ describe('Integrations (real database, providers faked)', () => {
   };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin, PlatformRole]);
+    db = await openTestDb('atlas_test_integrations', [...CONSENT_ENTITIES, Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin, PlatformRole]);
     env = { NODE_ENV: 'test', INTEGRATIONS_KEY: 'a-long-random-master-key-for-tests' };
     const config = { get: (k: string) => env[k] } as unknown as ConfigService;
     const real = new AuditService(db.getRepository(AuditLog));
@@ -116,7 +117,7 @@ describe('Integrations (real database, providers faked)', () => {
   it('without INTEGRATIONS_KEY, keys cannot be saved', async () => {
     delete env.INTEGRATIONS_KEY;
     reply({});
-    await expectError(integrations.save(ada, 'anthropic', { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'k' } }), 'INTEGRATIONS_KEY_MISSING');
+    await expectError(integrations.save(ada, 'anthropic', { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'k' }, agreed: 0 }), 'INTEGRATIONS_KEY_MISSING');
     env.INTEGRATIONS_KEY = 'a-long-random-master-key-for-tests';
   });
 
@@ -193,7 +194,12 @@ describe('Integrations (real database, providers faked)', () => {
     expect(await integrations.aiStatus(T)).toEqual({ connected: false, working: null, key: null, provider: null, model: null });
     reply({});
     // Nothing did this job yet and the key works, so it is in use straight away.
-    await integrations.save(ada, 'anthropic', { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'sk-ant-test' } });
+    const key = { settings: { model: 'claude-sonnet-5-6' }, secrets: { apiKey: 'sk-ant-test' } };
+    await expectError(integrations.save(ada, 'anthropic', key), 'CONSENT_NEEDED');
+    expect((await integrations.get(T, 'anthropic')).consent).toMatchObject({ kind: 'ai', version: 0 });
+    await integrations.save(ada, 'anthropic', { ...key, agreed: 0 });
+    expect((await integrations.get(T, 'openai')).consent).toBeNull();
+    expect((await integrations.get(OTHER, 'anthropic')).consent).not.toBeNull();
     expect(await integrations.aiStatus(T)).toEqual({ connected: true, working: true, key: 'anthropic', provider: 'Anthropic (Claude)', model: 'claude-sonnet-5-6' });
     reply({ content: [{ type: 'text', text: 'OK' }] });
     expect(await ai.ask(T, 'Reply OK', { system: 'Be brief' })).toEqual({ text: 'OK', provider: 'anthropic', model: 'claude-sonnet-5-6' });

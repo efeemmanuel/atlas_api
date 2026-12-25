@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 16;
+export const PERMISSIONS_VERSION = 17;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -119,6 +119,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'shipments.deliver', area: 'Shipments', name: 'Record delivery results', description: 'Mark a shipment delivered, failed, retried or returned, and note delays.', module: 'shipments', from: ['shipments.manage'] },
   { key: 'shipments.cancel', area: 'Shipments', name: 'Cancel shipments', description: 'Stop a shipment that will not go out.', module: 'shipments', from: ['shipments.manage'] },
   { key: 'shipments.reasons', area: 'Shipments', name: 'Manage delivery reasons', description: 'Add to the list of reasons for failed and late deliveries.', module: 'shipments', from: ['shipments.manage'] },
+  { key: 'messages.send', area: 'Shipments', name: 'Write to customers and colleagues', description: 'Send a message about a delivery: to the customer by WhatsApp, email or SMS, or to a colleague in Atlas.', module: 'shipments', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
+  { key: 'road.handle', area: 'Shipments', name: 'Handle problems on the road', description: 'Write down what was done about a long stop, a detour, a breakdown or an SOS. They also hear when a driver presses SOS.', module: 'shipments', since: 17, from: ['shipments.dispatch'], needs: ['shipments.view'] },
+  { key: 'road.zones', area: 'Shipments', name: 'Manage zones on the map', description: 'Mark places and danger areas, and choose who hears when a vehicle gets there.', module: 'shipments', since: 17, from: ['shipments.manage'], needs: ['vehicles.view'] },
   { key: 'shipments.export', area: 'Shipments', name: 'Save shipments to a file', description: 'Download shipments as an Excel or CSV file. Each download is recorded.', module: 'shipments', since: 3, needs: ['shipments.view'] },
 
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },

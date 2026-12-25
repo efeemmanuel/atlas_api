@@ -135,11 +135,12 @@ describe('Message templates', () => {
     expect(mails).toEqual([expect.objectContaining({ to: bisi.user.email, subject: '[Test] Try INV-00012' })]);
   });
 
-  it('own messages: to chosen customers, once each, leaving out who refused', async () => {
-    const add = (name: string, more: object = {}) => db.getRepository(Partner).save({ tenantId: amaka.ws, code: name, name, isCustomer: true, email: `${name.toLowerCase()}@shop.example.com`, ...more });
+  it('own messages: to chosen customers, once each, leaving out who refused and who never agreed', async () => {
+    const add = (name: string, more: object = {}) => db.getRepository(Partner).save({ tenantId: amaka.ws, code: name, name, isCustomer: true, newsAgreedAt: new Date(), email: `${name.toLowerCase()}@shop.example.com`, ...more });
     const [kemi, tunde] = [await add('Kemi'), await add('Tunde')];
     await add('Halima', { updatesBy: 'none' });
     await add('Musa', { email: null });
+    await add('Bola', { newsAgreedAt: null });
     await db.getRepository(Partner).save({ tenantId: ada.ws, code: 'Other', name: 'Other', isCustomer: true, email: 'other@shop.example.com' });
     const t = await templates.save(amaka, null, { kind: 'free', name: 'New prices', subject: 'Hello {{name}}', body: '<p>{{name}}, from {{business}}</p>' });
     expect(await sends.audience(amaka, { audience: 'customers', limit: 30 })).toMatchObject({ total: 2 });
