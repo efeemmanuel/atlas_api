@@ -107,6 +107,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
 - Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.model`): a kind of business inside a pack, e.g. Dispatch. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
   ticks are kept in `tenant_setups.features`. The other packs come whole beside it, and a business without a model gets everything in its packs. A new kind of business is a new entry there, never a special case in a service.
+- A vehicle is assigned to one driver, and a driver has one vehicle (`vehicles.assigned_driver_id`, `POST /vehicles/:id/driver`, read with `withAssigned`). That is the standing arrangement; a trip can still go to anybody.
 - `vehicles/on-the-road.ts` (`withNow`) says who is out now with which vehicle and for whom, from the shipments on the road; never stored.
 - Three sector packs (`PACKS` in `settings/catalog.ts`): Logistics, Supply chain, and Analytics on top of either (never alone). A new feature gets its module key, goes in the pack it belongs to, and never leans on a
   module of another pack without checking that it is on. Production, stock counts, separate transfers, separate stock records and staff are in no pack: the Atlas team can still give them to one business.

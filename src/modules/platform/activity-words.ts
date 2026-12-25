@@ -177,6 +177,8 @@ const DID: Record<string, string> = {
   'staff.leave_declined': 'declined the leave {it}',
   'staff.leave_cancelled': 'called off their leave {it}',
   'staff.leave_ended_early': 'came back early from their leave {it}',
+  'vehicle.assigned': 'gave the vehicle {it} to a driver',
+  'vehicle.taken_back': 'took the vehicle {it} back from its driver',
   'settings.organisation_updated': 'changed the settings of {biz}',
 };
 const NOUN: Record<string, string> = {

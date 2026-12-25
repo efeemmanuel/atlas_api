@@ -20,7 +20,9 @@ import { BranchScope } from '../access/access.service';
 import { BranchErrors } from '../branches/branches.errors';
 import { BranchesService } from '../branches/branches.service';
 import { BranchStatus } from '../branches/entities/branch.entity';
-import { AssignableVehiclesQuery, CreateVehicleDto, DueQuery, ListVehiclesQuery, UpdateVehicleDto } from './dto/vehicle.dto';
+import { DriverErrors } from '../drivers/drivers.errors';
+import { Driver, DriverStatus } from '../drivers/entities/driver.entity';
+import { AssignableVehiclesQuery, AssignDriverDto, CreateVehicleDto, DueQuery, ListVehiclesQuery, UpdateVehicleDto } from './dto/vehicle.dto';
 import { Vehicle, VehicleAvailability, VehicleStatus, VehicleType } from './entities/vehicle.entity';
 import { DocumentProblem, MaintenanceService, isoDay } from './maintenance.service';
 import { VehicleErrors } from './vehicles.errors';
@@ -149,6 +151,39 @@ export class VehiclesService {
     return saved;
   }
 
+  /**
+   * Gives the vehicle to a driver to keep, or takes it back (null). One driver a vehicle and one vehicle a driver: somebody who has another
+   * is only moved when asked (`move`). A trip can still be given to anybody.
+   */
+  async assignDriver(user: AuthUser, id: string, dto: AssignDriverDto, scope: BranchScope = 'all', drivers: BranchScope = 'all') {
+    const { tenantId } = user;
+    const vehicle = await this.get(tenantId, id, scope);
+    if (vehicle.status === VehicleStatus.RETIRED) throw VehicleErrors.retired(vehicle.registrationNumber);
+    const { from, left, name } = await this.vehicles.manager.transaction(async (m) => {
+      const now = await m.findOne(Vehicle, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
+      const from = now!.assignedDriverId;
+      if (from === dto.driverId) return { from, left: null, name: null };
+      if (!dto.driverId) {
+        await m.update(Vehicle, { id, tenantId }, { assignedDriverId: null, assignedAt: null });
+        return { from, left: null, name: null };
+      }
+      // Locked, so the same driver can't be given two vehicles at once.
+      const driver = await m.findOne(Driver, { where: { id: dto.driverId, tenantId }, lock: { mode: 'pessimistic_write' } });
+      if (!driver || (drivers !== 'all' && !drivers.includes(driver.branchId))) throw DriverErrors.notFound();
+      if (driver.status !== DriverStatus.ACTIVE) throw VehicleErrors.driverNotActive(driver.fullName);
+      const left = await m.findOne(Vehicle, { where: { tenantId, assignedDriverId: driver.id } });
+      if (left && !dto.move) throw VehicleErrors.driverHasVehicle(driver.fullName, left.registrationNumber);
+      // Their other vehicle may be in a branch this person doesn't work in.
+      if (left && scope !== 'all' && !scope.includes(left.branchId)) throw VehicleErrors.driverHasVehicle(driver.fullName, left.registrationNumber);
+      if (left) await m.update(Vehicle, { id: left.id, tenantId }, { assignedDriverId: null, assignedAt: null });
+      await m.update(Vehicle, { id, tenantId }, { assignedDriverId: driver.id, assignedAt: new Date() });
+      return { from, left, name: driver.fullName };
+    });
+    if (left) await this.record(user, 'vehicle.taken_back', left.id, { driverId: dto.driverId, driver: name });
+    if (from !== dto.driverId) await this.record(user, dto.driverId ? 'vehicle.assigned' : 'vehicle.taken_back', id, { from, driverId: dto.driverId, driver: name });
+    return this.get(tenantId, id, scope);
+  }
+
   /** Only available <-> unavailable. "On trip" belongs to Shipments. */
   async setAvailability(user: AuthUser, id: string, availability: VehicleAvailability, scope: BranchScope = 'all') {
     const vehicle = await this.get(user.tenantId, id, scope);
@@ -195,9 +230,10 @@ export class VehiclesService {
   // ================================================================ helpers
 
   private async setStatus(user: AuthUser, v: Vehicle, status: VehicleStatus, action: string) {
-    await this.vehicles.update({ id: v.id, tenantId: user.tenantId }, { status });
+    const free = status === VehicleStatus.RETIRED ? { assignedDriverId: null, assignedAt: null } : {};
+    await this.vehicles.update({ id: v.id, tenantId: user.tenantId }, { status, ...free });
     await this.record(user, action, v.id);
-    return Object.assign(v, { status });
+    return Object.assign(v, { status, ...free });
   }
 
   private async assertBranchUsable(tenantId: string, branchId: string, scope: BranchScope) {

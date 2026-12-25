@@ -37,6 +37,7 @@ import { RequireModule } from '../settings/require-module.decorator';
 import {
   AssignableVehiclesQuery,
   CreateDocumentDto,
+  AssignDriverDto,
   CreateDocumentTypeDto,
   CreateScheduleDto,
   CreateServiceRecordDto,
@@ -50,6 +51,7 @@ import {
   UpdateVehicleDto,
 } from './dto/vehicle.dto';
 import { MaintenanceService } from './maintenance.service';
+import { withAssigned } from './assigned';
 import { withNow } from './on-the-road';
 import { VehiclesService } from './vehicles.service';
 
@@ -75,9 +77,14 @@ export class VehiclesController {
     private readonly db: DataSource,
   ) {}
 
-  /** With who is out right now, as far as this person may see. */
+  /** With the driver it is assigned to, as far as this person may see. */
+  private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
+    return withAssigned(this.db, user.tenantId, 'vehicle', rows, await this.access.getAccess(user.tenantId, user.userId));
+  }
+
+  /** And with who is out right now. */
   private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withNow(this.db, user.tenantId, 'vehicle', rows, await this.access.getAccess(user.tenantId, user.userId));
+    return withNow(this.db, user.tenantId, 'vehicle', await this.assigned(user, rows), await this.access.getAccess(user.tenantId, user.userId));
   }
 
   private scope(user: AuthUser, permission: string) {
@@ -110,7 +117,7 @@ export class VehiclesController {
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'Vehicles that can take a trip: active, available, required documents valid on the date' })
   async assignable(@CurrentUser() user: AuthUser, @Query() query: AssignableVehiclesQuery) {
-    return this.vehicles.assignable(user.tenantId, query, await this.scope(user, VIEW));
+    return this.assigned(user, await this.vehicles.assignable(user.tenantId, query, await this.scope(user, VIEW)));
   }
 
   @Get('vehicles/due')
@@ -141,6 +148,17 @@ export class VehiclesController {
   @ApiBadRequestResponse({ description: 'ODOMETER_DECREASED' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVehicleDto) {
     return this.vehicles.update(user, id, dto, await this.scope(user, MANAGE));
+  }
+
+  @Post('vehicles/:id/driver')
+  @RequirePermission(MANAGE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Assign the vehicle to a driver, or take it back (driverId null)' })
+  @ApiConflictResponse({ description: 'DRIVER_HAS_VEHICLE: send move to take them off the other one' })
+  async assignDriver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDriverDto) {
+    // Whoever gives it to somebody must be allowed to see drivers.
+    const drivers = dto.driverId ? await this.scope(user, 'drivers.view') : 'all';
+    return (await this.now(user, [await this.vehicles.assignDriver(user, id, dto, await this.scope(user, MANAGE), drivers)]))[0];
   }
 
   @Post('vehicles/:id/availability')

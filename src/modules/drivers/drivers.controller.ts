@@ -19,6 +19,7 @@ import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, SetAvailabilityDto, SuspendDriverDto, UpdateDriverDto } from './dto/driver.dto';
+import { withAssigned } from '../vehicles/assigned';
 import { withNow } from '../vehicles/on-the-road';
 import { DriversService } from './drivers.service';
 
@@ -40,9 +41,14 @@ export class DriversController {
     private readonly db: DataSource,
   ) {}
 
-  /** With who is out right now, as far as this person may see. */
+  /** With the vehicle they are assigned, as far as this person may see. */
+  private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
+    return withAssigned(this.db, user.tenantId, 'driver', rows, await this.access.getAccess(user.tenantId, user.userId));
+  }
+
+  /** And with who is out right now. */
   private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withNow(this.db, user.tenantId, 'driver', rows, await this.access.getAccess(user.tenantId, user.userId));
+    return withNow(this.db, user.tenantId, 'driver', await this.assigned(user, rows), await this.access.getAccess(user.tenantId, user.userId));
   }
 
   private scope(user: AuthUser, permission: string) {
@@ -75,7 +81,7 @@ export class DriversController {
   @RequirePermission('drivers.view')
   @ApiOperation({ summary: 'Drivers who can take a trip: active, available, licence valid on the date' })
   async assignable(@CurrentUser() user: AuthUser, @Query() query: AssignableQuery) {
-    return this.drivers.assignable(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
+    return this.assigned(user, await this.drivers.assignable(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden));
   }
 
   @Post()
