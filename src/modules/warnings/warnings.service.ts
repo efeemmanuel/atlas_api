@@ -1,3 +1,4 @@
+import { withFeatures } from '../analytics/rights';
 /**
  * Early warnings: every morning Atlas looks at each business's own records with fixed rules (rules.ts, and "what stands out" from analytics) and lists what
  * somebody should look at. The owners are told when something serious is new. A warning closes when somebody writes what they found, or by itself when it is over.
@@ -27,11 +28,11 @@ const HISTORY = 100;
  * Those of Logistics and Supply chain work without the Analytics pack, so they never point there.
  */
 const STANDS_OUT: Record<string, { area: Area; module: string; href?: string; needs: string[]; next: string }> = {
-  sales: { area: 'business', module: 'analytics', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'products.view', 'partners.view'], next: 'Call the customers who order less.' },
-  quiet: { area: 'business', module: 'analytics', needs: ['analytics.view', 'analytics.sales', 'partners.view'], next: 'Call them and ask why.' },
-  margin: { area: 'business', module: 'analytics', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'private.costs'], next: 'Look at your prices, and at what suppliers charge now.' },
-  'below-cost': { area: 'business', module: 'analytics', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'private.costs', 'products.view'], next: 'Change the price before the next order.' },
-  owed: { area: 'business', module: 'analytics', needs: ['analytics.view', 'analytics.sales', 'private.prices'], next: 'Remind the customers who are late.' },
+  sales: { area: 'business', module: 'orders', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'products.view', 'partners.view'], next: 'Call the customers who order less.' },
+  quiet: { area: 'business', module: 'orders', needs: ['analytics.view', 'analytics.sales', 'partners.view'], next: 'Call them and ask why.' },
+  margin: { area: 'business', module: 'invoices', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'private.costs'], next: 'Look at your prices, and at what suppliers charge now.' },
+  'below-cost': { area: 'business', module: 'invoices', needs: ['analytics.view', 'analytics.sales', 'private.prices', 'private.costs', 'products.view'], next: 'Change the price before the next order.' },
+  owed: { area: 'business', module: 'invoices', needs: ['analytics.view', 'analytics.sales', 'private.prices'], next: 'Remind the customers who are late.' },
   materials: { area: 'supply_chain', module: 'production', href: '/production', needs: ['production.view', 'private.costs', 'private.prices'], next: 'Weigh the materials for one run with two people.' },
   counts: { area: 'supply_chain', module: 'counts', href: '/stock-counts', needs: ['counts.view', 'inventory.view'], next: 'See at which warehouse the counts differ.' },
   'runs-out': { area: 'supply_chain', module: 'inventory', href: '/stock', needs: ['inventory.view', 'products.view'], next: 'Order or produce more now.' },
@@ -69,16 +70,16 @@ export class WarningsService {
       cash: (n: number) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: c.currency, maximumFractionDigits: 0 }).format(n),
       num: (n: number) => new Intl.NumberFormat('en-NG', { maximumFractionDigits: 1 }).format(n),
     };
-    const hits: (Hit & { area: Area })[] = [];
-    for (const rule of RULES) if (on.has(rule.module)) hits.push(...(await this.db.query(rule.sql, [tenantId, c.today, c.timezone])).map((r: unknown) => ({ ...rule.hit(r, say), area: AREA_OF[rule.module] })));
+    const hits: (Hit & { area: Area; feature: string })[] = [];
+    for (const rule of RULES) if (on.has(rule.module)) hits.push(...(await this.db.query(rule.sql, [tenantId, c.today, c.timezone])).map((r: unknown) => ({ ...rule.hit(r, say), area: AREA_OF[rule.module], feature: rule.module })));
     // Looked at as somebody who may see everything the business uses; who may read each warning is decided when it is shown.
     // The analytics figures are worked out for every pack here; the Analytics pack is what opens their screens.
-    const everything = { has: (key: string) => { const m = findPermission(key)?.module; return !m || m === 'analytics' || on.has(m); } };
+    const everything = withFeatures({ has: () => true }, new Set<string>([...(on as Set<string>), 'analytics']), (k) => findPermission(k)?.module);
     const f = await this.analytics.figures(everything, c);
     for (const i of await this.insights.of(everything, c, f.now, f.before)) {
       const w = STANDS_OUT[i.key];
       // Goods missing has its own, sharper rules above.
-      if (w && on.has(w.module) && (i.tone === 'bad' || i.tone === 'warn')) hits.push({ key: i.key, tone: i.tone, title: i.text, why: i.why, next: w.next, area: w.area, href: w.href ?? `/analytics?tab=${i.tab}`, needs: w.needs });
+      if (w && on.has(w.module) && (i.tone === 'bad' || i.tone === 'warn')) hits.push({ key: i.key, tone: i.tone, title: i.text, why: i.why, next: w.next, area: w.area, href: w.href ?? `/analytics?tab=${i.tab}`, needs: w.needs, feature: w.module });
     }
 
     const fresh = await this.db.transaction(async (m) => {
@@ -90,7 +91,7 @@ export class WarningsService {
       const added: typeof hits = [];
       for (const h of hits) {
         const was = open.find((o) => o.key === h.key);
-        const what = { area: h.area, tone: h.tone, title: h.title.slice(0, 300), why: h.why.slice(0, 700), next: h.next, href: h.href, needs: h.needs, branchId: h.branchId ?? null, aboutUserId: h.aboutUserId ?? null, lastSeenAt: now };
+        const what = { area: h.area, feature: h.feature, tone: h.tone, title: h.title.slice(0, 300), why: h.why.slice(0, 700), next: h.next, href: h.href, needs: h.needs, branchId: h.branchId ?? null, aboutUserId: h.aboutUserId ?? null, lastSeenAt: now };
         if (was) await repo.update(was.id, what);
         else if (!quiet.has(h.key)) { await repo.insert({ tenantId, key: h.key, ...what }); added.push(h); }
       }
@@ -141,7 +142,9 @@ export class WarningsService {
     // About the whole business: every permission it needs has to hold everywhere.
     // A pack that was switched off since the last look: its warnings don't show.
     const on = `EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = $1 AND x.enabled AND x.module_key = CASE w.area WHEN 'logistics' THEN 'shipments' WHEN 'supply_chain' THEN 'inventory' ELSE x.module_key END)`;
-    const where = `${on} AND w.tenant_id = $1 AND ($2::uuid[] IS NULL OR w.branch_id = ANY($2)) AND w.needs <@ (CASE WHEN w.branch_id IS NULL THEN $3::jsonb ELSE $4::jsonb END) AND ($5::uuid IS NULL OR w.about_user_id IS DISTINCT FROM $5) AND ($6::uuid IS NULL OR w.branch_id IS NULL OR w.branch_id = $6)`;
+    // And the feature it comes from must be on.
+    const fed = `(w.feature = '' OR EXISTS (SELECT 1 FROM tenant_modules f WHERE f.tenant_id = $1 AND f.enabled AND f.module_key = w.feature))`;
+    const where = `${on} AND ${fed} AND w.tenant_id = $1 AND ($2::uuid[] IS NULL OR w.branch_id = ANY($2)) AND w.needs <@ (CASE WHEN w.branch_id IS NULL THEN $3::jsonb ELSE $4::jsonb END) AND ($5::uuid IS NULL OR w.about_user_id IS DISTINCT FROM $5) AND ($6::uuid IS NULL OR w.branch_id IS NULL OR w.branch_id = $6)`;
     return { where, params };
   }
 }

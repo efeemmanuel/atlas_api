@@ -15,6 +15,8 @@ export class EarlyWarning {
   @Column({ length: 120 }) key: string;
   /** The pack it belongs to: Logistics, Supply chain, or the business as a whole (Analytics, money). */
   @Column({ length: 15, default: 'business' }) area: Area;
+  /** The feature it comes from: switched off, the warning doesn't show. '' = from before this was kept. */
+  @Column({ length: 40, default: '' }) feature: string;
   @Column({ length: 10 }) tone: 'bad' | 'warn';
   @Column({ length: 300 }) title: string;
   @Column({ length: 700 }) why: string;

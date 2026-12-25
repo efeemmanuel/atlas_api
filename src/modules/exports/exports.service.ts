@@ -1,3 +1,5 @@
+import { AccessMap, withFeatures } from '../analytics/rights';
+import { findPermission } from '../access/permissions.catalog';
 /**
  * ExportsService: any list, saved as an Excel or CSV file.
  *
@@ -80,9 +82,11 @@ export class ExportsService {
     const viewScope = await this.access.requireScope(user, `${kind.area}.view`);
     const scope = both(viewScope, await this.access.requireScope(user, `${kind.area}.export`));
     const access = await this.access.getAccess(user.tenantId, user.userId);
+    // Figures of a switched-off feature are not in any file either.
+    const seen = withFeatures(access, new Set(await this.settings.enabledModules(user.tenantId)), (k) => findPermission(k)?.module);
 
     const q = await this.pipe.transform({ ...filters, ...kind.fixed }, { type: 'query', metatype: kind.query });
-    const { data, total } = await this.rows(name, user, Object.assign(q, { page: 1, limit: MAX_ROWS }), scope, access);
+    const { data, total } = await this.rows(name, user, Object.assign(q, { page: 1, limit: MAX_ROWS }), scope, access, seen);
     if (total > MAX_ROWS) throw new BadRequestException({ code: 'EXPORT_TOO_BIG', message: `That is ${total.toLocaleString('en-NG')} lines. One file holds ${MAX_ROWS.toLocaleString('en-NG')}: use the filters to take fewer.` });
 
     const sees = await this.access.sees(user);
@@ -100,7 +104,7 @@ export class ExportsService {
       : { buffer: await writeXlsx(headings, rows, kind.title, columns.filter((c) => c.number).map((c) => c.heading)), type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', name: fileName };
   }
 
-  private async rows(name: ExportName, user: AuthUser, q: any, scope: BranchScope, access: Map<string, BranchScope>): Promise<{ data: any[]; total: number }> {
+  private async rows(name: ExportName, user: AuthUser, q: any, scope: BranchScope, access: Map<string, BranchScope>, seen: AccessMap): Promise<{ data: any[]; total: number }> {
     const t = user.tenantId;
     const hidden = user.hidden ?? [];
     switch (name) {
@@ -123,10 +127,10 @@ export class ExportsService {
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');
         return this.invoices.list(t, q, scope);
-      case 'analytics': return all((await this.analytics.figures(access, await this.analytics.context(t, scope, q))).rows);
-      case 'analytics-list': return this.analytics.rank(access, await this.analytics.context(t, scope, q), q);
+      case 'analytics': return all((await this.analytics.figures(seen, await this.analytics.context(t, scope, q))).rows);
+      case 'analytics-list': return this.analytics.rank(seen, await this.analytics.context(t, scope, q), q);
       case 'analytics-processes': return all((await this.watch.figures(user, q, scope)).templates);
-      case 'analytics-trips': return all(await this.analytics.trips(access, await this.analytics.context(t, scope, q), q.of));
+      case 'analytics-trips': return all(await this.analytics.trips(seen, await this.analytics.context(t, scope, q), q.of));
     }
   }
 
