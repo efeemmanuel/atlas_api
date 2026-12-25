@@ -47,6 +47,15 @@ export class CustomFiguresService {
     };
   }
 
+  /** One figure now and before, or null when this person may not see it (or it is gone). */
+  async one(id: string, access: AccessMap, c: Context): Promise<{ name: string; kind: string; now: number | null; before: number | null } | null> {
+    const f = await this.repo.findOne({ where: { id, tenantId: c.tenantId } });
+    if (!f || !this.visible(f, access)) return null;
+    const tree = parse(f.formula, () => true);
+    const base = await this.analytics.figures(access, c, refs(tree).filter(isMeasure));
+    return { name: f.name, kind: f.kind, now: evaluate(tree, base.now as Record<string, number>), before: evaluate(tree, base.before as Record<string, number>) };
+  }
+
   async create(user: AuthUser, dto: CustomFigureDto, access: AccessMap) {
     this.check(dto.formula, access);
     if ((await this.repo.count({ where: { tenantId: user.tenantId } })) >= MAX_FIGURES) throw new BadRequestException({ code: 'TOO_MANY_FIGURES', message: `A business can have at most ${MAX_FIGURES} figures of its own.` });

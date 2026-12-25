@@ -38,6 +38,7 @@ import { CustodyModule } from './modules/custody/custody.module';
 import { ExportsModule } from './modules/exports/exports.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
+import { FigureAlertsModule } from './modules/watch/figure-alerts.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
 import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
@@ -119,6 +120,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     ProtectionModule,
     AnalyticsModule,
     AssistantModule,
+    FigureAlertsModule,
     DashboardModule,
     AiOrdersModule,
     AiPaperworkModule,
