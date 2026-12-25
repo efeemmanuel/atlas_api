@@ -4,6 +4,8 @@ import { DataSource } from 'typeorm';
 import { SalesInvoice, SalesInvoiceLine, SalesPayment } from '../invoices/invoice.entity';
 import { ProductionReceipt } from '../production/production-receipt.entity';
 import { RoadEvent } from '../road/road.entity';
+import { CASH_ENTITIES, CashCollection, CashHandover } from '../cash/cash.entity';
+import { HIRE_ENTITIES, HireCharge, HirePayment, VehicleHire } from '../hires/hire.entity';
 import { TripMoney } from '../trips/trip.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
@@ -43,7 +45,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent]);
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
@@ -57,6 +59,30 @@ describe('Permanent figures (real database)', () => {
     for (const e of [DayTotal, TripFact, RoadSpeed, FactProgress, OrderLine, Order, StockMovement, DeliveryCost, ShipmentArrival, VehicleTrail, ShipmentLine, Shipment]) await repo(e).createQueryBuilder().delete().execute();
   });
   afterAll(() => db?.destroy());
+
+  it('takes along what vehicles given out and cash on delivery bring in', async () => {
+    const of = async (kind: string) => (await totals(kind)).reduce((t: number, x: any) => t + x.amount, 0);
+    const v = await vehicle();
+    const h = await repo(VehicleHire).save({ tenantId: T, number: 'HIR-00001', branchId: BRANCH, vehicleId: v.id, driverId: DRIVER, every: 'week', amount: 15000, currency: 'NGN', startsOn: '2026-11-01', firstDueOn: '2026-11-08', createdBy: USER });
+    const [one, two] = await repo(HireCharge).save([{ tenantId: T, hireId: h.id, n: 0, dueOn: '2026-11-08', amount: 15000, paid: 6000 }, { tenantId: T, hireId: h.id, n: 1, dueOn: '2026-11-15', amount: 15000 }]);
+    const pay = await repo(HirePayment).save({ tenantId: T, number: 'HPY-00001', hireId: h.id, amount: 6000, method: 'cash', paidOn: '2026-11-08', parts: [], recordedBy: USER });
+    const c = await repo(CashCollection).save({ tenantId: T, shipmentId: P1, branchId: BRANCH, driverId: DRIVER, customerPartnerId: CUSTOMER, currency: 'NGN', expected: 9000, collected: 9000, method: 'cash', feeFrom: 'goods', feeKept: 1500, forClient: 7500, status: 'handing' });
+    await facts.refresh();
+    expect([await of('hire.charged'), await of('hire.paid'), (await totals('hire.charged'))[0]]).toMatchObject([30000, 6000, { day: '2026-11-08', driverId: DRIVER, vehicleId: v.id }]);
+    expect(await totals('cash.collected')).toEqual([]); // still being counted: nobody learns it here
+
+    await repo(CashCollection).update(c.id, { status: 'office' });
+    const g = await repo(CashHandover).save({ tenantId: T, number: 'CSH-00001', branchId: BRANCH, driverId: DRIVER, currency: 'NGN', expected: 9000, counted: 8000, countedBy: USER, status: 'confirmed', confirmedAt: new Date('2026-11-09T10:00:00Z'), short: 1000 });
+    await repo(HireCharge).update(one.id, { status: 'let_off' });
+    await repo(HireCharge).update(two.id, { status: 'let_off' });
+    await repo(HirePayment).update(pay.id, { reversedAt: new Date() });
+    await facts.refresh();
+    expect([await of('hire.charged'), await of('hire.paid')]).toEqual([6000, 0]);
+    expect([await of('cash.collected'), await of('cash.for_client'), await of('cash.short')]).toEqual([9000, 7500, 1000]);
+    await repo(CashHandover).update(g.id, { short: 0 }); // brought later
+    await facts.refresh();
+    expect(await totals('cash.short')).toEqual([]);
+  });
 
   it('adds up each day, and works a day out again when something in it changes', async () => {
     const a = await order(1000);

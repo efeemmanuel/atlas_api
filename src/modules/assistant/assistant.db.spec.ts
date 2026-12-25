@@ -7,6 +7,10 @@ import { InsightsService } from '../analytics/insights.service';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { addDays } from '../billing/days';
 import { Branch } from '../branches/entities/branch.entity';
+import { CASH_ENTITIES, CashCollection } from '../cash/cash.entity';
+import { CashService } from '../cash/cash.service';
+import { HIRE_ENTITIES, HireCharge, VehicleHire } from '../hires/hire.entity';
+import { HiresService } from '../hires/hires.service';
 import { Driver } from '../drivers/entities/driver.entity';
 import { DayTotal, RoadSpeed, TripFact } from '../facts/facts.entity';
 import { StockBalance } from '../inventory/entities/stock.entity';
@@ -35,7 +39,7 @@ describe('Ask Atlas (real database)', () => {
   const run = async (name: string, args: object = {}, branchId?: string) => lookups.run(await lookups.asker(user(), branchId), name, args as any);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_assistant', [Tenant, OrganisationSettings, Branch, DayTotal, TripFact, RoadSpeed, StockBalance, Location, Partner, Product, Driver, Vehicle, Shipment, SalesInvoice, AssistantQuestion]);
+    db = await openTestDb('atlas_test_assistant', [Tenant, OrganisationSettings, Branch, DayTotal, TripFact, RoadSpeed, StockBalance, Location, Partner, Product, Driver, Vehicle, Shipment, SalesInvoice, AssistantQuestion, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
     const t = await repo(Tenant).save({ name: 'Eze Foods', slug: 'eze-foods', country: 'NG' });
     T = t.id;
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -43,13 +47,14 @@ describe('Ask Atlas (real database)', () => {
     [rice] = (await repo(Product).save([{ tenantId: T, sku: 'RICE50', name: 'Rice 50 kg', unitCode: 'bag', createdBy: AMAKA }, { tenantId: T, sku: 'RICE25', name: 'Rice 25 kg', unitCode: 'bag', createdBy: AMAKA }])).map((p: any) => p.id);
     const analytics = new AnalyticsService(db);
     today = (await analytics.context(T, 'all', {})).today;
-    lookups = new LookupsService(db, { getAccess: async () => rights } as any, { enabledModules: async () => modules } as any, analytics, new InsightsService(analytics), {} as any, {} as any, { summary: async (c: any, amounts: boolean) => { seen = { branches: c.branches, amounts }; return { amounts, now: { closed: 4, days: 6 }, templates: [{ name: 'Rice', closed: 4, days: 6.04, came: 400, missing: 5, share: 0.0125 }], steps: [], places: null }; } } as any);
+    lookups = new LookupsService(db, { getAccess: async () => rights } as any, { enabledModules: async () => modules } as any, analytics, new InsightsService(analytics), {} as any, {} as any, { summary: async (c: any, amounts: boolean) => { seen = { branches: c.branches, amounts }; return { amounts, now: { closed: 4, days: 6 }, templates: [{ name: 'Rice', closed: 4, days: 6.04, came: 400, missing: 5, share: 0.0125 }], steps: [], places: null }; } } as any,
+      new CashService(db, {} as any, {} as any, {} as any, {} as any), new HiresService(db, {} as any, {} as any, {} as any, {} as any, {} as any));
     const ai = { ask: async (_t: string, prompt: string, o: any) => { asked.push({ prompt, system: o.system }); if (!connected) throw new Error('NOT_CONNECTED'); const r = replies.shift(); if (r instanceof Error) throw r; return { text: typeof r === 'string' ? r : JSON.stringify(r) }; } };
     s = new AssistantService(repo(AssistantQuestion), lookups, ai as any, { resolve: async () => (connected ? { provider: 'anthropic' } : null) } as any, { record: jest.fn() } as any);
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => {
-    for (const e of [DayTotal, AssistantQuestion, Shipment, SalesInvoice, StockBalance]) await repo(e).createQueryBuilder().delete().execute();
+    for (const e of [DayTotal, AssistantQuestion, Shipment, SalesInvoice, StockBalance, ...CASH_ENTITIES, ...HIRE_ENTITIES]) await repo(e).createQueryBuilder().delete().execute();
     rights = new Map(ALL.map((k) => [k, 'all'] as [string, any]));
     modules = new Set(['reports', 'analytics', 'warnings', 'assistant', 'products', 'customers', 'orders', 'inventory', 'invoices', 'shipments', 'fleet', 'costs', 'locations']);
     connected = true; replies = []; asked = [];
@@ -120,6 +125,42 @@ describe('Ask Atlas (real database)', () => {
     expect([road.rows[0].slice(0, 3), road.rows[0][4], road.note]).toEqual([['SHP-1', 'Mama Put', 'Ikeja'], 'yes', '1 in all, 1 late.']);
     expect(JSON.stringify(road)).not.toMatch(/803123|Allen/);
     expect((await run('on_the_road', {}, KANO)).rows).toEqual([]);
+  });
+
+  it('cash with drivers and vehicles given out: who, how much, how late, and only with the right to see it', async () => {
+    expect(lookups.names(await lookups.asker(user()))).not.toEqual(expect.arrayContaining(['cash_held']));
+    modules.add('cash').add('hires');
+    rights.set('cash.view', 'all').set('hires.view', 'all');
+    expect((await run('cash_held')).note).toMatch(/No driver holds cash/);
+    expect((await run('given_out')).note).toBe('No vehicle is given out.');
+    const musa = await repo(Driver).save({ tenantId: T, branchId: LAGOS, code: 'D-9', fullName: 'Musa Bello', licenceNumber: 'LAG-000009', licenceExpiresAt: '2030-01-01', phone: '+2348030000009' });
+    const bike = await repo(Vehicle).save({ tenantId: T, branchId: LAGOS, code: 'V-9', registrationNumber: 'LSR-9-XA', type: 'motorbike' });
+    await repo(CashCollection).save({ tenantId: T, shipmentId: LAGOS, branchId: LAGOS, driverId: musa.id, currency: 'NGN', expected: 9000, collected: 9000, method: 'cash', feeFrom: 'goods', feeKept: 1500, forClient: 7500 });
+    expect((await run('cash_held')).rows).toEqual([['Musa Bello', 'holds it', '₦9,000', '', expect.any(String)]]);
+    const h = await repo(VehicleHire).save({ tenantId: T, number: 'HIR-00001', branchId: LAGOS, vehicleId: bike.id, driverId: musa.id, every: 'week', amount: 15000, currency: 'NGN', startsOn: addDays(today, -7), firstDueOn: addDays(today, -3), createdBy: AMAKA });
+    await repo(HireCharge).save({ tenantId: T, hireId: h.id, n: 0, dueOn: addDays(today, -3), amount: 15000, paid: 5000 });
+    const out = await run('given_out');
+    expect([out.rows[0].slice(0, 5), out.note]).toEqual([['Musa Bello', 'LSR-9-XA', '₦15,000 a week', '₦10,000', '₦10,000'], '1 out now. ₦10,000 owed in all, ₦10,000 of it late.']);
+    expect(JSON.stringify([await run('cash_held'), out])).not.toMatch(/80300/);
+    expect((await run('given_out', {}, KANO)).rows).toEqual([]);
+    rights.delete('private.prices');
+    expect(lookups.names(await lookups.asker(user())).filter((n) => ['cash_held', 'given_out'].includes(n))).toEqual([]);
+  });
+
+  it('"How was today?" and what was earned, also for a business that makes no invoices', async () => {
+    modules.delete('invoices');
+    await repo(Product).update(rice, { costPrice: 200000 });
+    await sold(0, 1250000);
+    expect((await s.start(user())).ready[0]).toEqual({ key: 'day', text: 'How was today?' });
+    replies = [{ answer: 'You sold ₦1,250,000 and kept ₦250,000.' }];
+    const r = await s.ask(user(), { ready: 'day' });
+    expect(r).toMatchObject({ answer: 'You sold ₦1,250,000 and kept ₦250,000.', found: [{ name: 'figures' }, { name: 'on_the_road' }, { name: 'stands_out' }] });
+    replies = [{ answer: 'You kept ₦250,000.' }];
+    expect(JSON.stringify((await s.ask(user(), { ready: 'earned' })).found)).toContain('Profit on orders');
+    expect((await run('rank', { of: 'products', sort: 'profit' })).headers[1]).toBe('Profit on orders');
+    modules.add('invoices');
+    expect(JSON.stringify(await run('figures'))).not.toContain('Profit on orders');
+    await repo(Product).update(rice, { costPrice: null });
   });
 
   it('without an AI: ready questions give the tables, others are refused; an AI that fails costs only the words', async () => {

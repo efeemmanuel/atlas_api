@@ -30,7 +30,7 @@ const PASSES = 3;
 const AHEAD = { week: 8, max: 26 };
 
 const DIMENSION = {
-  products: { column: 'product_id', table: 'products', name: 'x.name', keys: ['invoiced', 'orderValue', 'units', 'profit', 'discounts', 'made', 'missing', 'missingValue', 'damaged'] },
+  products: { column: 'product_id', table: 'products', name: 'x.name', keys: ['invoiced', 'orderValue', 'units', 'profit', 'orderProfit', 'discounts', 'made', 'missing', 'missingValue', 'damaged'] },
   customers: { column: 'partner_id', table: 'partners', name: 'x.name', keys: ['invoiced', 'orderValue', 'orders', 'profit', 'paid', 'delivered', 'late'] },
   branches: { column: 'branch_id', table: 'branches', name: 'x.name', keys: ['invoiced', 'orderValue', 'orders', 'profit', 'delivered', 'late', 'failed', 'deliveryCosts', 'missingValue', 'damagedValue'] },
   warehouses: { column: 'location_id', table: 'locations', name: 'x.name', keys: ['missingValue', 'missing', 'damagedValue', 'damaged', 'foundValue', 'found', 'made', 'bought'] },

@@ -32,10 +32,13 @@ const REMEMBERED = 3;
 interface Ready { key: string; text: string; look: [name: string, args?: (a: Asker) => Args][] }
 const month = (a: Asker): Args => ({ from: `${a.c.today.slice(0, 7)}-01`, to: a.c.today });
 export const READY: Ready[] = [
+  { key: 'day', text: 'How was today?', look: [['figures', (a) => ({ from: a.c.today, to: a.c.today })], ['on_the_road'], ['cash_held'], ['stands_out']] },
   { key: 'today', text: 'What should I look at today?', look: [['stands_out']] },
   { key: 'missing', text: 'What is missing, and who recorded it?', look: [['missing_records'], ['rank', () => ({ of: 'warehouses', sort: 'missing' })]] },
-  { key: 'earned', text: 'What did I really earn this month?', look: [['figures', (a) => ({ ...month(a), measures: ['invoiced', 'paid', 'goodsCost', 'profit', 'deliveryCosts', 'service', 'missingValue', 'damagedValue'] })]] },
+  { key: 'earned', text: 'What did I really earn this month?', look: [['figures', (a) => ({ ...month(a), measures: [...(a.modules.has('invoices') ? ['invoiced', 'paid', 'goodsCost', 'profit'] : ['orderValue', 'orderProfit']), 'deliveryIncome', 'deliveryCosts', 'hirePaid', 'service', 'cashShort', 'missingValue', 'damagedValue'] })]] },
   { key: 'owed', text: 'Who owes me money?', look: [['owed']] },
+  { key: 'cash', text: 'Who holds my cash?', look: [['cash_held']] },
+  { key: 'given_out', text: 'Who has my vehicles, and who is late to pay?', look: [['given_out']] },
   { key: 'forgotten', text: 'Did we deliver anything without charging for it?', look: [['not_invoiced']] },
   { key: 'late', text: 'What is late right now?', look: [['on_the_road']] },
   { key: 'runs_out', text: 'What will I run out of first?', look: [['runs_out']] },
@@ -161,7 +164,7 @@ Reply {"answer":"..."}.`;
 
   // ================================================================ who may see what
 
-  private heldOf = (a: Asker) => [...a.access.keys()].filter((k) => /^(private|analytics|invoices|inventory|chain|shipments|products|partners|drivers|vehicles|locations)\.(?!export)/.test(k) && /\.(view|sales|deliveries|costs|stock|prices|customers|staff)$/.test(k) && a.held.has(k)).sort();
+  private heldOf = (a: Asker) => [...a.access.keys()].filter((k) => /^(private|analytics|invoices|cash|hires|inventory|chain|shipments|products|partners|drivers|vehicles|locations)\.(?!export)/.test(k) && /\.(view|sales|deliveries|costs|stock|prices|customers|staff)$/.test(k) && a.held.has(k)).sort();
   private stillMay = (a: Asker, q: AssistantQuestion) => q.rights.every((k) => a.held.has(k));
 
   /** Only the asker's own, and only what they may still see. */

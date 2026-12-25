@@ -14,6 +14,8 @@ import { InsightsService } from '../analytics/insights.service';
 import { MeasureKey, MEASURE_KEYS, maySee } from '../analytics/measures';
 import { AccessMap, withFeatures } from '../analytics/rights';
 import { daysBetween } from '../billing/days';
+import { CashService } from '../cash/cash.service';
+import { HiresService } from '../hires/hires.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { MatchingService } from '../matching/matching.service';
 import { WatchService } from '../processes/watch.service';
@@ -23,10 +25,11 @@ export interface Found { name: string; title: string; period?: string; headers: 
 export type Args = Record<string, unknown>;
 export interface Asker { user: AuthUser; access: Map<string, BranchScope>; held: AccessMap; modules: Set<string>; branchId?: string; c: Context }
 
-const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'deliveryCosts', 'deliveryIncome', 'deliveryProfit', 'service', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
+const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'orderProfit', 'deliveryCosts', 'deliveryIncome', 'deliveryProfit', 'service', 'hireCharged', 'hirePaid', 'cashCollected', 'cashForClients', 'cashShort', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
 export const SAY: Record<MeasureKey, string> = {
   orders: 'Orders', cancelled: 'Cancelled orders', units: 'Units sold', orderValue: 'Order value', discounts: 'Discounts', invoiced: 'Charged to customers', paid: 'Paid by customers', goodsCost: 'Cost of the goods sold', unknownCost: 'Charged for goods without a cost price',
-  profit: 'Profit on goods', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', deliveryIncome: 'Charged for deliveries', deliveryProfit: 'Profit on deliveries', fuel: 'Litres of fuel', waitingHours: 'Hours waiting at customers', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
+  profit: 'Profit on goods', orderProfit: 'Profit on orders', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', deliveryIncome: 'Charged for deliveries', deliveryProfit: 'Profit on deliveries', fuel: 'Litres of fuel', waitingHours: 'Hours waiting at customers', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
+  hireCharged: 'Asked for vehicles given out', hirePaid: 'Paid for vehicles given out', cashCollected: 'Cash collected at the door', cashForClients: 'Of that cash, for clients', cashShort: 'Cash missing when counted',
   missingValue: 'Missing goods in money', damagedValue: 'Damaged goods in money', foundValue: 'Found goods in money', unvalued: 'Lost units without a cost price', extraMaterials: 'Material used above the recipe',
 };
 const RANKS: Record<Dimension, string> = { products: 'Products', customers: 'Customers', branches: 'Branches', warehouses: 'Warehouses', reasons: 'Reasons goods were lost' };
@@ -48,6 +51,8 @@ export class LookupsService {
     private readonly invoices: InvoicesService,
     private readonly matching: MatchingService,
     private readonly watch: WatchService,
+    private readonly cash: CashService,
+    private readonly hires: HiresService,
   ) {}
 
   async asker(user: AuthUser, branchId?: string): Promise<Asker> {
@@ -100,7 +105,7 @@ export class LookupsService {
       run: async (a, args) => {
         const of = this.analytics.dimensions(a.held).find((d) => d === args.of) ?? this.analytics.dimensions(a.held)[0];
         const c = await this.period(a, args);
-        const r = await this.analytics.rank(a.held, c, { of, sort: MEASURE_KEYS.find((k) => k === args.sort), limit: Math.min(Math.max(1, Number(args.limit) || 10), ROWS) });
+        const r = await this.analytics.rank(a.held, c, { of, sort: MEASURE_KEYS.find((k) => k === (args.sort === 'profit' && !maySee(a.held, 'profit') ? 'orderProfit' : args.sort)), limit: Math.min(Math.max(1, Number(args.limit) || 10), ROWS) });
         const also = r.columns.filter((k) => k !== r.by && r.data.some((x) => x[k])).slice(0, 4);
         return {
           name: 'rank', title: `${RANKS[of]}${r.by ? ` by ${SAY[r.by].toLowerCase()}` : ''}`, period: this.span(c), href: '/analytics?tab=sales',
@@ -227,6 +232,29 @@ export class LookupsService {
         return { name: 'owed', title: 'Who owes you money', headers: ['Customer', 'Owes', 'Of that late', 'Invoices', 'Late since'], rows: rows.map((r) => [r.name, this.money(a, r.owed), this.money(a, r.late), this.num(r.n), r.since ? this.day(r.since) : '']), href: '/invoices', note: rows.length ? `${this.money(a, rows[0].total)} in all, from ${rows[0].customers} customers.` : 'Nobody owes you money.' };
       },
     },
+    cash_held: {
+      needs: (a) => a.held.has('cash.view') && a.held.has('private.prices'),
+      help: () => 'Cash on delivery right now: which driver still holds how much and since when, what was missing, and which client is still to be paid.',
+      run: async (a) => {
+        const scope = a.access.get('cash.view')!, q = { branchId: a.branchId, page: 1, limit: ROWS };
+        const [holders, clients] = await Promise.all([this.cash.holders(a.user.tenantId, q, scope), this.cash.clients(a.user.tenantId, q, scope)]);
+        const when = (d: Date | string | null) => (d ? this.day(new Date(d).toLocaleDateString('en-CA', { timeZone: a.c.timezone })) : '');
+        const rows = [...holders.data.map((h: any) => [h.who ?? '', 'holds it', this.money(a, h.cash + h.transfers), h.short ? this.money(a, h.short) : '', when(h.since)]), ...clients.data.filter((c: any) => c.ready).map((c: any) => [c.client, 'client, to be paid', this.money(a, c.ready), '', when(c.since)])];
+        return { name: 'cash_held', title: 'Cash on delivery now', headers: ['Name', 'What', 'Amount', 'Missing', 'Since'], rows, href: '/today/cash', ...(!rows.length && { note: 'No driver holds cash, and every client is paid.' }) };
+      },
+    },
+    given_out: {
+      needs: (a) => a.held.has('hires.view') && a.held.has('private.prices'),
+      help: () => 'Vehicles given out: who has which one, what they pay, what they owe and since when they are late. Also those that came back and are not paid yet.',
+      run: async (a) => {
+        const scope = a.access.get('hires.view')!;
+        const [r, t] = await Promise.all([this.hires.list(a.user.tenantId, { branchId: a.branchId, page: 1, limit: ROWS }, scope), this.hires.summary(a.user.tenantId, { branchId: a.branchId }, scope)]);
+        return {
+          name: 'given_out', title: 'Vehicles given out', headers: ['Who', 'Vehicle', 'Pays', 'Owes', 'Of that late', 'Late since'], href: '/vehicles/given-out', rows: r.data.filter((h) => h.status === 'running' || h.owed).map((h) => [h.who ?? '', h.status === 'running' ? h.vehicle : `${h.vehicle} (came back)`, `${this.money(a, h.amount)} a ${h.every}`, this.money(a, h.owed), this.money(a, h.late), h.lateSince ? this.day(h.lateSince) : '']),
+          note: r.total ? `${t.running} out now. ${this.money(a, t.owed)} owed in all, ${this.money(a, t.late)} of it late.` : 'No vehicle is given out.',
+        };
+      },
+    },
     not_invoiced: {
       needs: (a) => a.held.has('invoices.view') && a.held.has('private.prices'),
       help: () => 'Delivered goods nobody invoiced yet: money the business forgot to ask for.',
@@ -300,5 +328,5 @@ export class LookupsService {
   private say = (a: Asker, k: MeasureKey, n: number) => (MONEY.includes(k) ? this.money(a, n) : this.num(n));
   private change = (now: number, was: number) => (was > 0 ? `${now === was ? 'same' : `${now > was ? 'up' : 'down'} ${this.num(Math.round((Math.abs(now - was) / was) * 100))}%`}` : now ? 'new' : 'same');
   private day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  private span = (c: Pick<Context, 'period'>) => `${this.day(c.period.from)} to ${this.day(c.period.to)}`;
+  private span = (c: Pick<Context, 'period'>) => (c.period.from === c.period.to ? this.day(c.period.from) : `${this.day(c.period.from)} to ${this.day(c.period.to)}`);
 }

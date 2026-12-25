@@ -125,6 +125,35 @@ export const FACT_SOURCES: FactSource[] = [
              FROM sales_payments p`,
   },
   {
+    // Vehicles given out: what each payment day asked for (of a day that was let off only what had been paid)...
+    key: 'hires',
+    rows: `SELECT c.tenant_id, c.due_on AS day, CASE WHEN c.status <> 'let_off' OR c.paid > 0 THEN 'hire.charged' END AS kind, greatest(c.updated_at, h.updated_at) AS changed_at,
+                  h.branch_id, h.customer_partner_id AS partner_id, h.driver_id, h.vehicle_id, 1 AS count, 0 AS quantity, CASE WHEN c.status = 'let_off' THEN c.paid ELSE c.amount END AS amount
+             FROM hire_charges c JOIN vehicle_hires h ON h.id = c.hire_id`,
+  },
+  {
+    // ... and what came in for them.
+    key: 'hire_payments',
+    rows: `SELECT p.tenant_id, p.paid_on AS day, CASE WHEN p.reversed_at IS NULL THEN 'hire.paid' END AS kind, p.updated_at AS changed_at,
+                  h.branch_id, h.customer_partner_id AS partner_id, h.driver_id, h.vehicle_id, p.method AS reason, 1 AS count, 0 AS quantity, p.amount
+             FROM hire_payments p JOIN vehicle_hires h ON h.id = p.hire_id`,
+  },
+  {
+    // Cash on delivery, on the day of the delivery. Only once it is in the office: whoever still has to count it must not find the amount here.
+    key: 'cash',
+    rows: `SELECT c.tenant_id, ${DAY('c.created_at')} AS day, CASE WHEN c.status = 'office' THEN k.kind END AS kind, c.updated_at AS changed_at,
+                  c.branch_id, c.customer_partner_id AS partner_id, c.driver_id, c.method AS reason, 1 AS count, 0 AS quantity, k.amount
+             FROM cash_collections c ${ZONE('c')} CROSS JOIN LATERAL (VALUES ('cash.collected', c.collected), ('cash.for_client', c.for_client)) k(kind, amount)
+            WHERE k.amount > 0`,
+  },
+  {
+    // What was missing when cash was counted, and nobody brought yet.
+    key: 'cash_short',
+    rows: `SELECT h.tenant_id, ${DAY('h.confirmed_at')} AS day, CASE WHEN h.status = 'confirmed' AND h.short > 0 THEN 'cash.short' END AS kind, h.updated_at AS changed_at,
+                  h.branch_id, h.driver_id, 1 AS count, 0 AS quantity, h.short AS amount
+             FROM cash_handovers h ${ZONE('h')} WHERE h.confirmed_at IS NOT NULL`,
+  },
+  {
     // Finished trips; the details of each are in trip_facts.
     key: 'trips',
     rows: `SELECT t.tenant_id, t.day, CASE WHEN t.outcome = 'failed' THEN 'trips.failed' WHEN t.on_time = false THEN 'trips.late' ELSE 'trips' END AS kind, t.worked_out_at AS changed_at,
