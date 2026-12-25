@@ -83,7 +83,11 @@ export class DeliveryUpdatesService {
     const messages = await this.db.query(
       `SELECT m.id, m.moment, m.channel, m.sent_to AS "sentTo", m.text, m.status, m.problem, m.created_at AS "at", coalesce(u.full_name, p.full_name) AS "sentBy"
          FROM customer_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
-        WHERE m.tenant_id = $1 AND m.shipment_id = $2 ORDER BY m.created_at DESC LIMIT 50`,
+        WHERE m.tenant_id = $1 AND m.shipment_id = $2
+       UNION ALL
+       SELECT m.id, 'written', m.channel, m.sent_to, m.text, m.status, m.problem, m.created_at, coalesce(u.full_name, p.full_name)
+         FROM sent_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
+        WHERE m.tenant_id = $1 AND m.shipment_id = $2 AND m.audience = 'customer' ORDER BY "at" DESC LIMIT 50`,
       [tenantId, shipmentId],
     );
     const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };

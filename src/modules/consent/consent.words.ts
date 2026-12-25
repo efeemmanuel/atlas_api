@@ -29,7 +29,7 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
     body: [
       'While you share, this phone sends its position to the business whose goods you carry.',
       'The people there who follow deliveries see it on a map. The person waiting for the goods can see where the delivery is and when it should arrive.',
-      'It is used to follow this delivery, and is kept with it.',
+      'It is used to follow this delivery: when it arrives, how long it stops and where, and whether it is on the planned road. If something looks unusual, this page asks you first. It is kept with the delivery.',
       'It is sent only while this page is open and sharing is on. You can turn it off at any time.',
     ].join('\n\n'),
   },

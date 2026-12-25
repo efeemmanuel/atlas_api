@@ -1,6 +1,7 @@
 /** Rented trucks and going along with a load, against a real Postgres database (atlas_test_followers, emptied on every run). */
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
+import { ROAD_ENTITIES } from '../road/road.entity';
 import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
@@ -30,7 +31,7 @@ describe('Rented trucks and following a load (real database)', () => {
   const notices = { tell: async (_t: string, to: string[], what: any) => void told.push({ to: [...new Set(to)], ...what }) } as any;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_followers', [...CONSENT_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
+    db = await openTestDb('atlas_test_followers', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
     // Only the columns these questions read.
     await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, locations, roles, role_assignments CASCADE`);
     await db.query(`CREATE TABLE users (id uuid PRIMARY KEY, tenant_id uuid, full_name text, status text)`);

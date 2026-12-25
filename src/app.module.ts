@@ -58,6 +58,8 @@ import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
 import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
 import { FactsModule } from './modules/facts/facts.module';
+import { MessagesModule } from './modules/messages/messages.module';
+import { RoadModule } from './modules/road/road.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 
 @Module({
@@ -109,6 +111,8 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     PodModule,
     TrackingModule,
     DeliveryUpdatesModule,
+    RoadModule,
+    MessagesModule,
     CostsModule,
     AlertsModule,
     CustodyModule,

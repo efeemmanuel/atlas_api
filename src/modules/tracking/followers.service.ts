@@ -16,6 +16,7 @@ import { assertAgreed } from '../consent/consent';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { Shipment } from '../shipments/shipment.entity';
+import { officeOf } from './office';
 import { ShipmentWatch, VehiclePosition } from './position.entity';
 import { kmBetween, ON_ROAD, SILENT_MINUTES, TrackingService } from './tracking.service';
 
@@ -146,7 +147,7 @@ export class FollowersService {
       const hours = Math.max(1, Math.floor((Date.now() - new Date(x.last).getTime()) / 3600_000));
       const long = hours === 1 ? 'an hour' : `${hours} hours`;
       const detail = `${x.heard ? `The last position came ${long} ago.` : `It left ${long} ago and nobody has shared a position yet.`} Often the page was only closed. Call ${x.truck ?? 'the driver'} and ask.`;
-      await this.notices.tell(x.tenantId, await this.office(x.tenantId, x.id, x.followedBy), { title: `No signal from ${x.number}`, detail, href: `/shipments/${x.id}` });
+      await this.notices.tell(x.tenantId, await officeOf(this.db, x.tenantId, x.id, x.followedBy), { title: `No signal from ${x.number}`, detail, href: `/shipments/${x.id}` });
       if (x.followedBy) await this.notices.tell(x.tenantId, [x.followedBy], { title: `Where is ${x.number}?`, detail: 'The office has not seen it for a while. Open this page to share your position.', href: '/following' });
       told++;
     }
@@ -175,22 +176,12 @@ export class FollowersService {
       else if (!x.told && Date.now() - new Date(x.since).getTime() >= APART_MINUTES * 60_000) {
         const taken = await this.db.createQueryBuilder().update(ShipmentWatch).set({ apartToldAt: new Date() }).where('shipment_id = :id AND apart_told_at IS NULL', { id: x.id }).execute();
         if (!taken.affected) continue;
-        const who = [...(await this.office(x.tenantId, x.id, x.followedBy)), ...(await ownersOf(this.db, x.tenantId))];
+        const who = [...(await officeOf(this.db, x.tenantId, x.id, x.followedBy)), ...(await ownersOf(this.db, x.tenantId))];
         await this.notices.tell(x.tenantId, who, { title: `${x.number}: the truck and ${x.follower} are ${Math.round(km)} km apart`, detail: 'Both phones were heard just now, from different places. Call them both.', href: `/shipments/${x.id}` });
         told++;
       }
     }
     return told;
-  }
-
-  /** Whoever gave the load to the truck or sent it off; the owners when there is nobody else. */
-  private async office(tenantId: string, shipmentId: string, follower: string | null): Promise<string[]> {
-    const rows: { id: string }[] = await this.db.query(
-      `SELECT DISTINCT e.actor_id AS id FROM shipment_events e JOIN users u ON u.id = e.actor_id AND u.tenant_id = $1 AND u.status = 'active' WHERE e.tenant_id = $1 AND e.shipment_id = $2 AND e.actor_type = 'user' AND e.to_status IN ('assigned','dispatched')`,
-      [tenantId, shipmentId],
-    );
-    const ids = rows.map((r) => r.id).filter((id) => id !== follower);
-    return ids.length ? ids : ownersOf(this.db, tenantId);
   }
 
   private async allowed<T extends { tenantId: string }>(rows: T[]): Promise<T[]> {

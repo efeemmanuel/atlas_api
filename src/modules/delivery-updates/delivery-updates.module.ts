@@ -14,6 +14,7 @@ import { DeliveryUpdatesService, RETRY } from './delivery-updates.service';
   imports: [TypeOrmModule.forFeature([TrackingLink, CustomerMessage]), AccessModule, SettingsModule, TrackingModule],
   controllers: [DeliveryUpdatesController, TrackController],
   providers: [DeliveryUpdatesService],
+  exports: [DeliveryUpdatesService],
 })
 export class DeliveryUpdatesModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly arrivals: ArrivalsService, private readonly updates: DeliveryUpdatesService) {}

@@ -3,6 +3,8 @@ import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
+import { MESSAGE_ENTITIES } from '../messages/message.entity';
+import { ROAD_ENTITIES } from '../road/road.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Location } from '../locations/entities/location.entity';
 import { Order } from '../orders/order.entity';
@@ -49,7 +51,7 @@ describe('Customer updates (real database)', () => {
   const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_updates', [Tenant, Route, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    db = await openTestDb('atlas_test_updates', [...ROAD_ENTITIES, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
     for (const name of ['Bello Riders', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });

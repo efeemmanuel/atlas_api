@@ -37,6 +37,8 @@ import { SettingsService } from '../settings/settings.service';
 import { Shipment, ShipmentLine, ShipmentSource, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
+import { AnswerDto, ReportDto } from '../road/road.dto';
+import { RoadService } from '../road/road.service';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
@@ -70,6 +72,7 @@ export class PodService {
     private readonly tracking: TrackingService,
     private readonly phones: PhonesService,
     private readonly notices: NoticesService,
+    private readonly road: RoadService,
   ) {}
 
   // ================================================================== staff
@@ -140,6 +143,7 @@ export class PodService {
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
+    const organisation = await this.settings.getOrganisation(link.tenantId);
     return {
       role: link.role,
       expiresAt: link.expiresAt,
@@ -156,7 +160,11 @@ export class PodService {
         return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
       }),
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
-      business: (await this.settings.getOrganisation(link.tenantId)).tradingName,
+      business: organisation.tradingName,
+      /** Whom to call, and the country for its emergency number. */
+      office: { phone: organisation.contactPhone, country: organisation.country },
+      /** Atlas wants to know why the vehicle stopped, or left the planned road. */
+      ask: link.role === LinkRole.DRIVER ? await this.road.ask(link.tenantId, shipment.id) : null,
       /** What the driver still has to agree to before sharing a position. */
       consent: link.role === LinkRole.DRIVER ? await toAgree(this.dataSource, { tenantId: link.tenantId, linkId: link.id }, 'location') : null,
     };
@@ -204,7 +212,21 @@ export class PodService {
     // A long trip mustn't outlive its link: while the driver uses it on the road, it stays open.
     const hours = (await this.settings.getOperational(link.tenantId)).deliveryLinkHours;
     if (link.expiresAt.getTime() - Date.now() < (hours * 3600_000) / 2) await manager.update(DeliveryLink, { id: link.id }, { expiresAt: new Date(Date.now() + hours * 3600_000) });
-    return { saved: true };
+    return { saved: true, ask: await this.road.ask(link.tenantId, shipment.id) };
+  }
+
+  /** The driver says why they stopped or took another road. */
+  async answer(token: string, id: string, dto: AnswerDto) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    return this.road.answer(link.tenantId, link.shipmentId, id, dto);
+  }
+
+  /** SOS, or something about the road. Needs no consent to share a position: whoever presses it sends this one place on purpose. */
+  async report(token: string, dto: ReportDto) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    return this.road.report(await this.shipments.get(link.tenantId, link.shipmentId), dto);
   }
 
   /** A fresh 6-digit code, sent to the receiver by SMS. In dev, when it couldn't be sent, it is logged. */

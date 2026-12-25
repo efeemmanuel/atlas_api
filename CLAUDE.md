@@ -76,6 +76,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   while the driver's is silent, and `watch` (every minute) tells the office once per silence (`lostSignalHours`) and when both phones are far apart at the same moment. A web page only sends while it is open: say so, never call it live when it isn't.
 - `modules/routes`: one vehicle, one day, many shipments (`shipments.route_id`, `route_stop`). `planner.ts` finds the order (exact up to ten stops), never AI. Times come from TomTom (`TrafficService`, the one place that asks it),
   else from `road_speeds`, else from the distance; `source` says which, and screens must show it. How far along a route is comes from its shipments, never stored. `assertFree` lets one crew carry a whole route.
+- `modules/road` is what happens on the way: `road_events` holds visits (zones, warehouses, the customer), long stops, detours, "will be late", and what the driver reports. One row is one thing with a start and an end; the numbers come from it
+  later (waiting time, profit), so never write such a thing elsewhere. `watch` runs every minute. The driver is asked first (`ask`, only while their page is open), the office hears it only without an answer. An SOS stays until somebody handles it.
+- `modules/messages`: people write to a customer or to colleagues. `sent_messages` keeps each one; the trip shown with it never holds an amount (blind counting). Ready messages: `ready.ts`, over it the Atlas team's words, over it the business's.
 - A direct shipment (`source_type = 'direct'`, `POST /deliveries`) has no order, transfer or stock, and its lines have `description` instead of `product_id`: LEFT JOIN products. Several may share one
   driver and vehicle; the crew is free only after the last one (`freeCrew`).
 - Saving data to a file has its own permission (`….export`), separate from seeing it, and each export is recorded in the audit log.

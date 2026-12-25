@@ -23,6 +23,15 @@ export interface OperationalSettings {
   deliveryLinkHours: number;
   /** Say so when nothing was heard from a tracked load on the road for this many hours. 0 = never. */
   lostSignalHours: number;
+  /** On the road: a stop this long is noted (0 = never), and so is leaving the planned road by this many km (0 = never). */
+  stopMinutes: number;
+  offRouteKm: number;
+  /** Atlas asks the driver first; without an answer the office hears after this many minutes. */
+  askDriverMinutes: number;
+  /** Tell the office when a load reaches its customer. */
+  tellArrivals: boolean;
+  /** The last hour of the day customers take deliveries, to see beforehand what will be late. */
+  deliveriesUntil: number;
   /** Chain of custody: which handovers need a maker + a different checker whose counts agree. */
   checkProduction: boolean;
   checkTransferDispatch: boolean;
@@ -64,6 +73,11 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   proofMethod: 'code',
   deliveryLinkHours: 48,
   lostSignalHours: 2,
+  stopMinutes: 30,
+  offRouteKm: 2,
+  askDriverMinutes: 10,
+  tellArrivals: true,
+  deliveriesUntil: 18,
   checkProduction: false,
   checkTransferDispatch: false,
   checkTransferReceive: false,
