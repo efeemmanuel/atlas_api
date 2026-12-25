@@ -55,6 +55,10 @@ export class DeliveryCost {
   @Column({ name: 'reverses_id', type: 'uuid', nullable: true })
   reversesId: string | null;
 
+  /** It came from a receipt of trip money (modules/trips), and can only be undone there. */
+  @Column({ name: 'trip_money_id', type: 'uuid', nullable: true })
+  tripMoneyId: string | null;
+
   @Column({ name: 'recorded_by', type: 'uuid', nullable: true })
   recordedBy: string | null;
 

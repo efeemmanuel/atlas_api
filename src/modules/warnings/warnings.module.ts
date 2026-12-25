@@ -18,6 +18,8 @@ import { AnalyticsModule } from '../analytics/analytics.module';
 import { NoticesModule } from '../notices/notices.module';
 import { RequireModule } from '../settings/require-module.decorator';
 import { EarlyWarning, WarningLook } from './warning.entity';
+import { IntegrationsModule } from '../integrations/integrations.module';
+import { EveningService, EveningSummary } from './evening.service';
 import { WarningsService } from './warnings.service';
 
 class ListWarningsQuery {
@@ -46,15 +48,16 @@ export class WarningsController {
 }
 
 @Module({
-  imports: [TypeOrmModule.forFeature([EarlyWarning, WarningLook]), AccessModule, AnalyticsModule, NoticesModule],
+  imports: [TypeOrmModule.forFeature([EarlyWarning, WarningLook, EveningSummary]), AccessModule, AnalyticsModule, IntegrationsModule, NoticesModule],
   controllers: [WarningsController],
-  providers: [WarningsService],
+  providers: [WarningsService, EveningService],
   exports: [WarningsService],
 })
 export class WarningsModule implements OnModuleInit {
-  constructor(private readonly jobs: JobsService, private readonly warnings: WarningsService) {}
+  constructor(private readonly jobs: JobsService, private readonly warnings: WarningsService, private readonly evening: EveningService) {}
 
   onModuleInit() {
+    this.jobs.every('warnings.evening', 5 * 60_000, () => this.evening.tellAll());
     this.jobs.every('warnings.look', 30 * 60_000, () => this.warnings.lookAtAll());
   }
 }

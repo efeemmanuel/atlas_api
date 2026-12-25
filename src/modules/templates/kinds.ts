@@ -55,7 +55,8 @@ const TOPICS: { key: string; name: string; when: string; module?: string; opens:
 ];
 export const topicOf = (href: string) => TOPICS.find((t) => t.opens.test(href))?.key ?? 'notice';
 
-const MOMENTS: { key: string; name: string; when: string; message: string; arrives: string }[] = [
+const MOMENTS: { key: string; name: string; when: string; message: string; arrives: string; button?: string; small?: string }[] = [
+  { key: 'ready', name: 'Are you ready?', when: 'The day before it comes: can somebody receive it?', message: 'We plan to bring it on Friday 14 March. Will somebody be there to receive it? Please answer on the page.', arrives: '', button: 'Answer', small: 'It takes one tap: yes, another day, or another address.' },
   { key: 'on_the_way', name: 'On the way', when: 'The goods left.', message: 'It is on the way, expected between 2:00 pm and 2:30 pm.', arrives: 'between 2:00 pm and 2:30 pm' },
   { key: 'delayed', name: 'Later than expected', when: 'It arrives later than the customer was told.', message: 'It will be later than we said, now expected between 4:00 pm and 4:30 pm. Sorry about that.', arrives: 'between 4:00 pm and 4:30 pm' },
   { key: 'nearby', name: 'Almost there', when: 'The driver is close.', message: 'It is almost there. Please have someone ready to receive it.', arrives: 'between 2:10 pm and 2:20 pm' },
@@ -77,7 +78,7 @@ export const KINDS: Kind[] = [
     fields: [f('customer', 'Name of the customer', 'Kemi Stores'), f('number', 'Delivery number, if it is about one', 'SHP-00045'), f('message', 'What was written', 'Your delivery is running late. We now expect it about 4:30 pm.', 'long', true), f('link', 'Link to follow the delivery', 'https://atlas.example.com/open', 'link')],
     subject: 'A message from {{business}}{{#number}} about {{number}}{{/number}}', blocks: [logo, p('Hello {{customer}},'), p('{{message}}'), { type: 'button', text: 'Follow your delivery', link: '{{link}}' }, small('{{business}} {{businessPhone}}')] },
   ...MOMENTS.map((m): Kind => ({ key: `update.${m.key}`, by: 'business', channel: 'email', area: 'Customers', name: `Delivery: ${m.name.toLowerCase()}`, when: m.when, to: 'The customer', module: 'shipments', fields: updateFields(m),
-    subject: 'Your delivery {{number}} from {{business}}', blocks: [logo, p('Hello {{customer}},'), h('Your delivery {{number}} from {{business}}'), p('{{message}}'), button('Follow your delivery'), small('Arrival times change with traffic. The page above always shows the latest.')] })),
+    subject: 'Your delivery {{number}} from {{business}}', blocks: [logo, p('Hello {{customer}},'), h('Your delivery {{number}} from {{business}}'), p('{{message}}'), button(m.button ?? 'Follow your delivery'), small(m.small ?? 'Arrival times change with traffic. The page above always shows the latest.')] })),
 
   // ---- people in the business
   { key: 'invitation', by: 'business', channel: 'email', area: 'People', name: 'Invitation', when: 'Somebody is invited to work in Atlas.', to: 'The new person', fields: [f('name', 'Name of the person', 'Bisi Adeyemi'), f('days', 'Days the link works', '7'), link('Link to accept')],
@@ -85,6 +86,8 @@ export const KINDS: Kind[] = [
   { key: 'password', by: 'business', channel: 'email', area: 'People', name: 'New password', when: 'Somebody forgot their password.', to: 'That person', fields: [f('name', 'Name of the person', 'Bisi Adeyemi'), f('minutes', 'Minutes the link works', '30'), link('Link to choose a new password')],
     subject: 'Reset your Atlas password', blocks: [logo, p('Hello {{name}},'), p('Someone asked to reset the password for this account.'), button('Choose a new password'), small("The link expires in {{minutes}} minutes. If it wasn't you, ignore this email.")] },
   { key: 'notice', by: 'business', channel: 'email', area: 'Notifications to your people', name: 'Any notification', when: 'Something needs somebody, and it has no template of its own below.', to: 'Whoever it is about', fields: noticeFields, subject: '{{title}}', blocks: noticeBlocks },
+  { key: 'evening', by: 'business', channel: 'email', area: 'Notifications to your people', name: 'Evening summary', when: 'Every evening, when it is switched on.', to: 'The owners', fields: [f('name', 'Name of the person', 'Amaka Eze'), f('lines', 'How the day went', '<p><strong>Today</strong></p><ul><li>12 loads left</li><li>10 deliveries done</li></ul><p><strong>Waits for a decision</strong></p><ul><li>3 receipts of drivers to check</li></ul>', 'html', true), link('Link that opens Atlas')],
+    subject: 'Your day at {{business}} in short', blocks: [logo, p('Good evening {{name}},'), p('{{lines}}'), button('Open Atlas')] },
   ...TOPICS.map((t): Kind => ({ key: t.key, by: 'business', channel: 'email', area: 'Notifications to your people', name: t.name, when: t.when, to: 'Whoever it is about', module: t.module, general: 'notice', fields: noticeFields, subject: '{{title}}', blocks: noticeBlocks })),
 
   // ---- by SMS

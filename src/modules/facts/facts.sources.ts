@@ -67,6 +67,28 @@ export const FACT_SOURCES: FactSource[] = [
              FROM delivery_costs c JOIN shipments s ON s.id = c.shipment_id LEFT JOIN cost_types t ON t.id = c.cost_type_id`,
   },
   {
+    // What customers pay for bringing it and for waiting, on the day it left. 'delivery.cost' is what the same deliveries cost, so profit never counts costs of one nobody wrote a price for.
+    key: 'charges',
+    rows: `SELECT s.tenant_id, ${DAY('s.dispatched_at')} AS day, CASE WHEN s.status::text <> 'cancelled' THEN k.kind END AS kind, greatest(s.updated_at, c.at) AS changed_at,
+                  s.branch_id, coalesce(o.customer_partner_id, s.customer_partner_id) AS partner_id, s.driver_id, s.vehicle_id, 1 AS count, 0 AS quantity, k.amount
+             FROM shipments s ${ZONE('s')} LEFT JOIN orders o ON o.id = s.order_id
+             LEFT JOIN LATERAL (SELECT sum(amount) AS amount, max(recorded_at) AS at FROM delivery_costs WHERE tenant_id = s.tenant_id AND shipment_id = s.id) c ON true
+             CROSS JOIN LATERAL (VALUES ('delivery.charge', s.charge), ('delivery.waiting', s.waiting_charge), ('delivery.cost', CASE WHEN s.charge IS NOT NULL THEN coalesce(c.amount, 0) END)) k(kind, amount)
+            WHERE s.dispatched_at IS NOT NULL AND k.amount IS NOT NULL`,
+  },
+  {
+    // Fuel by checked receipts, in litres.
+    key: 'fuel',
+    rows: `SELECT m.tenant_id, m.spent_on AS day, CASE WHEN m.status = 'counted' THEN 'fuel' END AS kind, m.updated_at AS changed_at, s.branch_id, s.driver_id, s.vehicle_id, 1 AS count, m.litres AS quantity, m.amount
+             FROM trip_money m JOIN shipments s ON s.id = m.shipment_id WHERE m.kind = 'spent' AND m.litres > 0`,
+  },
+  {
+    // Minutes vehicles stood at customers.
+    key: 'waits',
+    rows: `SELECT e.tenant_id, ${DAY('e.started_at')} AS day, 'wait' AS kind, e.updated_at AS changed_at, s.branch_id, coalesce(o.customer_partner_id, s.customer_partner_id) AS partner_id, s.driver_id, s.vehicle_id, 1 AS count, extract(epoch FROM e.ended_at - e.started_at) / 60 AS quantity, 0 AS amount
+             FROM road_events e ${ZONE('e')} JOIN shipments s ON s.id = e.shipment_id LEFT JOIN orders o ON o.id = s.order_id WHERE e.kind = 'visit' AND e.place_kind = 'customer' AND e.ended_at IS NOT NULL`,
+  },
+  {
     key: 'service',
     rows: `SELECT r.tenant_id, r.serviced_at AS day, 'vehicle_service' AS kind, r.updated_at AS changed_at,
                   v.branch_id, r.vehicle_id, 1 AS count, 0 AS quantity, coalesce(r.cost, 0) AS amount

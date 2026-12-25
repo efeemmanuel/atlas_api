@@ -5,6 +5,8 @@
  *                 stopped    it stood still for long, away from those places
  *                 off_route  it left the planned road
  *                 late_ahead it will arrive after the day it was promised for
+ *                 seal_broken, check_failed  the seal wasn't whole on arrival; the safety check before leaving failed (modules/trips)
+ *                 not_ready    the customer was asked and can't receive it that day, or there (modules/delivery-updates)
  *                 sos and the REPORTS   what the driver told the office
  */
 import { Column, Entity, Index } from 'typeorm';
@@ -15,7 +17,7 @@ export const TELLS = ['none', 'enter', 'leave', 'both'] as const;
 export type Tell = (typeof TELLS)[number];
 export const REPORTS = ['breakdown', 'accident', 'checkpoint', 'bad_road', 'police', 'other'] as const;
 export type Report = (typeof REPORTS)[number];
-export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | Report;
+export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | 'seal_broken' | 'check_failed' | 'not_ready' | Report;
 /** What a driver can say when Atlas asks why. */
 export const REASONS = ['rest', 'fuel', 'traffic', 'checkpoint', 'road_closed', 'customer', 'other'] as const;
 export type Reason = (typeof REASONS)[number];

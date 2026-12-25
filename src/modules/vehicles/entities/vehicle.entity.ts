@@ -85,6 +85,10 @@ export class Vehicle extends TenantBaseEntity {
   @Column({ name: 'capacity_unit', type: 'varchar', length: 20, nullable: true })
   capacityUnit: string | null;
 
+  /** Km it should do on a litre. Null = Atlas learns it from its trips. */
+  @Column({ name: 'km_per_litre', type: 'numeric', precision: 5, scale: 1, nullable: true, transformer: numeric })
+  kmPerLitre: number | null;
+
   @Column({ type: 'enum', enum: Ownership, default: Ownership.OWNED })
   ownership: Ownership;
 

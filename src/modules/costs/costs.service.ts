@@ -117,6 +117,7 @@ export class CostsService {
     const reversal = await this.dataSource.transaction(async (manager) => {
       const original = await manager.findOne(DeliveryCost, { where: { id: costId, tenantId: user.tenantId, shipmentId }, lock: { mode: 'pessimistic_write' } });
       if (!original) throw CostErrors.notFound();
+      if (original.tripMoneyId) throw CostErrors.undoOnTrip();
       if (original.reversesId) throw CostErrors.cannotReverseReversal();
       if (await manager.exists(DeliveryCost, { where: { tenantId: user.tenantId, reversesId: original.id } })) throw CostErrors.alreadyReversed();
       return manager.save(

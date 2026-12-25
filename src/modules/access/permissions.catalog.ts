@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 17;
+export const PERMISSIONS_VERSION = 18;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -122,6 +122,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'messages.send', area: 'Shipments', name: 'Write to customers and colleagues', description: 'Send a message about a delivery: to the customer by WhatsApp, email or SMS, or to a colleague in Atlas.', module: 'shipments', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
   { key: 'road.handle', area: 'Shipments', name: 'Handle problems on the road', description: 'Write down what was done about a long stop, a detour, a breakdown or an SOS. They also hear when a driver presses SOS.', module: 'shipments', since: 17, from: ['shipments.dispatch'], needs: ['shipments.view'] },
   { key: 'road.zones', area: 'Shipments', name: 'Manage zones on the map', description: 'Mark places and danger areas, and choose who hears when a vehicle gets there.', module: 'shipments', since: 17, from: ['shipments.manage'], needs: ['vehicles.view'] },
+  { key: 'trips.release', area: 'Shipments', name: 'Let a vehicle go after a failed check', description: 'Send a vehicle out although the safety check failed, with a reason. The owners are told each time.', module: 'shipments', since: 18, needs: ['shipments.view'] },
   { key: 'shipments.export', area: 'Shipments', name: 'Save shipments to a file', description: 'Download shipments as an Excel or CSV file. Each download is recorded.', module: 'shipments', since: 3, needs: ['shipments.view'] },
 
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.', module: 'shipments' },
@@ -183,6 +184,7 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'costs.view', area: 'Delivery costs', name: 'View delivery costs', description: 'See what each delivery cost and the cost report.', module: 'costs' },
   { key: 'costs.record', area: 'Delivery costs', name: 'Record delivery costs', description: 'Add fuel, tolls, transport fees and other costs to a shipment.', module: 'costs' },
+  { key: 'trips.money', area: 'Delivery costs', name: 'Give trip money and check receipts', description: "Write down money given to a driver, check each receipt and count what comes back. Never a receipt you wrote down yourself.", module: 'costs', since: 18, from: ['costs.record'], needs: ['costs.view', 'shipments.view'] },
   { key: 'costs.reverse', area: 'Delivery costs', name: 'Reverse delivery costs', description: 'Undo a cost entered by mistake.', module: 'costs' },
   { key: 'costs.types', area: 'Delivery costs', name: 'Manage cost types', description: 'Add to the list of cost types, such as fuel or tolls.', module: 'costs', from: ['costs.record'] },
   { key: 'costs.export', area: 'Delivery costs', name: 'Save delivery costs to a file', description: 'Download delivery costs as an Excel or CSV file. Each download is recorded.', module: 'costs', since: 3, needs: ['costs.view'] },

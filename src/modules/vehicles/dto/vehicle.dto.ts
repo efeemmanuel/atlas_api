@@ -39,6 +39,9 @@ export class CreateVehicleDto {
   @ApiPropertyOptional({ example: 'tonnes' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
   capacityUnit?: string;
 
+  @ApiPropertyOptional({ example: 3.5, description: 'Km it should do on a litre' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }) @Min(0.5) @Max(99)
+  kmPerLitre?: number | null;
+
   @ApiPropertyOptional({ enum: Ownership, default: Ownership.OWNED }) @IsOptional() @IsEnum(Ownership)
   ownership?: Ownership;
 

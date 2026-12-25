@@ -23,10 +23,10 @@ export interface Found { name: string; title: string; period?: string; headers: 
 export type Args = Record<string, unknown>;
 export interface Asker { user: AuthUser; access: Map<string, BranchScope>; held: AccessMap; modules: Set<string>; branchId?: string; c: Context }
 
-const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'deliveryCosts', 'service', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
+const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'deliveryCosts', 'deliveryIncome', 'deliveryProfit', 'service', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
 export const SAY: Record<MeasureKey, string> = {
   orders: 'Orders', cancelled: 'Cancelled orders', units: 'Units sold', orderValue: 'Order value', discounts: 'Discounts', invoiced: 'Charged to customers', paid: 'Paid by customers', goodsCost: 'Cost of the goods sold', unknownCost: 'Charged for goods without a cost price',
-  profit: 'Profit on goods', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
+  profit: 'Profit on goods', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', deliveryIncome: 'Charged for deliveries', deliveryProfit: 'Profit on deliveries', fuel: 'Litres of fuel', waitingHours: 'Hours waiting at customers', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
   missingValue: 'Missing goods in money', damagedValue: 'Damaged goods in money', foundValue: 'Found goods in money', unvalued: 'Lost units without a cost price', extraMaterials: 'Material used above the recipe', counts: 'Counts by two people', countsDiffered: 'Counts that differed',
 };
 const RANKS: Record<Dimension, string> = { products: 'Products', customers: 'Customers', branches: 'Branches', warehouses: 'Warehouses', reasons: 'Reasons goods were lost' };

@@ -122,6 +122,7 @@ export class VehiclesService {
         colour: dto.colour || null,
         capacity: dto.capacity ?? null,
         capacityUnit: dto.capacityUnit || null,
+        kmPerLitre: dto.kmPerLitre ?? null,
         ownership: dto.ownership,
         odometerKm: dto.odometerKm ?? 0,
         createdBy: user.userId,

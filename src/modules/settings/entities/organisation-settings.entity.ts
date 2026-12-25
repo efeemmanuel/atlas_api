@@ -32,6 +32,21 @@ export interface OperationalSettings {
   tellArrivals: boolean;
   /** The last hour of the day customers take deliveries, to see beforehand what will be late. */
   deliveriesUntil: number;
+  /** Before a vehicle leaves: these points are checked, and a failed one that `must` be right holds it. */
+  safetyCheck: boolean;
+  safetyItems: { name: string; must: boolean }[];
+  /** The doors are sealed when it leaves, and whoever receives the goods reads the number. */
+  sealTrucks: boolean;
+  /** Waiting at a customer: free for so many minutes, then this much an hour. 0 = not charged. */
+  freeWaitMinutes: number;
+  waitPrice: number;
+  /** Say so when more fuel was bought than the distance needs, by this many percent. */
+  fuelExtraPercent: number;
+  /** The owners read in the evening how the day went, from this hour (warnings/evening.service.ts). */
+  eveningSummary: boolean;
+  eveningAt: number;
+  /** How far from where it unloads a load for the way back may be. */
+  returnKm: number;
   /** Chain of custody: which handovers need a maker + a different checker whose counts agree. */
   checkProduction: boolean;
   checkTransferDispatch: boolean;
@@ -63,7 +78,11 @@ export interface OperationalSettings {
   customerUpdatesWhen: UpdateMoment[];
 }
 
-export const UPDATE_MOMENTS = ['on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
+export const SAFETY_ITEMS = [
+  { name: 'Tyres', must: true }, { name: 'Brakes', must: true }, { name: 'Lights and indicators', must: true }, { name: 'Oil and water', must: true }, { name: 'Papers on board', must: true },
+  { name: 'Goods tied and covered', must: false }, { name: 'Spare tyre, jack and triangle', must: false },
+];
+export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
 
 export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
@@ -78,6 +97,15 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   askDriverMinutes: 10,
   tellArrivals: true,
   deliveriesUntil: 18,
+  safetyCheck: false,
+  safetyItems: SAFETY_ITEMS.map((i) => ({ ...i })),
+  sealTrucks: false,
+  freeWaitMinutes: 60,
+  waitPrice: 0,
+  fuelExtraPercent: 25,
+  returnKm: 50,
+  eveningSummary: false,
+  eveningAt: 19,
   checkProduction: false,
   checkTransferDispatch: false,
   checkTransferReceive: false,

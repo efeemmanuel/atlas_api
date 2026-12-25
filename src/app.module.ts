@@ -27,6 +27,7 @@ import { TransfersModule } from './modules/transfers/transfers.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
+import { TripsModule } from './modules/trips/trips.module';
 import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { RoutesModule } from './modules/routes/routes.module';
@@ -111,6 +112,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     OrdersModule,
     ShipmentsModule,
     PodModule,
+    TripsModule,
     TrackingModule,
     DeliveryUpdatesModule,
     RoadModule,

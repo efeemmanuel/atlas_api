@@ -3,9 +3,10 @@
  *   GET  /shipments/:id/customer-updates        shipments.view   what the customer was told, and how
  *   POST /shipments/:id/customer-updates        pod.record       tell them now where things stand
  *   POST /shipments/:id/tracking-link           pod.record       the customer's own page (always the same address)
+ *   POST /track/:token/ready                    no sign-in; the customer says if somebody can receive it
  *   GET  /track/:token                          no sign-in; the token is the key; rate-limited
  */
-import { Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -13,6 +14,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
+import { ReadyDto } from './ready.dto';
 import { DeliveryUpdatesService } from './delivery-updates.service';
 
 @ApiTags('Customer updates')
@@ -60,5 +62,12 @@ export class TrackController {
   @ApiOperation({ summary: "What the customer's tracking page shows" })
   page(@Param('token') token: string) {
     return this.updates.page(token);
+  }
+
+  @Post(':token/ready')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Can somebody receive it: yes, another day, or another address' })
+  ready(@Param('token') token: string, @Body() dto: ReadyDto) {
+    return this.updates.ready(token, dto);
   }
 }

@@ -12,6 +12,7 @@ import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
+import { imageType, MAX_PHOTO_BYTES } from '../../common/image-type';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
@@ -27,17 +28,8 @@ import { LossPhoto, LossReport, LossReportLine } from './protection.entity';
 import { LossErrors } from './protection.errors';
 
 const href = (id: string) => `/losses/${id}`;
-export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || !!s?.includes(branchId);
 const NOUN: Record<string, string> = { damage: 'Damaged goods', loss: 'Missing goods', found: 'Goods found', count: 'A count that differs' };
-
-/** What the file really is, whatever its name says. */
-function imageType(b: Buffer): string | null {
-  if (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
-  if (b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
-  return null;
-}
 
 interface You { confirm: boolean; decide: boolean; cancel: boolean; /** Decides about their own report, as nobody else could. */ alone: boolean; see: boolean }
 

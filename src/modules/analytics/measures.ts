@@ -35,6 +35,11 @@ export const MEASURES = all({
   failed: { sum: of('count', 'trips.failed'), part: 'deliveries', feature: 'shipments' },
 
   deliveryCosts: { sum: of('amount', 'cost'), part: 'costs', feature: 'costs' },
+  /** What customers pay for deliveries and waiting; the profit leaves out deliveries without a price. */
+  deliveryIncome: { sum: of('amount', 'delivery.charge', 'delivery.waiting'), part: 'costs', feature: 'costs', needs: [PRICES] },
+  deliveryProfit: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind IN ('delivery.charge', 'delivery.waiting')), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'delivery.cost'), 0))::float8`, part: 'costs', feature: 'costs', needs: [PRICES] },
+  fuel: { sum: of('quantity', 'fuel'), part: 'costs', feature: 'costs' },
+  waitingHours: { sum: `round((coalesce(sum(t.quantity) FILTER (WHERE t.kind = 'wait'), 0) / 60)::numeric, 1)::float8`, part: 'deliveries', feature: 'shipments' },
   service: { sum: of('amount', 'vehicle_service'), part: 'costs', feature: 'fleet' },
 
   made: { sum: of('quantity', 'flow.made'), part: 'stock', feature: 'production' },

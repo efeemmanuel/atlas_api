@@ -30,7 +30,7 @@ const NEWS_MINUTES = 60;
 const ENDED = ['delivered', 'returned', 'cancelled'];
 
 export const WORDS: Record<RoadKind, string> = {
-  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS',
+  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', seal_broken: 'The seal was not whole', check_failed: 'Failed the safety check', not_ready: "The customer can't receive it",
   breakdown: 'Breakdown', accident: 'Accident', checkpoint: 'Held at a checkpoint', bad_road: 'Bad road', police: 'Stopped by the police', other: 'Problem on the road',
 };
 export const REASON_WORDS: Record<Reason, string> = {
@@ -161,7 +161,9 @@ export class RoadService {
   }
 
   /** The load isn't on the road any more. What a driver reported stays until somebody handled it. */
-  private close() {
+  private async close() {
+    // What was wrong before leaving is over once it left, or never will.
+    await this.db.query(`UPDATE road_events e SET ended_at = now(), updated_at = now() FROM shipments s WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind IN ('check_failed','not_ready') AND s.status NOT IN ('draft','assigned','ready')`);
     return this.db.query(
       `UPDATE road_events e SET ended_at = greatest(e.started_at, coalesce(s.delivered_at, now())), updated_at = now() FROM shipments s
         WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind IN ('visit','stopped','off_route','late_ahead') AND s.status NOT IN ('dispatched','in_transit','delivery_failed')`,
@@ -232,7 +234,7 @@ export class RoadService {
   /** Each thing once: the row is taken first, so two servers never tell it twice. */
   private async tellOffice() {
     const rows: any[] = await this.db.query(
-      `SELECT e.id, e.tenant_id AS "tenantId", e.kind, e.place, e.place_kind AS "placeKind", e.danger, e.tell, e.started_at AS "startedAt", e.ended_at AS "endedAt", e.asked_at AS "askedAt", e.answer, e.told_at AS "toldAt",
+      `SELECT e.id, e.tenant_id AS "tenantId", e.kind, e.note, e.place, e.place_kind AS "placeKind", e.danger, e.tell, e.started_at AS "startedAt", e.ended_at AS "endedAt", e.asked_at AS "askedAt", e.answer, e.told_at AS "toldAt",
               s.id AS "shipmentId", s.number, s.followed_by AS "followedBy", coalesce(v.registration_number, s.truck_plate, s.number) AS truck, a.arrives_at AS "arrivesAt", o.timezone, ${CLOSING} AS closing,
               coalesce((o.settings->>'tellArrivals')::boolean, true) AS arrivals,
               EXISTS (SELECT 1 FROM road_events x WHERE x.shipment_id = e.shipment_id AND x.kind = 'late_ahead' AND x.id <> e.id AND x.told_at IS NOT NULL) AS said
@@ -242,6 +244,7 @@ export class RoadService {
         WHERE e.handled_at IS NULL AND (
           (e.kind = 'visit' AND e.told_at IS NULL AND e.tell IN ('enter','both') AND e.started_at > now() - $1::int * interval '1 minute')
           OR (e.kind = 'visit' AND e.left_told_at IS NULL AND e.tell IN ('leave','both') AND e.ended_at > now() - $1::int * interval '1 minute')
+          OR (e.kind IN ('seal_broken','check_failed','not_ready') AND e.told_at IS NULL AND e.ended_at IS NULL)
           OR (e.kind = 'late_ahead' AND e.told_at IS NULL AND e.ended_at IS NULL)
           -- The driver gets some minutes to say why. An answer keeps it quiet for a while, not for good.
           OR (e.kind IN ('stopped','off_route') AND e.told_at IS NULL AND e.ended_at IS NULL AND e.answered_at IS NULL AND e.created_at < now() - x.ask * interval '1 minute')
@@ -259,7 +262,7 @@ export class RoadService {
       if (!on.has(x.tenantId)) on.set(x.tenantId, await this.settings.isModuleEnabled(x.tenantId, 'shipments'));
       if (!on.get(x.tenantId)) continue;
       const to = await officeOf(this.db, x.tenantId, x.shipmentId, x.followedBy);
-      if (x.danger) to.push(...(await ownersOf(this.db, x.tenantId)));
+      if (x.danger || x.kind === 'seal_broken') to.push(...(await ownersOf(this.db, x.tenantId)));
       await this.notices.tell(x.tenantId, to, { ...this.news(x, leaving), href: `/shipments/${x.shipmentId}` });
       told++;
     }
@@ -274,6 +277,9 @@ export class RoadService {
       return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the driver and ask if all is well.' : ''}` };
     }
     if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the customer before they ask.` };
+    if (x.kind === 'seal_broken') return { title: `${x.truck}: the seal was not whole`, detail: `${x.number}. ${x.note} Compare what was loaded with what was received.` };
+    if (x.kind === 'not_ready') return { title: `${x.number}: the customer can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
+    if (x.kind === 'check_failed') return { title: `${x.truck} failed the safety check`, detail: `${x.number}. ${x.note} It stays until that is put right.` };
     const why = x.answer ? `The driver said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the driver on their phone and got no answer.' : "The driver's page isn't open, so nobody was asked yet.";
     return { title: x.kind === 'stopped' ? `${x.truck} has been standing still for ${long}` : `${x.truck} left the planned road`, detail: `${x.number}. ${why} Call and ask.` };
   }
