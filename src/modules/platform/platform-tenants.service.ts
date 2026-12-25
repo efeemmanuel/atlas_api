@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { Unit } from '../products/entities/product.entity';
-import { findModel, findModule, modelNames, PACKS } from '../settings/catalog';
+import { allowedIn, findModel, findModule, modelNames, PACKS } from '../settings/catalog';
 import { STARTER_UNITS } from '../products/units.catalog';
 import { ADMIN_ROLE_NAME } from '../access/permissions.catalog';
 import { AuthService } from '../auth/auth.service';
@@ -294,6 +294,13 @@ export class PlatformTenantsService {
       if (!packs.some((p) => p.key === model.pack)) throw PlatformErrors.modelNeedsPack(model.name, pack);
       const missing = model.always.find((k) => dto.features?.[k] === false);
       if (missing) throw PlatformErrors.modelNeeds(model.name, findModule(missing)!.name);
+    }
+    // Packs from before the three have no key, and only a test still makes them.
+    if (packs.length && packs.every((p) => p.key)) {
+      const may = allowedIn(packs.map((p) => p.key));
+      const asked = [...Object.keys(dto.features ?? {}).filter((k) => dto.features![k]), ...extrasOf(dto.limits?.extras, 'feature')];
+      const foreign = asked.find((k) => !may.has(k));
+      if (foreign) throw PlatformErrors.otherPack(findModule(foreign)?.name ?? foreign);
     }
     const retired = packs.find((p) => p.status === CatalogStatus.RETIRED && !before?.packIds.includes(p.id));
     if (retired) throw PlatformErrors.retired(retired.name);

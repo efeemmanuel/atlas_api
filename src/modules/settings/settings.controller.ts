@@ -55,7 +55,7 @@ export class SettingsController {
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, rules, modules, themes, scenePacks] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId)]);
+    const [o, rules, modules, themes, scenePacks, plan] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId), this.settings.getPlan(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -76,6 +76,9 @@ export class SettingsController {
       slug: await this.settings.slugOf(user.tenantId),
       /** Keys of the modules switched on, so the app can hide the rest. */
       modules: modules.filter((m) => m.enabled).map((m) => m.key),
+      /** Its sector packs and kinds of business, by key: the menu and the work follow them. */
+      packs: plan.packKeys,
+      kinds: plan.kinds,
       /** Who usually pays for a delivery, for the form. */
       feeFrom: rules.feeFrom,
       /** Theft protection, so the app offers a discount request or a code instead of the direct step. */

@@ -105,9 +105,10 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services
   constructed by hand.
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
-- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.models`, as many in a pack as fit; their features add up): a kind of business inside a pack, e.g. Dispatch or Small business owner. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
-  ticks are kept in `tenant_setups.features`. A pack without a model comes whole. A new kind of business is a new entry there, never a special case in a service.
-- `platform/pack-requests.service.ts`: a business asks for another pack, the Atlas team approves with a price or refuses. An approved pack is an extra (`pack:logistics` in `limits.extras`): billed while the business has the pack, and not held back by its plan.
+- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.models`, as many in a pack as fit; their features add up): a kind of business inside a pack, e.g. Dispatch or Haulage, with its flow. What is always on, what is its own (`own`: one kind in a pack only, a test holds this)
+  and what every kind there can tick (`SHARED`); ticks are kept in `tenant_setups.features`. A pack without a model gets its usual list. A new kind of business is a new entry there, never a special case in a service.
+- A pack never holds another pack's features: `allowedIn(packs)` is refused everywhere else (`OTHER_PACK`) and cleaned at every start (`packsApart`). Analytics, staff and the shared ones are the only features in more than one place.
+- `platform/pack-requests.service.ts`: a business asks for another pack, or another kind of business in a pack it has, the Atlas team approves with a price or refuses. An approved pack is an extra (`pack:logistics` in `limits.extras`): billed while the business has the pack, and not held back by its plan.
   Its starter roles are added, existing ones aren't touched.
 - Every module works alone. `shipments` needs no `fleet`: `POST /orders/:id/send` and `rider` on `POST /deliveries` take whoever carries it as a name with a phone or email. `@RequireModule('a', 'b')` means either is enough, and `/auth/me/permissions` leaves out those of modules that are off.
 - Stock changed by one person in one step (`/stock/came-in`, `/stock/put-right`, `/orders/:id/hand-over`) is refused where processes are on: there one counts and another approves.
@@ -119,7 +120,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   Anything taken back, corrected or let off is told to the owners. A price `fee_from` 'client' is not collected here: invoices to clients take it, once.
 - `vehicles/on-the-road.ts` (`withNow`) says who is out now with which vehicle and for whom, from the shipments on the road; never stored.
 - Three sector packs (`PACKS` in `settings/catalog.ts`): Logistics, Supply chain, and Analytics on top of either (never alone). A new feature gets its module key, goes in the pack it belongs to, and never leans on a
-  module of another pack without checking that it is on. Production and staff are in no pack: the Atlas team can still give them to one business.
+  module of another pack without checking that it is on. Staff is in no pack's usual list, but every kind can tick it.
 - `modules/assistant` (Ask Atlas, module `assistant`, Analytics pack): the AI chooses lookups (`lookups.service.ts`) and words the answer; every number in it must be in what was looked up (`numbers.ts`), else only the tables are
   shown. Lookups use the asker's own rights, modules and branches, and never return phones, emails or addresses.
 - `modules/warnings` (module `warnings`, every pack): fixed rules, no AI. Each warning has an `area` (logistics, supply_chain, business) and shows only while that pack is on; those of the first two never point to an

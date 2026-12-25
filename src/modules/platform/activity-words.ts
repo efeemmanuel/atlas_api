@@ -18,6 +18,7 @@ const DID: Record<string, string> = {
   'platform.person_unlocked': 'unlocked {it}',
   'platform.pack_created': 'made the sector pack {it}',
   'platform.packs_replaced': 'moved the business to the three sector packs',
+  'platform.packs_apart': 'switched off features that belong to a pack the business does not have',
   'platform.pack_changed': 'changed the sector pack {it}',
   'platform.pack_deleted': 'deleted the sector pack {it}',
   'platform.packs_reordered': 'put the sector packs in another order',

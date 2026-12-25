@@ -34,6 +34,7 @@ export const PlatformErrors = {
 
   analyticsAlone: () => new BadRequestException({ code: 'ANALYTICS_ALONE', message: 'Analytics needs records to work on. Choose Logistics or Supply chain with it.' }),
   packNotFound: () => new NotFoundException({ code: 'PACK_NOT_FOUND', message: 'Sector pack not found.' }),
+  otherPack: (feature: string) => new BadRequestException({ code: 'OTHER_PACK', message: `${feature} belongs to another sector pack. Choose that pack with it.` }),
   modelNeedsPack: (model: string, pack: string) => new BadRequestException({ code: 'MODEL_NEEDS_PACK', message: `${model} is a kind of ${pack} business. Choose the ${pack} pack with it.` }),
   modelNeeds: (model: string, feature: string) => new BadRequestException({ code: 'MODEL_NEEDS', message: `A ${model} business can't work without ${feature}.` }),
   requestNotFound: () => new NotFoundException({ code: 'REQUEST_NOT_FOUND', message: 'Request not found.' }),

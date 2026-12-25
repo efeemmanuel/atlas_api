@@ -21,6 +21,15 @@ describe('features', () => {
     }
   });
 
+  it('a feature is of one kind in its pack, or shared by all of them', () => {
+    for (const pack of ['logistics', 'supply_chain']) {
+      const own = MODELS.filter((m) => m.pack === pack).flatMap((m) => m.features.filter((f) => !f.shared).map((f) => f.key));
+      expect(own).toEqual([...new Set(own)]);
+      const always = new Set(MODELS.filter((m) => m.pack === pack).flatMap((m) => m.always));
+      expect(own.filter((k) => always.has(k))).toEqual([]);
+    }
+  });
+
   it('adds the packs together, each feature once', () => {
     const on = featuresOn({ packs: [LOGISTICS, SUPPLY], plan: null, own: {} });
     expect([...on].sort()).toEqual([...new Set([...LOGISTICS, ...SUPPLY])].sort());

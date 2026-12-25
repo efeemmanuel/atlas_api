@@ -10,7 +10,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { findModel, modelFeatures, MODELS, MODULES, PackKey, PACKS } from '../settings/catalog';
+import { allowedIn, findModel, findModule, modelFeatures, MODELS, MODULES, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
@@ -72,13 +72,15 @@ export class PlatformCatalogService implements OnModuleInit {
   async listPacks() {
     const packs = await this.packs.find({ order: { position: 'ASC', name: 'ASC' } });
     const used = await this.usedBy('unnest(pack_ids)');
-    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features }));
+    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features, allowed: [...allowedIn([p.key])] }));
   }
 
   async updatePack(user: AuthUser, id: string, { applyTo, ...dto }: UpdatePackDto) {
     const pack = await this.packs.findOneBy({ id });
     if (!pack) throw PlatformErrors.packNotFound();
     if (dto.name) await this.nameFree(SectorPack, dto.name, id);
+    const foreign = pack.key ? dto.features?.find((k) => !allowedIn([pack.key]).has(k)) : undefined; // one from before the three has no key
+    if (foreign) throw PlatformErrors.otherPack(findModule(foreign)?.name ?? foreign);
     const changes = sent(dto);
     await this.db.transaction(async (m) => {
       const matters = !!dto.features && !sameSet(dto.features, pack.features);
@@ -211,6 +213,7 @@ export class PlatformCatalogService implements OnModuleInit {
     await this.cameLater('hires', 'fleet');
     await this.cameLater('cash', 'shipments');
     await this.threePacks();
+    await this.packsApart();
     // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; on: string[] }[] = await this.db.query(
       `SELECT t.id AS "tenantId",
@@ -260,6 +263,35 @@ export class PlatformCatalogService implements OnModuleInit {
       await m.delete(SectorPack, { id: In(others.map((p) => p.id)) });
       for (const p of others) await this.audit.record({ action: 'platform.pack_deleted', entityType: 'platform', entityId: p.id, details: { name: p.name, features: p.features } }, m);
       this.logger.log(`Only the three sector packs are left: ${others.length} others taken away, ${setups.length} businesses moved.`);
+    });
+  }
+
+  /**
+   * A pack never holds another pack's features, and neither does a business: a Supply chain screen can't show up for a business with only Logistics.
+   * What was ticked before this rule goes off here. Nothing is deleted, so it is all there again when the business gets that pack.
+   */
+  private async packsApart() {
+    await this.db.transaction(async (m) => {
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`);
+      const packs = await m.find(SectorPack, { where: { key: Not(IsNull()) } });
+      const changed: string[] = [];
+      for (const p of packs) {
+        const features = p.features.filter((k) => allowedIn([p.key]).has(k));
+        if (features.length === p.features.length) continue;
+        changed.push(p.id);
+        await m.update(SectorPack, p.id, { features });
+      }
+      for (const s of await m.find(TenantSetup, { where: { packIds: Raw((c) => `cardinality(${c}) > 0`) }, lock: { mode: 'pessimistic_write' } })) {
+        const may = allowedIn(packs.filter((p) => s.packIds.includes(p.id)).map((p) => p.key));
+        const wrong = Object.keys(s.features).filter((k) => s.features[k] && !may.has(k));
+        if (!wrong.length && !s.packIds.some((id) => changed.includes(id))) continue;
+        for (const k of wrong) delete s.features[k];
+        const had = (await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey);
+        await this.saveSetup(m, s, null);
+        const has = new Set((await m.findBy(TenantModule, { tenantId: s.tenantId, enabled: true })).map((r) => r.moduleKey));
+        const off = had.filter((k) => !has.has(k)).map((k) => findModule(k)?.name ?? k);
+        if (off.length) await this.audit.record({ tenantId: s.tenantId, action: 'platform.packs_apart', entityType: 'tenant', entityId: s.tenantId, details: { off } }, m);
+      }
     });
   }
 

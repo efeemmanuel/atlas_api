@@ -123,6 +123,7 @@ export class SettingsService {
   async getPlan(tenantId: string) {
     const [row] = await this.dataSource.query(
       `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
+              (SELECT coalesce(array_agg(p.key ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key IS NOT NULL) AS "packKeys",
               l.name AS plan, s.models,
               CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' ELSE to_jsonb(l.themes) END AS themes,
               CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' ELSE to_jsonb(l.scene_packs) END AS "scenePacks",
@@ -139,7 +140,7 @@ export class SettingsService {
     const extras: string[] = row?.extras ?? [];
     // jsonb null (no limit) and an extra on top of a list.
     const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
-    return { packs: (row?.packs ?? []) as string[], models: modelNames(row?.models), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** The themes this business can choose from. */

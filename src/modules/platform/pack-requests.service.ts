@@ -48,7 +48,7 @@ export class PackRequestsService {
       currency: plan?.currency ?? null,
       period: plan?.period ?? null,
       packs: packs.filter((p) => p.key).map((p) => ({
-        key: p.key!, name: p.name, description: p.description, has: setup.packIds.includes(p.id),
+        key: p.key!, name: p.name, description: p.description, has: setup.packIds.includes(p.id), /** Has it with everything in it, so there is no other kind to ask for. */ whole: setup.packIds.includes(p.id) && !this.kindsIn(setup, p.key!).length,
         price: plan?.addOns[`pack:${p.key}`] ?? null,
         brings: brings(p.features),
         models: MODELS.filter((m) => m.pack === p.key).map((m) => ({ key: m.key, name: m.name, description: m.description, on: setup.models.includes(m.key), brings: brings(modelFeatures(m)) })),
@@ -66,7 +66,8 @@ export class PackRequestsService {
     if (model && model.pack !== dto.pack) throw PlatformErrors.modelNeedsPack(model.name, packName(model.pack));
     const setup = await this.tenants.setupOf(this.db.manager, user.tenantId);
     const pack = await this.packOf(this.db.manager, dto.pack);
-    if (setup.packIds.includes(pack.id)) throw PlatformErrors.hasAlready(pack.name);
+    // In a pack it has, it can ask for another kind of business, unless that pack is there whole already.
+    if (setup.packIds.includes(pack.id) && (!model || setup.models.includes(model.key) || !this.kindsIn(setup, dto.pack).length)) throw PlatformErrors.hasAlready(model && this.kindsIn(setup, dto.pack).length ? model.name : pack.name);
     // On an add-on alone there is nothing to look at.
     if (dto.pack === 'analytics' && !setup.packIds.length) throw PlatformErrors.analyticsAlone();
     const r = await this.db.getRepository(PackRequest).save({ tenantId: user.tenantId, pack: dto.pack, model: model?.key ?? null, note: dto.note || null, askedBy: user.userId }).catch((e) => {
@@ -98,16 +99,17 @@ export class PackRequestsService {
       const r = await this.take(m, id);
       const before = await this.tenants.setupOf(m, r.tenantId, true);
       const pack = await this.packOf(m, r.pack);
-      if (before.packIds.includes(pack.id)) throw PlatformErrors.hasAlready(pack.name);
+      const more = before.packIds.includes(pack.id); // another kind of business in a pack it has
+      if (more && (!r.model || before.models.includes(r.model))) throw PlatformErrors.hasAlready(findModel(r.model)?.name ?? pack.name);
       const plan = before.planId ? await m.findOneBy(Plan, { id: before.planId }) : null;
       const key = `pack:${r.pack}`, listed = plan?.addOns[key];
-      const agreed = plan ? (price ?? listed ?? 0) : null;
+      const agreed = plan && !more ? (price ?? listed ?? 0) : null;
       const { prices = {}, ...limits } = before.limits;
       const kept = Object.fromEntries(Object.entries(prices).filter(([k]) => k !== key));
       if (agreed !== null && agreed !== listed) kept[key] = agreed;
       const after = m.create(TenantSetup, {
-        ...before, packIds: [...before.packIds, pack.id], models: [...before.models, ...(r.model ? [r.model] : [])],
-        limits: { ...limits, extras: [...new Set([...(limits.extras ?? []), key])], ...(Object.keys(kept).length && { prices: kept }) },
+        ...before, packIds: more ? before.packIds : [...before.packIds, pack.id], models: [...before.models, ...(r.model ? [r.model] : [])],
+        limits: more ? before.limits : { ...limits, extras: [...new Set([...(limits.extras ?? []), key])], ...(Object.keys(kept).length && { prices: kept }) },
       });
       const had = (await m.findBy(TenantModule, { tenantId: r.tenantId, enabled: true })).map((x) => x.moduleKey);
       await this.catalog.saveSetup(m, after, user.userId);
@@ -134,6 +136,10 @@ export class PackRequestsService {
   }
 
   // ================================================================= helpers
+
+  private kindsIn(setup: TenantSetup, pack: string) {
+    return setup.models.filter((k) => findModel(k)?.pack === pack);
+  }
 
   private async take(m: EntityManager, id: string) {
     const r = await m.findOne(PackRequest, { where: { id }, lock: { mode: 'pessimistic_write' } });
