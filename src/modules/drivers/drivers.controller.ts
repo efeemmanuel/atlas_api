@@ -55,6 +55,13 @@ export class DriversController {
     return this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
   }
 
+  @Get('licence-classes')
+  @RequirePermission('drivers.view')
+  @ApiOperation({ summary: 'Licence classes your drivers hold, for the filter' })
+  async licenceClasses(@CurrentUser() user: AuthUser) {
+    return this.drivers.licenceClasses(user.tenantId, await this.scope(user, 'drivers.view'));
+  }
+
   @Get('assignable')
   @RequirePermission('drivers.view')
   @ApiOperation({ summary: 'Drivers who can take a trip: active, available, licence valid on the date' })

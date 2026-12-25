@@ -13,7 +13,7 @@
 import { statusCounts } from '../../common/summary/status-counts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, FindOptionsWhere, ILike, In, LessThanOrEqual, MoreThanOrEqual, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, ILike, In, LessThanOrEqual, MoreThanOrEqual, QueryFailedError, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
@@ -59,14 +59,39 @@ export class DriversService {
       ...(query.availability && { availability: query.availability }),
       ...(query.status && { status: query.status }),
       ...(query.licenceExpiringWithinDays !== undefined && { licenceExpiresAt: LessThanOrEqual(isoDay(query.licenceExpiringWithinDays)) }),
+      ...(query.employment?.length && { employmentType: In(query.employment) }),
+      ...(query.licenceClasses?.length && { licenceClass: In(query.licenceClasses) }),
     };
+    const more = moreWhere(tenantId, query, scope);
+    if (more) base.id = Raw((alias) => `${alias} IN (${more.sql})`, more.params);
     const [data, total] = await this.drivers.findAndCount({
       where: searchWhere(base, query.q, hidden),
       order: query.sort === 'newest' ? { createdAt: 'DESC' } : query.sort === 'licence' ? { licenceExpiresAt: 'ASC' } : { fullName: 'ASC' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     });
-    return { data, total, page: query.page, limit: query.limit };
+    return { data: await this.withWork(tenantId, data), total, page: query.page, limit: query.limit };
+  }
+
+  /** Each driver's last 30 days, for the list: deliveries, on time, failed, last trip. */
+  private async withWork(tenantId: string, drivers: Driver[]) {
+    if (!drivers.length) return [];
+    const rows: { id: string; trips: number; on_time: number; failed: number; last: Date | null }[] = await this.drivers.query(`${WORK}
+      SELECT d AS id, trips, on_time, failed, last FROM work WHERE d = ANY($2)`, [tenantId, drivers.map((d) => d.id)]);
+    const by = new Map(rows.map((r) => [r.id, r]));
+    return drivers.map((d) => {
+      const w = by.get(d.id);
+      return { ...d, work: { trips: Number(w?.trips ?? 0), onTime: w && Number(w.trips) ? Math.round((Number(w.on_time) / Number(w.trips)) * 100) : null, failed: Number(w?.failed ?? 0), lastTripAt: w?.last ?? null } };
+    });
+  }
+
+  /** Licence classes in use, for the filter. */
+  async licenceClasses(tenantId: string, scope: BranchScope = 'all') {
+    const rows: { c: string }[] = await this.drivers.query(
+      `SELECT DISTINCT licence_class AS c FROM drivers WHERE tenant_id = $1 AND licence_class IS NOT NULL AND licence_class <> '' AND ($2::uuid[] IS NULL OR branch_id = ANY($2)) ORDER BY 1`,
+      [tenantId, scope === 'all' ? null : scope],
+    );
+    return rows.map((r) => r.c);
   }
 
   /** Drivers who can take a trip on the given date: active, available, licence valid. */
@@ -247,3 +272,44 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Matches name, code, phone or licence number. */
 const searchWhere = (base: FindOptionsWhere<Driver>, q?: string, hidden: string[] = []) =>
   q ? ['fullName', 'code', ...(hidden.includes('staff') ? [] : ['phone']), ...(hidden.includes('numbers') ? [] : ['licenceNumber'])].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;
+
+/**
+ * Every driver's last 30 days, from their shipments: $1 is the business. A delivery is on time when it came on or
+ * before the last expected day (or no day was promised); failed counts failed and returned deliveries.
+ */
+const WORK = `WITH work AS (
+  SELECT s.driver_id AS d,
+    count(*) FILTER (WHERE s.status = 'delivered' AND s.delivered_at > now() - interval '30 days')::int AS trips,
+    count(*) FILTER (WHERE s.status = 'delivered' AND s.delivered_at > now() - interval '30 days' AND (s.expected_delivery_to IS NULL OR (s.delivered_at AT TIME ZONE 'Africa/Lagos')::date <= s.expected_delivery_to))::int AS on_time,
+    count(*) FILTER (WHERE s.status IN ('delivery_failed', 'returned') AND coalesce(s.dispatched_at, s.created_at) > now() - interval '30 days')::int AS failed,
+    max(coalesce(s.delivered_at, s.dispatched_at)) AS last
+  FROM shipments s WHERE s.tenant_id = $1 AND s.driver_id IS NOT NULL AND s.dispatched_at IS NOT NULL GROUP BY s.driver_id)`;
+
+/** The filters plain columns can't answer, as one "id IN (...)" with named parameters. Null = none asked. */
+function moreWhere(tenantId: string, q: ListDriversQuery, scope: BranchScope): { sql: string; params: Record<string, unknown> } | null {
+  const and: string[] = [], params: Record<string, unknown> = { t: tenantId };
+  if (q.branchIds?.length) { and.push('x.branch_id = ANY(:branchIds)'); params.branchIds = scope === 'all' ? q.branchIds : q.branchIds.filter((b) => scope.includes(b)); }
+  if (q.states?.length) {
+    const or: string[] = [];
+    const free = q.states.filter((s) => ['available', 'on_trip', 'off_duty'].includes(s)), gone = q.states.filter((s) => ['suspended', 'inactive'].includes(s));
+    if (free.length) { or.push(`(x.status = 'active' AND x.availability::text = ANY(:free))`); params.free = free; }
+    if (gone.length) { or.push('x.status::text = ANY(:gone)'); params.gone = gone; }
+    and.push(`(${or.join(' OR ')})`);
+  }
+  if (q.licenceFrom) { and.push('x.licence_expires_at >= :licenceFrom'); params.licenceFrom = q.licenceFrom; }
+  if (q.licenceTo) { and.push('x.licence_expires_at <= :licenceTo'); params.licenceTo = q.licenceTo; }
+  if (q.addedFrom) { and.push(`(x.created_at AT TIME ZONE 'Africa/Lagos')::date >= :addedFrom`); params.addedFrom = q.addedFrom; }
+  if (q.addedTo) { and.push(`(x.created_at AT TIME ZONE 'Africa/Lagos')::date <= :addedTo`); params.addedTo = q.addedTo; }
+  const w: string[] = [];
+  if (q.activity === 'week') w.push(`w.last > now() - interval '7 days'`);
+  if (q.activity === 'month') w.push(`w.last > now() - interval '30 days'`);
+  if (q.activity === 'idle') w.push(`w.last <= now() - interval '30 days'`);
+  if (q.activity === 'never') w.push('w.d IS NULL');
+  if (q.minTrips !== undefined) { w.push('coalesce(w.trips, 0) >= :minTrips'); params.minTrips = q.minTrips; }
+  if (q.maxTrips !== undefined) { w.push('coalesce(w.trips, 0) <= :maxTrips'); params.maxTrips = q.maxTrips; }
+  if (q.onTimeBelow !== undefined) { w.push('w.trips > 0 AND w.on_time * 100 < :onTimeBelow * w.trips'); params.onTimeBelow = q.onTimeBelow; }
+  if (q.minFailed !== undefined) { w.push('coalesce(w.failed, 0) >= :minFailed'); params.minFailed = q.minFailed; }
+  if (!and.length && !w.length) return null;
+  const work = w.length ? `LEFT JOIN (${WORK.replace('WITH work AS (', '').replace(/\)$/, '').replaceAll('$1', ':t')}) w ON w.d = x.id` : '';
+  return { sql: `SELECT x.id FROM drivers x ${work} WHERE x.tenant_id = :t${[...and, ...w].map((c) => ` AND ${c}`).join('')}`, params };
+}
