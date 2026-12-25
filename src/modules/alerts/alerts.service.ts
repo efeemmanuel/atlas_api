@@ -24,6 +24,7 @@ import { SettingsService } from '../settings/settings.service';
 import { ListAlertsQuery, UpdateAlertRulesDto } from './dto/alert.dto';
 import { Alert, AlertEvent, AlertRule, AlertRules, AlertRuleSettings, AlertSeverity, AlertStatus, DEFAULT_ALERT_RULES } from './alert.entity';
 import { AlertErrors } from './alerts.errors';
+import { displayDate } from '../drivers/drivers.errors';
 
 const withoutUndefined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 const qty = (n: number) => Number(n.toFixed(3)).toLocaleString('en');
@@ -305,7 +306,7 @@ export class AlertsService implements EntitySubscriberInterface {
         rule: AlertRule.EXPIRY_RISK,
         severity: expired ? AlertSeverity.CRITICAL : AlertSeverity.WARNING,
         title: `${expired ? 'Expired' : 'Expiring soon'}: ${r.name} batch ${r.batch}`,
-        message: `${qty(Number(r.on_hand))} ${r.unit} of batch ${r.batch} at ${r.location} ${expired ? 'expired on' : 'expires on'} ${r.expires}.`,
+        message: `${qty(Number(r.on_hand))} ${r.unit} of batch ${r.batch} at ${r.location} ${expired ? 'expired on' : 'expires on'} ${displayDate(r.expires)}.`,
         entityType: 'batch',
         entityId: r.batch_id,
         branchId: r.branch_id,
@@ -329,7 +330,7 @@ export class AlertsService implements EntitySubscriberInterface {
       await this.raise(tenantId, {
         rule: AlertRule.SHIPMENT_LATE,
         title: `${r.number} is late`,
-        message: `${r.number} was due by ${r.due} and isn't delivered. Record a delay reason.`,
+        message: `${r.number} was due by ${displayDate(r.due)} and isn't delivered. Record a delay reason.`,
         entityType: 'shipment',
         entityId: r.id,
         branchId: r.branch_id,
@@ -366,7 +367,7 @@ export class AlertsService implements EntitySubscriberInterface {
         rule: AlertRule.VEHICLE_DUE,
         severity: overdue ? AlertSeverity.CRITICAL : AlertSeverity.WARNING,
         title: `${d.reg}: ${d.type} ${overdue ? 'expired' : 'expiring'}`,
-        message: `${d.type} for ${d.reg} ${overdue ? 'expired on' : 'expires on'} ${d.expires}.${overdue ? ' The vehicle cannot be assigned until it is renewed.' : ''}`,
+        message: `${d.type} for ${d.reg} ${overdue ? 'expired on' : 'expires on'} ${displayDate(d.expires)}.${overdue ? ' The vehicle cannot be assigned until it is renewed.' : ''}`,
         entityType: 'vehicle',
         entityId: d.vehicle_id,
         branchId: d.branch_id,
@@ -377,7 +378,7 @@ export class AlertsService implements EntitySubscriberInterface {
       const key = `vehicle_due:service:${s.id}`;
       found.add(key);
       const byKm = s.due_km != null ? `at ${qty(s.due_km)} km (now ${qty(s.odometer)} km)` : '';
-      const byDate = s.due_at ? `on ${s.due_at}` : '';
+      const byDate = s.due_at ? `on ${displayDate(s.due_at)}` : '';
       await this.raise(tenantId, {
         rule: AlertRule.VEHICLE_DUE,
         title: `${s.reg}: ${s.name} due`,
@@ -408,7 +409,7 @@ export class AlertsService implements EntitySubscriberInterface {
         rule: AlertRule.LICENCE_DUE,
         severity: expired ? AlertSeverity.CRITICAL : AlertSeverity.WARNING,
         title: `${r.name}: licence ${expired ? 'expired' : 'expiring'}`,
-        message: `${r.name}'s driving licence ${expired ? 'expired on' : 'expires on'} ${r.expires}.${expired ? ' They cannot be assigned until it is renewed.' : ''}`,
+        message: `${r.name}'s driving licence ${expired ? 'expired on' : 'expires on'} ${displayDate(r.expires)}.${expired ? ' They cannot be assigned until it is renewed.' : ''}`,
         entityType: 'driver',
         entityId: r.id,
         branchId: r.branch_id,
