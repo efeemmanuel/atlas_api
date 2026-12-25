@@ -1,6 +1,7 @@
 /** ProtectionService: what the owners hear about the rules themselves, and what they still need. */
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { ApprovalChoice, approvalsOf, levelFor, TeamSize } from '../access/approvals';
 import { holdersOf, ownersOf } from '../access/holders';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
@@ -20,8 +21,22 @@ export class ProtectionService {
   /** The owners hear it when a rule is switched off or made smaller, except from whoever did it. */
   async rulesChanged(tenantId: string, by: string, rules: Record<string, { from: unknown; to: unknown }>) {
     const off = Object.keys(rules).filter((k) => WORDS[k] && Number(rules[k].to ?? 0) < Number(rules[k].from ?? 0));
+    await this.approvalsChanged(tenantId, by, rules);
     if (!off.length) return;
     await this.tellOwners(tenantId, by, 'Theft protection was made less strict', (who) => `${who} switched off: ${off.map((k) => WORDS[k]).join(', ')}.`, '/settings?tab=protection');
+  }
+
+  private async approvalsChanged(tenantId: string, by: string, rules: Record<string, { from: unknown; to: unknown }>) {
+    const said: string[] = [];
+    if (rules.approvals || rules.teamSize) {
+      const now = await this.settings.getOperational(tenantId), { people } = await approvalsOf(this.db, tenantId);
+      const before = levelFor((rules.approvals ? rules.approvals.from : now.approvals) as ApprovalChoice, (rules.teamSize ? rules.teamSize.from : now.teamSize) as TeamSize, people);
+      const after = levelFor(now.approvals, now.teamSize, people), order = ['none', 'important', 'all'];
+      if (order.indexOf(after) < order.indexOf(before)) said.push(after === 'none' ? 'Nobody has to approve anything any more.' : 'A second person now approves only counts that differ, cash and prices below the usual.');
+    }
+    const cash = rules.cashSecondCountFrom;
+    if (cash && Number(cash.to) > Number(cash.from ?? 0)) said.push('Smaller amounts of cash are counted by one person only.');
+    if (said.length) await this.tellOwners(tenantId, by, 'Fewer things need a second person', (who) => `${said.join(' ')} Changed by ${who}.`, '/settings?tab=protection');
   }
 
   async pricesChanged(tenantId: string, by: string, changed: { id: string; name: string; from: number | null; to: number | null }[]) {
@@ -44,6 +59,7 @@ export class ProtectionService {
     const [{ unpriced, phoneless }] = await this.db.query(
       `SELECT (SELECT count(*)::int FROM products WHERE tenant_id = $1 AND status = 'active' AND price IS NULL AND kind = 'goods') AS unpriced,
               (SELECT count(*)::int FROM partners p WHERE p.tenant_id = $1 AND p.is_customer AND p.status = 'active' AND p.phone IS NULL AND NOT EXISTS (SELECT 1 FROM partner_addresses a WHERE a.partner_id = p.id AND a.contact_phone IS NOT NULL)) AS phoneless`, [tenantId]);
-    return { unpriced, phoneless, branches: await Promise.all(branches.map(async (b) => ({ ...b, discounts: (await holdersOf(this.db, tenantId, 'orders.discount', b.id)).map((p) => p.name) }))) };
+    const { level, people } = await approvalsOf(this.db, tenantId);
+    return { approvals: { level, people, auto: levelFor('auto', (await this.settings.getOperational(tenantId)).teamSize, people) }, unpriced, phoneless, branches: await Promise.all(branches.map(async (b) => ({ ...b, discounts: (await holdersOf(this.db, tenantId, 'orders.discount', b.id)).map((p) => p.name) }))) };
   }
 }

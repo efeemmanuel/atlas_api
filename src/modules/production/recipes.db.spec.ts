@@ -7,6 +7,7 @@ import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';
 import { Batch, StockBalance, StockMovement } from '../inventory/entities/stock.entity';
 import { StockService } from '../inventory/stock.service';
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { Location } from '../locations/entities/location.entity';
 import { Notice } from '../notices/notice.entity';
 import { NoticesService } from '../notices/notices.service';
@@ -31,7 +32,8 @@ describe('Recipes (real database)', () => {
   const repo = (e: any) => db.getRepository<any>(e);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_recipes', [Recipe, ProductionReceipt, Batch, StockMovement, StockBalance, Product, Location, TenantSequence, User, Role, RoleAssignment, PlatformAdmin, PlatformRole, Notice]);
+    db = await openTestDb('atlas_test_recipes', [Recipe, ProductionReceipt, Batch, StockMovement, StockBalance, Product, Location, TenantSequence, User, Role, RoleAssignment, PlatformAdmin, PlatformRole, Notice, OrganisationSettings]);
+    await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: { approvals: 'all' } as any });
     const audit: any = { record: async () => undefined };
     const products: any = {
       assertActiveProduct: async (tenantId: string, id: string) => repo(Product).findOneByOrFail({ id, tenantId, status: 'active' }),
@@ -88,6 +90,16 @@ describe('Recipes (real database)', () => {
       expect(own).toMatchObject({ version: 2, canDecide: true, current: { version: 1 } });
       expect(await recipes.decide(amaka, own.id, true)).toMatchObject({ status: 'active' });
       expect((await recipes.get(kemi, r.id)).status).toBe('retired');
+    });
+
+    it('is in use at once in a small team, and the one before is kept', async () => {
+      await db.query(`UPDATE organisation_settings SET settings = '{"approvals":"important"}'`);
+      try {
+        const r = await send(), next = await send();
+        expect([r.status, next.status, next.version]).toEqual(['active', 'active', 2]);
+        expect((await recipes.get(kemi, r.id)).status).toBe('retired');
+        expect(await told(kemi)).toEqual([]);
+      } finally { await db.query(`UPDATE organisation_settings SET settings = '{"approvals":"all"}'`); }
     });
 
     it('one version waits at a time; it can be taken back or refused, and what is in use stays', async () => {

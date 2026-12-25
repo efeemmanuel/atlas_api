@@ -1,12 +1,13 @@
 /**
  * DiscountsService: fixed prices. An order with a line below the product's price (or with a product that has no price) can't be confirmed until
- * somebody else approves it. Whoever typed the prices, or wrote the order, never approves it; an owner may, since nobody stands above them.
+ * somebody else approves it, where the business needs a second person for it (access/approvals.ts). Whoever typed the prices, or wrote the order, never approves it; an owner may, since nobody stands above them.
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { holdersOf, ownersOf } from '../access/holders';
 import { NoticesService } from '../notices/notices.service';
 import { Product } from '../products/entities/product.entity';
@@ -46,14 +47,19 @@ export class DiscountsService {
     for (const r of rows) r.listPrice = prices.get(r.productId) ?? null;
     const needs = (await this.settings.getOperational(order.tenantId)).fixedPrices && rows.some((r) => this.below(r, prices));
     if (needs && order.discountStatus !== 'none' && signature(rows) === signature(before)) return;
-    Object.assign(order, { discountStatus: needs ? 'waiting' : 'none', pricedBy: user.userId, discountBy: null, discountAt: null, discountNote: null });
+    const own = needs && !(await needsSecond(m, order.tenantId, user.userId, 'important'));
+    Object.assign(order, { discountStatus: !needs ? 'none' : own ? 'approved' : 'waiting', pricedBy: user.userId, discountBy: own ? user.userId : null, discountAt: own ? new Date() : null, discountNote: null });
   }
 
   /** Before confirming, against today's prices. True: it still waits for approval. */
-  async stops(m: EntityManager, order: Order, lines: OrderLine[]): Promise<boolean> {
+  async stops(m: EntityManager, user: AuthUser, order: Order, lines: OrderLine[]): Promise<boolean> {
     if (order.discountStatus === 'approved' || !(await this.settings.getOperational(order.tenantId)).fixedPrices) return false;
     const prices = await this.prices(m, order.tenantId, lines);
-    if (lines.some((l) => this.below(l, prices))) return true;
+    if (lines.some((l) => this.below(l, prices))) {
+      if (order.discountStatus === 'refused' || (await needsSecond(m, order.tenantId, user.userId, 'important'))) return true;
+      Object.assign(order, { discountStatus: 'approved', discountBy: user.userId, discountAt: new Date() });
+      return false;
+    }
     if (order.discountStatus !== 'none') order.discountStatus = 'none'; // the price came down meanwhile
     return false;
   }
@@ -82,7 +88,7 @@ export class DiscountsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get('orders.discount');
     if (!scope || (scope !== 'all' && !scope.includes(order.branchId))) return false;
     if (user.userId !== order.pricedBy && user.userId !== order.createdBy) return true;
-    return (await ownersOf(this.db, user.tenantId)).includes(user.userId);
+    return (await ownersOf(this.db, user.tenantId)).includes(user.userId) || !(await needsSecond(this.db, user.tenantId, user.userId, 'important'));
   }
 
   async decide(user: AuthUser, id: string, approve: boolean, note: string | null, scope: BranchScope): Promise<void> {

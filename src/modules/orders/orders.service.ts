@@ -215,7 +215,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.DRAFT) throw OrderErrors.invalidStatus(order.number, order.status, 'confirmed');
       await this.partners.assertActiveCustomer(user.tenantId, order.customerPartnerId);
       const lines = await this.linesOf(manager, user.tenantId, id);
-      if (await this.discounts.stops(manager, order, lines)) {
+      if (await this.discounts.stops(manager, user, order, lines)) {
         stopped = order;
         throw order.discountStatus === 'refused' ? OrderErrors.discountRefused(order.number) : OrderErrors.discountWaiting(order.number);
       }

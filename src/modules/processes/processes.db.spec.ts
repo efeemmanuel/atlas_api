@@ -76,7 +76,7 @@ describe('Processes (real database)', () => {
     db = await openTestDb('atlas_test_processes', [ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, PlatformAdmin, Branch, Location, Product, Order, OrderLine, Shipment, ShipmentLine, GoodsReceipt, GoodsReceiptLine, ProductionReceipt, DayTotal, Batch, StockBalance, Recipe, Vehicle, OrganisationSettings, TenantModule, TenantSequence, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent]);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
-      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+      await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: { approvals: 'all' } as any });
       for (const moduleKey of name === 'Eze Foods' ? MODULE_KEYS : ['shipments', 'fleet']) await repo(TenantModule).save({ tenantId: t.id, moduleKey, enabled: true });
       if (T) OTHER = t.id;
       else T = t.id;

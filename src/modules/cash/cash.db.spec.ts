@@ -45,7 +45,7 @@ describe('Cash on delivery (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_cash', [...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantModule, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
-    for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY' });
+    for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: { approvals: 'all' } as any });
     [IKEJA, LEKKI] = (await repo(Branch).save([{ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' }, { tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' }])).map((b: any) => b.id);
     const d = async (fullName: string) => (await repo(Driver).save({ tenantId: T, branchId: IKEJA, code: `D${++n}`, fullName, phone: '0803', licenceNumber: `L${n}`, licenceExpiresAt: '2032-01-01', employmentType: 'employee' })).id;
     const v = async (registrationNumber: string) => (await repo(Vehicle).save({ tenantId: T, branchId: IKEJA, code: `V${++n}`, registrationNumber, type: 'motorbike', ownership: 'owned' })).id;
@@ -117,6 +117,20 @@ describe('Cash on delivery (real database)', () => {
     expect((await shipments.get(T, s.id)).status).toBe('dispatched');
     expect(await deliver({ amount: 20000, method: 'cash', note: 'She had no more' })).toMatchObject({ status: 'delivered' });
     expect((await cash.collections(T, { ...P, shipmentId: s.id }, 'all')).data).toMatchObject([{ expected: 23000, collected: 20000, feeKept: 3000, forClient: 17000, note: 'She had no more', who: 'Musa Bello', client: 'Mama Tolu Cakes', status: 'driver' }]);
+  });
+
+  it('one count is enough for an owner, or for small amounts that are all there', async () => {
+    const rules = (s: object) => repo(OrganisationSettings).update({ tenantId: T }, { settings: s as any });
+    try {
+      await rules({ approvals: 'important', cashSecondCountFrom: 25000 });
+      expect(await give([await bring()], 23000)).toMatchObject({ status: 'confirmed', confirmedBy: null, short: 0 });
+      expect(await give([await bring()], 22000)).toMatchObject({ status: 'waiting' }); // something is missing
+      await rules({ approvals: 'important', cashSecondCountFrom: 23000 });
+      expect(await give([await bring()], 23000)).toMatchObject({ status: 'waiting' });
+      await rules({ approvals: 'none' });
+      const h = await give([await bring()], 22000);
+      expect(h).toMatchObject({ status: 'confirmed', short: 1000 });
+    } finally { await rules({ approvals: 'all' }); }
   });
 
   it('goes from the driver over two counts to the client', async () => {

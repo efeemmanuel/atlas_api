@@ -1,14 +1,16 @@
 /**
  * GoodsService: the counts of a process.
  *   Whoever counts isn't told what should be there. Whoever approves is somebody else, sees both numbers, and writes down why they differ and who pays.
+ *   Where not everything needs a second person (access/approvals.ts), a count that matches closes by itself; one that differs still waits.
  *   Only an approved count moves stock, through the same records as everywhere in Atlas (goods receipts, transfers, shipments, adjustments), so goods matching
  *   and analytics see it by themselves. What was approved is what the next step expects.
  */
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { holdersOf } from '../access/holders';
 import { AdjustmentsService } from '../inventory/adjustments.service';
 import { ReceiptsService } from '../inventory/receipts.service';
@@ -27,7 +29,7 @@ import { ApproveCountDto, CountDto, MoveDto } from './goods.dto';
 import { BookKind, CountLine, Lot, ProcessCount, ProcessGoods } from './goods.entity';
 import { ProcessRun, ProcessRunStep } from './process.entity';
 import { ProcessErrors } from './processes.errors';
-import { othersCan } from './processes.service';
+import { needsOther } from './processes.service';
 import { RunsService } from './runs.service';
 
 const within = (scope: BranchScope | undefined, branchId: string) => scope === 'all' || !!scope?.includes(branchId);
@@ -51,12 +53,12 @@ export class GoodsService {
   // =================================================================== counting
 
   async count(user: AuthUser, runId: string, countId: string, dto: CountDto) {
-    await this.db.transaction(async (m) => {
+    const matches = await this.db.transaction(async (m) => {
       const { run, c } = await this.lock(m, user, runId, countId, 'processes.count');
       if (c.status !== 'open') throw ProcessErrors.notNow();
       // Whoever wrote down what should come already knows the answer; whoever counted the goods away does too.
       const knows = c.kind === 'in' ? run.startedBy === user.userId : c.kind === 'arrive' && !!(await m.query(`SELECT 1 FROM process_counts WHERE run_id = $1 AND kind = 'send' AND record_id = $2 AND counted_by = $3`, [runId, c.recordId, user.userId])).length;
-      if (knows && (await othersCan(m, user.tenantId, user.userId, 'processes.count', c.branchId))) throw c.kind === 'in' ? ProcessErrors.planned() : ProcessErrors.countedAway();
+      if (knows && (await needsOther(m, user.tenantId, user.userId, 'processes.count', c.branchId, 'important'))) throw c.kind === 'in' ? ProcessErrors.planned() : ProcessErrors.countedAway();
 
       const given = new Map<string, CountDto['lines']>();
       for (const l of dto.lines) given.set(l.productId, [...(given.get(l.productId) ?? []), l]);
@@ -81,7 +83,10 @@ export class GoodsService {
       const step = await m.findOneByOrFail(ProcessRunStep, { id: c.stepId });
       await this.runs.note(m, run, 'counted', step.name, dto.note ?? null, user.userId);
       await this.runs.log(m, user, 'process_run.counted', run, { step: step.name, lines: lines.map((l) => `${l.counted} ${l.unit} ${l.name}`) });
+      return lines.every((l) => gapOf(l) === 0) && !(await needsSecond(m, user.tenantId, user.userId, 'routine'));
     });
+    // The count is kept whatever happens here: with no driver chosen yet, for example, it waits for somebody to approve it.
+    if (matches) await this.settle(user, runId, countId).catch((e) => { if (!(e instanceof HttpException)) throw e; });
     return this.seen(user, runId);
   }
 
@@ -105,27 +110,33 @@ export class GoodsService {
   // =================================================================== approving
 
   async approve(user: AuthUser, runId: string, countId: string, dto: ApproveCountDto) {
+    await this.settle(user, runId, countId, dto);
+    return this.seen(user, runId);
+  }
+
+  /** Without `dto` it matched, and closes in the name of whoever counted. */
+  private async settle(user: AuthUser, runId: string, countId: string, dto?: ApproveCountDto) {
     const tell = await this.db.transaction(async (m) => {
-      const { run, c } = await this.lock(m, user, runId, countId, 'processes.approve');
+      const { run, c } = await this.lock(m, user, runId, countId, dto ? 'processes.approve' : 'processes.count');
       if (c.status !== 'counted') throw ProcessErrors.notNow();
-      if (c.countedBy === user.userId && (await othersCan(m, user.tenantId, user.userId, 'processes.approve', c.branchId))) throw ProcessErrors.ownCount();
+      if (dto && c.countedBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.approve', c.branchId, 'important'))) throw ProcessErrors.ownCount();
       const short = c.lines.filter((l) => gapOf(l) < 0);
       const differs = c.lines.some((l) => gapOf(l) !== 0);
-      if (differs && !dto.gapReason) throw ProcessErrors.gapReason();
+      if (differs && !dto?.gapReason) throw ProcessErrors.gapReason();
       // Fewer going out than asked for isn't a loss: the rest is still in the warehouse, and the last count shows it.
       const lost = short.length > 0 && c.kind !== 'out' && c.kind !== 'send';
-      if (lost && !dto.payer) throw ProcessErrors.whoPays();
-      if (dto.payer && dto.payer !== 'business' && !dto.payerName) throw ProcessErrors.payerName();
+      if (lost && !dto?.payer) throw ProcessErrors.whoPays();
+      if (dto?.payer && dto.payer !== 'business' && !dto.payerName) throw ProcessErrors.payerName();
       Object.assign(c, {
-        status: 'approved', approvedBy: user.userId, approvedAt: new Date(), gapReason: differs ? dto.gapReason : null,
-        ...(lost && { payer: dto.payer, payerName: dto.payer === 'business' ? null : dto.payerName, payAmount: dto.payer === 'business' ? null : (dto.payAmount ?? null) }),
+        status: 'approved', approvedBy: dto ? user.userId : null, approvedAt: new Date(), gapReason: differs ? dto!.gapReason : null,
+        ...(lost && { payer: dto!.payer, payerName: dto!.payer === 'business' ? null : dto!.payerName, payAmount: dto!.payer === 'business' ? null : (dto!.payAmount ?? null) }),
       });
       const step = await m.findOneByOrFail(ProcessRunStep, { id: c.stepId });
       const next = await this.carryOut(m, user, run, c);
       await m.save(ProcessCount, c);
       const said = c.lines.filter((l) => gapOf(l) !== 0).map((l) => `${l.name}: ${l.counted} of ${l.expected} ${l.unit}`).join(', ');
-      await this.runs.note(m, run, 'approved', step.name, [said, c.gapReason].filter(Boolean).join('. ').slice(0, 500) || null, user.userId);
-      await this.runs.log(m, user, 'process_run.count_approved', run, { step: step.name, ...(said && { gap: said, reason: c.gapReason, payer: c.payer, payerName: c.payerName }) });
+      await this.runs.note(m, run, 'approved', step.name, [said, c.gapReason].filter(Boolean).join('. ').slice(0, 500) || (dto ? null : 'The count matched'), dto ? user.userId : null);
+      await this.runs.log(m, user, dto ? 'process_run.count_approved' : 'process_run.count_matched', run, { step: step.name, ...(said && { gap: said, reason: c.gapReason, payer: c.payer, payerName: c.payerName }) });
 
       // Coming in and counting finish when every count is approved. Moves and orders can go on until somebody says that was all.
       const waiting = await m.count(ProcessCount, { where: [{ runId, stepId: step.id, status: 'open' }, { runId, stepId: step.id, status: 'counted' }] });
@@ -139,7 +150,6 @@ export class GoodsService {
       };
     });
     await tell();
-    return this.seen(user, runId);
   }
 
   /** The real records behind an approved count, and the process's own book. Gives the count of the arrival when goods were sent on. */

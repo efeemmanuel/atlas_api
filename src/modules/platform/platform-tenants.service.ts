@@ -143,6 +143,7 @@ export class PlatformTenantsService {
       return await this.db.transaction(async (m) => {
         const tenant = await m.save(Tenant, m.create(Tenant, { name: dto.name, slug, country: dto.country }));
         await this.settings.createDefaults(m, tenant.id, dto.country, dto.name); // e.g. NG -> NGN, Africa/Lagos
+        if (dto.teamSize) await m.query(`UPDATE organisation_settings SET settings = settings || jsonb_build_object('teamSize', $2::text) WHERE tenant_id = $1`, [tenant.id, dto.teamSize]);
         const look = sent({ theme: dto.branding?.theme, brandColor: dto.branding?.brandColor, logoUrl: dto.branding?.logoUrl || undefined });
         if (Object.keys(look).length) await m.update(OrganisationSettings, { tenantId: tenant.id }, look);
         await this.branches.createDefault(m, tenant.id);

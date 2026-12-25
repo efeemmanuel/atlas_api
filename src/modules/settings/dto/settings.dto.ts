@@ -6,6 +6,7 @@ import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/sw
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
+import { APPROVAL_CHOICES, ApprovalChoice, TEAM_SIZES, TeamSize } from '../../access/approvals';
 import { SCENE_PACKS, THEMES } from '../extras';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -48,6 +49,9 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
   @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;
   @ApiPropertyOptional({ example: 50 }) @IsOptional() @IsInt() @Min(1) @Max(500) returnKm?: number;
+  @ApiPropertyOptional({ enum: TEAM_SIZES }) @IsOptional() @IsIn([...TEAM_SIZES]) teamSize?: TeamSize;
+  @ApiPropertyOptional({ enum: APPROVAL_CHOICES, description: 'When a second person has to agree; auto follows the size of the team' }) @IsOptional() @IsIn([...APPROVAL_CHOICES]) approvals?: ApprovalChoice;
+  @ApiPropertyOptional({ description: 'Cash is counted twice from this amount on; 0 = always' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) cashSecondCountFrom?: number;
   @ApiPropertyOptional({ description: 'Selling below the price needs approval' }) @IsOptional() @IsBoolean() fixedPrices?: boolean;
   @ApiPropertyOptional({ description: "Deliveries need the code, sent only to the customer's saved number" }) @IsOptional() @IsBoolean() codeToCustomer?: boolean;
   @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;

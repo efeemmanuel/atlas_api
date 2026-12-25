@@ -14,6 +14,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService, BranchScope } from '../access/access.service';
+import { needsSecond } from '../access/approvals';
 import { SettingsService } from '../settings/settings.service';
 import { actualsOf, Facts, factsOf, shipmentsOf } from './facts';
 import { ChangeRunDto, EstimateDto, LinkDto, ListRunsQuery, PlacesQuery, RecordsQuery, StartRunDto, StepActionDto } from './process.dto';
@@ -23,7 +24,7 @@ import { ProcessCount, ProcessGoods } from './goods.entity';
 import { goodsView, onlyCounts } from './goods.view';
 import { ProcessErrors } from './processes.errors';
 import { PlansService, TimedStep } from './plans.service';
-import { namesOf, othersCan, othersCanApprove, ProcessesService } from './processes.service';
+import { namesOf, needsOther, ProcessesService } from './processes.service';
 
 const MINUTE = 60_000;
 /** Where each kind of record lives, who may see it, and the lines to plan the goods from. */
@@ -169,7 +170,7 @@ export class RunsService {
       m.findOneByOrFail(ProcessVersion, { id: run.versionId }),
       m.findOneByOrFail(Process, { id: run.processId }),
       actualsOf(m, id),
-      othersCanApprove(m, user.tenantId, user.userId, run.branchId).then((others) => !others),
+      needsOther(m, user.tenantId, user.userId, 'processes.approve', run.branchId, 'routine').then((others) => !others),
       held.has('shipments.view') ? shipmentsOf(m, id) : [],
     ]);
     const name = await namesOf(m, user.tenantId, [run.startedBy, ...steps.map((s) => s.doneBy), ...events.map((e) => e.actorId)]);
@@ -237,8 +238,8 @@ export class RunsService {
     const counted = v.steps.some((s) => s.goods);
     if (counted && !dto.locationId) throw ProcessErrors.placeNeeded();
     if (dto.supplierPartnerId && !(await this.db.query(`SELECT 1 FROM partners WHERE id = $1 AND tenant_id = $2 AND is_supplier`, [dto.supplierPartnerId, user.tenantId])).length) throw ProcessErrors.recordNotFound();
-    // With goods it is a draft first: somebody else opens it.
-    const waits = later || counted;
+    // With goods it is a draft first where somebody else has to open it, or while nobody said which goods.
+    const waits = later || (counted && (!goods.length || (await needsSecond(this.db, user.tenantId, user.userId, 'routine'))));
 
     const id = await this.db.transaction(async (m) => {
       const run = await m.save(ProcessRun, m.create(ProcessRun, {
@@ -344,7 +345,7 @@ export class RunsService {
   private async mayOpen(m: EntityManager, user: AuthUser, run: ProcessRun) {
     const scope = await this.access.requireScope(user, 'processes.open');
     if (scope !== 'all' && !scope.includes(run.branchId)) throw ProcessErrors.branch();
-    if (run.startedBy === user.userId && (await othersCan(m, user.tenantId, user.userId, 'processes.open', run.branchId))) throw ProcessErrors.ownDraft();
+    if (run.startedBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.open', run.branchId, 'routine'))) throw ProcessErrors.ownDraft();
     if (!run.locationId) throw ProcessErrors.placeNeeded();
     if (!run.goods.length && !(await m.exists(ProcessGoods, { where: { runId: run.id } }))) throw ProcessErrors.goodsNeeded();
   }
@@ -448,11 +449,11 @@ export class RunsService {
         if (s.goods === 'in' || s.goods === 'count' || (s.goods && !counts.length)) throw ProcessErrors.byCounting();
         if (waiting) throw ProcessErrors.countOpen();
         if (s.doneWhen && !note) throw ProcessErrors.noteNeeded(); // moved ahead of the real record: say why
-        await m.update(ProcessRunStep, s.id, { status: s.needsCheck ? 'checking' : 'done', doneAt: now, doneBy: user.userId, automatic: false });
+        await m.update(ProcessRunStep, s.id, { status: s.needsCheck && (await needsSecond(m, user.tenantId, user.userId, 'routine')) ? 'checking' : 'done', doneAt: now, doneBy: user.userId, automatic: false });
         await say('done');
       } else if (action === 'check' || action === 'send_back') {
         need(s.status === 'checking');
-        if (s.doneBy === user.userId && (await othersCanApprove(m, user.tenantId, user.userId, run.branchId))) throw ProcessErrors.ownStep();
+        if (s.doneBy === user.userId && (await needsOther(m, user.tenantId, user.userId, 'processes.approve', run.branchId, 'routine'))) throw ProcessErrors.ownStep();
         await m.update(ProcessRunStep, s.id, action === 'check' ? { status: 'done' } : { status: 'active', doneAt: null, doneBy: null, automatic: false });
         await say(action === 'check' ? 'checked' : 'sent_back');
       } else if (action === 'skip') {
@@ -493,7 +494,7 @@ export class RunsService {
     for (const s of steps) {
       const at = s.doneWhen && (s.status === 'waiting' || s.status === 'active') ? facts[s.doneWhen] : undefined;
       if (!at) continue;
-      Object.assign(s, { status: s.needsCheck ? 'checking' : 'done', doneAt: at, doneBy: null, automatic: true, problem: null, problemAt: null });
+      Object.assign(s, { status: s.needsCheck && (await needsSecond(m, run.tenantId, null, 'routine')) ? 'checking' : 'done', doneAt: at, doneBy: null, automatic: true, problem: null, problemAt: null });
       if (s.startedAt && s.startedAt > at) s.startedAt = at;
       await m.save(ProcessRunStep, s);
       await this.note(m, run, 'done', s.name, null, null);

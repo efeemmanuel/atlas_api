@@ -138,7 +138,7 @@ export const RULES: Rule[] = [
     sql: `SELECT count(DISTINCT coalesce(driver_id::text, carrier))::int AS n, sum(collected)::float8 AS amount, extract(day FROM now() - min(created_at))::int AS days FROM cash_collections
           WHERE tenant_id = $1 AND status = 'driver' AND method = 'cash' AND created_at < $2::date - 1 AND $3::text IS NOT NULL HAVING count(*) > 0`,
     hit: (r, { cash }) => ({
-      key: 'cash-held', tone: 'warn', title: `${cash(r.amount)} collected at the door is not given in yet.`, why: `${r.n === 1 ? 'One driver holds' : `${r.n} drivers hold`} it, the oldest for ${r.days} days.`, next: 'Ask for it when they are back, and count it with a second person.',
+      key: 'cash-held', tone: 'warn', title: `${cash(r.amount)} collected at the door is not given in yet.`, why: `${r.n === 1 ? 'One driver holds' : `${r.n} drivers hold`} it, the oldest for ${r.days} days.`, next: 'Ask for it when they are back, and count it.',
       href: '/today/cash', needs: ['cash.view', 'private.prices'],
     }),
   },

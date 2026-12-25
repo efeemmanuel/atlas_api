@@ -7,6 +7,7 @@
  *  - Switching off never deletes data.
  *  - Every change goes to the audit log.
  */
+import { approvalsOf } from '../access/approvals';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isPhoneNumber } from 'class-validator';
@@ -175,6 +176,11 @@ export class SettingsService {
   /** The business's yes/no rules, with defaults for keys added after it registered. */
   async getOperational(tenantId: string): Promise<OperationalSettings> {
     return { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
+  }
+
+  /** When a second person has to agree here (access/approvals.ts). */
+  async approvals(tenantId: string) {
+    return (await approvalsOf(this.orgSettings.manager, tenantId)).level;
   }
 
   /** Used by ModuleGuard on routes marked @RequireModule(). */

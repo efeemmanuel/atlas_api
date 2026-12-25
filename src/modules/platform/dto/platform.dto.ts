@@ -6,6 +6,7 @@ import {
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
+import { TEAM_SIZES, TeamSize } from '../../access/approvals';
 import { MODEL_KEYS, MODULE_KEYS, PackKey, PACKS } from '../../settings/catalog';
 import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
 import { CatalogStatus } from '../entities/sector-pack.entity';
@@ -214,6 +215,9 @@ export class CreateTenantDto {
 
   @ApiProperty({ example: 'NG' }) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value)) @IsISO31661Alpha2({ message: 'Country must be a 2-letter code, e.g. NG.' })
   country: string;
+
+  @ApiPropertyOptional({ enum: TEAM_SIZES, description: 'How many people work there: decides when a second person has to agree' }) @IsOptional() @IsIn([...TEAM_SIZES], { message: 'Say how many people work there.' })
+  teamSize?: TeamSize;
 
   @ApiProperty({ type: SetupDto }) @ValidateNested() @Type(() => SetupDto)
   setup: SetupDto;

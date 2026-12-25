@@ -131,7 +131,7 @@ describe('Goods of a process (real database)', () => {
 
   beforeAll(async () => {
     const r = (e: any) => db.getRepository<any>(e);
-    await r(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
+    await r(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: { approvals: 'all' } as any });
     for (const moduleKey of MODULE_KEYS) await r(TenantModule).save({ tenantId: T, moduleKey, enabled: true });
     for (const [id, name, c] of [[LAG, 'Lagos', 'LOS'], [ABJ, 'Abuja', 'ABJ']]) await r(Branch).save({ id, tenantId: T, name, code: c, status: 'active' });
     const admin = await r(Role).save({ tenantId: T, name: 'Administrator', isSystem: true });
@@ -153,6 +153,34 @@ describe('Goods of a process (real database)', () => {
     await processes.decide(tunde, p.id, p.versions[0].id, true, null);
     processId = p.id;
     await expect(processes.create(ada, { name: 'Wrong way round', steps: [{ name: 'Out', goods: 'out' }, { name: 'In', goods: 'in' }] })).rejects.toMatchObject(code('GOODS_FIRST'));
+  });
+
+  it('in a small team only a count that differs waits', async () => {
+    const level = (approvals: string) => db.query(`UPDATE organisation_settings SET settings = jsonb_build_object('approvals', $1::text)`, [approvals]);
+    held.set(halima.userId, new Map([['processes.view', 'all'], ['processes.count', 'all']])); // counts, and nothing else
+    await level('important');
+    try {
+      let r = await draft(100);
+      expect(r.status).toBe('running'); // nobody has to open it
+      const before = await onHand(lagos);
+      r = await count(r, 100, halima);
+      expect(r.counting!.sheets[0]).toMatchObject({ status: 'approved', matched: true, approvedBy: null });
+      expect(await onHand(lagos)).toBe(before + 100);
+      r = await count(r, 99, halima);
+      expect(r.counting!.sheets.at(-1)).toMatchObject({ status: 'counted' });
+      expect(await onHand(lagos)).toBe(before + 100);
+      const c = (await runs.get(ada, r.id, 'all')).counting!.sheets.at(-1)!;
+      await goods.approve(tunde, r.id, c.id, { gapReason: 'Torn bag', payer: 'business' } as any);
+      expect(await onHand(lagos)).toBe(before + 99);
+      await db.query('DELETE FROM process_goods WHERE run_id = $1', [r.id]);
+      await db.query('DELETE FROM process_counts WHERE run_id = $1', [r.id]);
+      await db.query(`UPDATE process_runs SET status = 'cancelled' WHERE id = $1`, [r.id]);
+    } finally {
+      await level('all');
+      held.set(halima.userId, new Map([['processes.view', 'all']]));
+      await db.query(`TRUNCATE stock_movements, stock_balances, goods_receipts, stock_adjustments CASCADE`);
+      told.length = 0;
+    }
   });
 
   it('the whole way: in, counted, moved, ordered, out, and what is missing', async () => {

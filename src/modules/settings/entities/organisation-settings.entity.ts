@@ -3,6 +3,7 @@
  * Created at registration with defaults from the business's country.
  */
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import type { ApprovalChoice, TeamSize } from '../../access/approvals';
 
 export interface Address {
   line1?: string;
@@ -48,6 +49,11 @@ export interface OperationalSettings {
   eveningAt: number;
   /** How far from where it unloads a load for the way back may be. */
   returnKm: number;
+  /** How many people work there, as picked when it started, and when a second person has to agree (access/approvals.ts). */
+  teamSize: TeamSize | null;
+  approvals: ApprovalChoice;
+  /** In a small team cash is counted by a second person from this amount on, or when it is short. 0 = always. */
+  cashSecondCountFrom: number;
   /** Selling below a product's price needs approval. */
   fixedPrices: boolean;
   /** Every delivery needs the code, which goes only to the number saved for the customer. */
@@ -93,6 +99,9 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   returnKm: 50,
   eveningSummary: false,
   eveningAt: 19,
+  teamSize: null,
+  approvals: 'auto',
+  cashSecondCountFrom: 0,
   fixedPrices: false,
   codeToCustomer: false,
   customerUpdates: false,

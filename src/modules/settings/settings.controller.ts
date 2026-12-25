@@ -80,6 +80,8 @@ export class SettingsController {
       feeFrom: rules.feeFrom,
       /** Theft protection, so the app offers a discount request or a code instead of the direct step. */
       protection: { prices: !!rules.fixedPrices, code: !!rules.codeToCustomer },
+      /** When a second person has to agree: none, important or all. */
+      approvals: await this.settings.approvals(user.tenantId),
     };
   }
 
