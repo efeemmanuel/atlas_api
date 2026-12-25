@@ -40,6 +40,7 @@ import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodErrors } from './pod.errors';
+import { text } from '../templates/mail';
 
 const S = ShipmentStatus;
 const CODE_MINUTES = 15;
@@ -200,7 +201,7 @@ export class PodService {
     const to = await this.codeNumber(shipment);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.links.update({ id: link.id }, { codeHash: sha256(`${link.id}:${code}`), codeExpiresAt: new Date(Date.now() + CODE_MINUTES * 60_000), codeAttempts: 0 });
-    const r = await this.messaging.sms(link.tenantId, to, `Your delivery code for ${shipment.number} is ${code}. It expires in ${CODE_MINUTES} minutes. Give it to the driver only when your goods are in front of you.`);
+    const r = await this.messaging.sms(link.tenantId, to, await text(this.dataSource, link.tenantId, 'sms.code', { number: shipment.number, code, minutes: CODE_MINUTES }));
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number} to ${to}: ${code}`);
     return { sent: r.sent, to: maskPhone(to), saved: to !== shipment.receiverPhone, expiresInMinutes: CODE_MINUTES };
   }
@@ -220,10 +221,10 @@ export class PodService {
   /** A delivery was closed without the code: the customer and the owners hear it, so a wrong one comes out. */
   async deliveredWithoutCode(tenantId: string, shipmentId: string, by: string, reason: string): Promise<void> {
     const shipment = await this.shipments.get(tenantId, shipmentId);
-    const [who] = await this.dataSource.query(`SELECT o.trading_name AS business, o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
+    const [who] = await this.dataSource.query(`SELECT o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
     await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: `By ${who?.by ?? 'somebody from Atlas'}: ${reason}`, href: `/shipments/${shipmentId}`, email: true });
     const to = await this.codeNumber(shipment).catch(() => null);
-    if (to) await this.messaging.sms(tenantId, to, `${who?.business ?? 'Your supplier'}: ${shipment.number} was marked as delivered to you without your code. If you do not have your goods, call ${who?.phone ?? 'us'}.`);
+    if (to) await this.messaging.sms(tenantId, to, await text(this.dataSource, tenantId, 'sms.no_code', { number: shipment.number, call: who?.phone ?? 'us' }));
   }
 
   /** The receiver's confirmation: quantities, proof, and the shipment is delivered. */

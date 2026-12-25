@@ -14,6 +14,7 @@ import { MessagingService } from '../integrations/senders.service';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { PhoneChange } from './entities/phone-change.entity';
+import { text } from '../templates/mail';
 
 const WAIT_HOURS = 24;
 const REMOVED = '';
@@ -102,12 +103,12 @@ export class PhonesService {
   async tellAbout(id: string): Promise<void> {
     const row = await this.db.getRepository(PhoneChange).findOneBy({ id });
     if (!row || !(await this.settings.getOperational(row.tenantId)).codeToCustomer) return;
-    const [who] = await this.db.query(`SELECT p.name, o.trading_name AS business, (SELECT full_name FROM users WHERE id = $2) AS by FROM partners p JOIN organisation_settings o ON o.tenant_id = p.tenant_id WHERE p.id = $1`, [row.partnerId, row.changedBy]);
+    const [who] = await this.db.query(`SELECT p.name, (SELECT full_name FROM users WHERE id = $2) AS by FROM partners p JOIN organisation_settings o ON o.tenant_id = p.tenant_id WHERE p.id = $1`, [row.partnerId, row.changedBy]);
     if (!who) return;
     await this.notices.tell(row.tenantId, (await ownersOf(this.db, row.tenantId)).filter((x) => x !== row.changedBy), {
       title: `The phone number of ${who.name} was changed`, detail: `By ${who.by ?? 'somebody from Atlas'}, from the number ${end(row.oldPhone)} to the one ${end(row.newPhone)}. Delivery codes go to the old number for ${WAIT_HOURS} hours, unless you say the new one is right.`, href: `/customers/${row.partnerId}`, email: true,
     });
-    await this.messaging.sms(row.tenantId, row.oldPhone, `${who.business}: the phone number for your deliveries was changed to one ${end(row.newPhone)}. If you did not ask for this, please call us.`);
+    await this.messaging.sms(row.tenantId, row.oldPhone, await text(this.db, row.tenantId, 'sms.phone', { newNumber: end(row.newPhone) }));
   }
 }
 

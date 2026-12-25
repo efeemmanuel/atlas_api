@@ -44,6 +44,10 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   "Goods made" and "goods received" finish a step only when every planned product is there in full.
 - `processes/watch.service.ts` says what the past of a process says about this one (finish, slow steps, unusual loss, next batch) and adds closed ones up for Analytics. Fixed sums, no AI; at least three earlier ones or it says there is too little.
   Amounts come only when `counting.flow` is visible to the person, and Analytics counts closed processes only, so nobody who still counts blind learns a number.
+- `modules/templates`: the words of every email and SMS. Never write them in a service: a new message gets a line in `kinds.ts` (its fields, which it can't do without, and the words it starts with) and goes out with
+  `mail(db, tenantId, kind, values)` or `text(...)` from `mail.ts`. Used: the business's template, else the Atlas team's (tenant `ATLAS`, the standard), else `kinds.ts`. Values are escaped; only fields of type `html` hold HTML our code made.
+  HTML people write goes through `clean.ts` (an allow-list). A link, a code and the bank account can't be left out. When words to customers change, the owners hear it. WhatsApp keeps the template Meta approved.
+  Own messages (kind `free`) go out by hand or on a day (`sends.service.ts`), one job per person, never to customers who chose no messages.
 - `modules/notices` tells one person something, in the app and (if asked) by email: `NoticesService.tell(tenantId, userIds, {...})`. The Atlas team is the "tenant" `ATLAS`.
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never

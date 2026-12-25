@@ -17,9 +17,9 @@ import { MessagingService } from '../integrations/senders.service';
 import { CreateSupportRequestDto, ListSupportQuery, PlatformSupportQuery } from './dto/support.dto';
 import { SupportErrors } from './support.errors';
 import { SupportMessage, SupportRead, SupportRequest, SupportSide, SupportStatus } from './support.entity';
+import { mail } from '../templates/mail';
 
 const like = (q: string) => `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const ROW = `r.id, r.number, r.subject, r.kind, r.urgent, r.status, r.started_by AS "startedBy", r.last_side AS "lastSide",
   r.last_message_at AS "lastMessageAt", r.created_at AS "createdAt", r.created_by AS "createdBy", coalesce(u.full_name, p.full_name) AS "createdByName"`;
@@ -195,10 +195,11 @@ export class SupportService {
   }
 
   private async emailReply(r: SupportRequest, body: string) {
-    const [person] = await this.db.query(`SELECT email FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [r.createdBy, r.tenantId]);
+    const [person] = await this.db.query(`SELECT email, (SELECT name FROM tenants WHERE id = $2) AS business FROM users WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [r.createdBy, r.tenantId]);
     if (!person) return;
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/support/${r.id}`;
-    await this.messaging.emailLater(r.tenantId, person.email, `${r.number}: Atlas replied`, `<p>About: ${html(r.subject)}</p><p>${html(body).replace(/\n/g, '<br>')}</p><p><a href="${url}">Open the conversation</a> to reply.</p>`);
+    const { subject, html } = await mail(this.db, r.tenantId, 'atlas.support', { business: person.business, number: r.number, about: r.subject, reply: body, link: url });
+    await this.messaging.emailLater(r.tenantId, person.email, subject, html);
   }
 
   private record(user: AuthUser, r: SupportRequest, action: string, m?: EntityManager) {

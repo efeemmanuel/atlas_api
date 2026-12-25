@@ -20,7 +20,7 @@ const KIND = `CASE
   WHEN a.action IN ('platform.login', 'platform.logout', 'platform.set_up', 'platform.admin_created', 'platform.admin_reset') THEN 'signin'
   WHEN a.action = 'platform.entered' THEN 'visits'
   WHEN a.action LIKE 'platform.pack%' OR a.action LIKE 'platform.plan%' THEN 'catalog'
-  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' OR a.action IN ('platform.activity_exported', 'platform.staff_exported') OR (a.tenant_id IS NULL AND a.action LIKE 'staff.%') THEN 'team'
+  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' OR a.action IN ('platform.activity_exported', 'platform.staff_exported') OR (a.tenant_id IS NULL AND (a.action LIKE 'staff.%' OR a.action LIKE 'template.%')) THEN 'team'
   WHEN a.action LIKE 'platform.%' OR a.action LIKE 'invitation.%' OR a.action = 'auth.password_reset_requested' THEN 'businesses'
   WHEN a.action LIKE 'billing.%' THEN 'billing'
   WHEN a.action LIKE 'support.%' THEN 'support'

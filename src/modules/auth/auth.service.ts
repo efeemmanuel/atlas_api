@@ -23,6 +23,7 @@ import { PasswordResetToken } from './entities/password-reset-token.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
+import { mail } from '../templates/mail';
 
 // Brute-force protection settings.
 export const MAX_FAILED_LOGINS = 5;
@@ -200,12 +201,8 @@ export class AuthService {
     await this.audit.record({ tenantId: user.tenantId, actorUserId: askedBy, action: 'auth.password_reset_requested', entityType: 'user', entityId: user.id, ip });
 
     const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const r = await this.messaging.email(
-      user.tenantId,
-      user.email,
-      'Reset your Atlas password',
-      `<p>Someone asked to reset the password for this account.</p><p><a href="${url}">Choose a new password</a> (the link expires in ${RESET_TOKEN_MINUTES} minutes).</p><p>If it wasn't you, ignore this email.</p>`,
-    );
+    const { subject, html } = await mail(this.users.manager, user.tenantId, 'password', { name: user.fullName, minutes: RESET_TOKEN_MINUTES, link: url });
+    const r = await this.messaging.email(user.tenantId, user.email, subject, html);
     // DEVELOPMENT ONLY, when nothing could be sent: written to the server log, never returned.
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') {
       this.logger.warn(`[DEV ONLY] Password reset token for ${user.email}: ${rawToken}`);

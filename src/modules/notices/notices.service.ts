@@ -3,11 +3,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, In, IsNull } from 'typeorm';
 import { MessagingService } from '../integrations/senders.service';
+import { topicOf } from '../templates/kinds';
+import { mail } from '../templates/mail';
 import { ATLAS, Notice } from './notice.entity';
 
 export interface Tell { title: string; detail?: string; href: string; /** Also by email. */ email?: boolean }
 
-const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 @Injectable()
@@ -35,7 +36,8 @@ export class NoticesService {
       const url = `${(this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001').replace(/\/$/, '')}${what.href}`;
       // In the background: nobody waits for the post.
       for (const p of people) {
-        await this.messaging.emailLater(tenantId, p.email, what.title, `<p>Hello ${html(p.name)},</p><p><strong>${html(what.title)}</strong>${what.detail ? `<br>${html(what.detail)}` : ''}</p><p><a href="${html(url)}">Open it in Atlas</a></p>`);
+        const { subject, html } = await mail(this.db, tenantId, tenantId === ATLAS ? 'atlas.notice' : topicOf(what.href), { name: p.name, title: what.title, detail: what.detail, link: url });
+        await this.messaging.emailLater(tenantId, p.email, subject, html);
       }
     } catch (e) {
       this.logger.error(`Telling people "${what.title}" failed: ${e}`);

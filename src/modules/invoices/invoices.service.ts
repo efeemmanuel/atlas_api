@@ -22,7 +22,8 @@ import { PartnersService } from '../partners/partners.service';
 import { InvoiceSettings, SalesInvoice, SalesInvoiceLine, SalesPayment } from './invoice.entity';
 import { InvoiceErrors } from './invoices.errors';
 import { InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, RecordPaymentDto, ToInvoiceQuery } from './invoices.dto';
-import { salesInvoiceEmail } from './sales-invoice-email';
+import { salesInvoiceValues } from './sales-invoice-email';
+import { mail } from '../templates/mail';
 
 const FREE = ['draft', 'cancelled'];
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -230,7 +231,7 @@ export class InvoicesService {
     if (i.status === 'void') throw InvoiceErrors.alreadyVoid(i.number);
     const customer = await this.partners.get(user.tenantId, i.customerPartnerId);
     if (!customer.email) throw InvoiceErrors.noEmail();
-    const { subject, html } = salesInvoiceEmail(i);
+    const { subject, html } = await mail(this.db, user.tenantId, 'invoice', salesInvoiceValues(i));
     await this.messaging.emailLater(user.tenantId, customer.email, subject, html);
     await this.db.getRepository(SalesInvoice).update({ id, tenantId: user.tenantId }, { emailedAt: new Date() });
     await this.record(user, 'invoice.emailed', id, { name: i.number });

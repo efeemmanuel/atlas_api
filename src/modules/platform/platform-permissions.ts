@@ -10,7 +10,7 @@
 export interface PlatformPermission { key: string; area: string; name: string; description: string; since?: number; from?: string }
 
 /** Roles remember the version they were last brought up to. */
-export const PLATFORM_PERMISSIONS_VERSION = 5;
+export const PLATFORM_PERMISSIONS_VERSION = 6;
 
 export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
   { key: 'businesses.view', area: 'Businesses', name: 'View businesses', description: 'See every business, its plan, its limits and its people. Also the Overview.' },
@@ -37,6 +37,10 @@ export const PLATFORM_PERMISSIONS: PlatformPermission[] = [
 
   { key: 'support.view', area: 'Support', name: 'View support requests', description: 'Read what businesses ask Atlas, and get the bell when one comes in.' },
   { key: 'support.reply', area: 'Support', name: 'Answer support requests', description: 'Reply as Atlas and mark requests as solved.' },
+
+  { key: 'templates.view', area: 'Message templates', name: 'View message templates', description: 'See the words of every email Atlas sends to businesses, and what was sent by hand.', since: 6 },
+  { key: 'templates.manage', area: 'Message templates', name: 'Design message templates', description: 'Write and design the emails Atlas sends, and the standard ones of businesses without their own.', since: 6 },
+  { key: 'templates.send', area: 'Message templates', name: 'Write to businesses', description: 'Send a message to all or some businesses, now or on a chosen day. Each one is recorded.', since: 6 },
 
   { key: 'activity.view', area: 'Activity', name: 'View platform activity', description: 'See what everyone who runs Atlas has done, and when.' },
   { key: 'activity.export', area: 'Activity', name: 'Export platform activity', description: 'Save the activity as an Excel or CSV file, with emails and internet addresses in it. Each export is recorded.', since: 3 },

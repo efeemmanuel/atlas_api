@@ -1,0 +1,132 @@
+/**
+ * Every message Atlas sends by itself, with the words it starts with. A business (or the Atlas team) can replace each with templates of its own.
+ *
+ *   by         who designs it: 'business' (the Atlas team's version of it is the standard for businesses without one), or 'atlas' only
+ *   fields     what can be put in: {{name}}. `must` ones can't be left out: without the link, a password email is useless
+ *   general    the one used when this one has no template of its own
+ *
+ * A new message that goes out gets a line here, and is sent with mail() or text() from mail.ts.
+ */
+import { Block, Design } from './design';
+
+export type FieldType = 'text' | 'long' | 'html' | 'link';
+export interface Field { key: string; label: string; sample: string; type?: FieldType; must?: boolean }
+export interface Kind {
+  key: string; by: 'business' | 'atlas'; channel: 'email' | 'sms'; area: string; name: string; when: string; to: string; module?: string; general?: string; fields: Field[]; subject: string; blocks: Block[]; /** An SMS. */ text?: string;
+}
+
+/** Written by hand, for any day and any reason. */
+export const FREE = 'free';
+
+/** In every email, so a template can always use them. */
+export const COMMON: Field[] = [
+  { key: 'business', label: 'Name of the business', sample: 'Adebayo Foods' },
+  { key: 'businessPhone', label: "The business's phone", sample: '+234 801 000 0000' },
+  { key: 'businessEmail', label: "The business's email", sample: 'hello@business.example.com' },
+];
+const LOOK: Field[] = [{ key: 'logo', label: 'Logo', sample: '', type: 'html' }];
+
+const f = (key: string, label: string, sample: string, type?: FieldType, must?: boolean): Field => ({ key, label, sample, type, must });
+const link = (label: string) => f('link', label, 'https://atlas.example.com/open', 'link', true);
+const table = (rows: [string, string][]) => `<table style="width:100%;border-collapse:collapse">${rows.map(([a, b]) => `<tr><td style="padding:6px 12px 6px 0">${a}</td><td style="padding:6px 0;text-align:right">${b}</td></tr>`).join('')}</table>`;
+const BANK = 'Bank: Lagos Bank<br>Account name: Adebayo Foods<br>Account number: 0123456789<br>Reference: INV-00012';
+const LINES = table([['Bags of rice (20 × ₦60,000.00)', '₦1,200,000.00'], ['<strong>Total</strong>', '<strong>₦1,200,000.00</strong>']]);
+
+const logo: Block = { type: 'logo' };
+const h = (text: string): Block => ({ type: 'heading', text });
+const p = (text: string): Block => ({ type: 'text', text });
+const small = (text: string): Block => ({ type: 'text', text, small: true });
+const button = (text: string): Block => ({ type: 'button', text, link: '{{link}}' });
+
+const noticeFields = [f('name', 'Name of the person', 'Bisi Adeyemi'), f('title', 'What happened', 'Please count: CNT-00012'), f('detail', 'More about it', 'At Lagos warehouse, by Friday.', 'long'), link('Link that opens it')];
+const noticeBlocks = [logo, p('Hello {{name}},'), h('{{title}}'), p('{{detail}}'), button('Open it in Atlas')];
+/** What people inside a business are told about, by the screen it opens. */
+const TOPICS: { key: string; name: string; when: string; module?: string; opens: RegExp }[] = [
+  { key: 'notice.counts', name: 'Stock counts', when: 'Somebody has to count, count again, or approve a count.', module: 'counts', opens: /^\/stock-counts/ },
+  { key: 'notice.handovers', name: 'Counting by two people', when: 'Atlas picked somebody to count, or two counts differ.', module: 'stock_records', opens: /^\/handovers/ },
+  { key: 'notice.losses', name: 'Damage and losses', when: 'A loss report needs somebody, or was decided.', module: 'stock_records', opens: /^\/losses/ },
+  { key: 'notice.processes', name: 'Processes', when: 'A process waits for somebody, or goods are missing in one.', module: 'plans', opens: /^\/(plans|processes)/ },
+  { key: 'notice.shipments', name: 'Shipments', when: 'Somebody goes along with a load, or a delivery was closed without its code.', module: 'shipments', opens: /^\/(shipments|following|routes)/ },
+  { key: 'notice.orders', name: 'Orders and discounts', when: 'An order sells below the price and waits for a decision.', module: 'orders', opens: /^\/orders/ },
+  { key: 'notice.recipes', name: 'Recipes and production', when: 'A recipe waits for approval, or a run used other amounts.', module: 'production', opens: /^\/(recipes|production)/ },
+  { key: 'notice.warnings', name: 'Early warnings', when: 'Something serious needs attention.', module: 'warnings', opens: /^\/warnings/ },
+  { key: 'notice.leave', name: 'Leave and out of office', when: 'Somebody asks for leave, is away, or takes over.', module: 'staff', opens: /^\/(leave|my-space|staff)/ },
+];
+export const topicOf = (href: string) => TOPICS.find((t) => t.opens.test(href))?.key ?? 'notice';
+
+const MOMENTS: { key: string; name: string; when: string; message: string; arrives: string }[] = [
+  { key: 'on_the_way', name: 'On the way', when: 'The goods left.', message: 'It is on the way, expected between 2:00 pm and 2:30 pm.', arrives: 'between 2:00 pm and 2:30 pm' },
+  { key: 'delayed', name: 'Later than expected', when: 'It arrives later than the customer was told.', message: 'It will be later than we said, now expected between 4:00 pm and 4:30 pm. Sorry about that.', arrives: 'between 4:00 pm and 4:30 pm' },
+  { key: 'nearby', name: 'Almost there', when: 'The driver is close.', message: 'It is almost there. Please have someone ready to receive it.', arrives: 'between 2:10 pm and 2:20 pm' },
+  { key: 'delivered', name: 'Delivered', when: 'The goods were handed over.', message: 'It has been delivered. Thank you.', arrives: '' },
+  { key: 'failed', name: 'Could not deliver', when: 'The delivery failed.', message: "We could not deliver it this time. We'll contact you about what happens next.", arrives: '' },
+];
+const updateFields = (m: (typeof MOMENTS)[number]) => [f('customer', 'Name of the customer', 'Kemi Stores'), f('number', 'Delivery number', 'SHP-00045', 'text', true), f('message', 'What Atlas says', m.message), f('arrives', 'When it arrives, if known', m.arrives), link('Link to follow it')];
+
+const billFields = [f('business', 'The business that pays', 'Adebayo Foods'), f('number', 'Invoice number', 'INV-00012', 'text', true), f('left', 'Left to pay', '₦150,000.00', 'text', true), f('total', 'Total', '₦150,000.00'), f('due', 'Due date', '14 March 2026'), f('lines', 'What is on the invoice', LINES, 'html'), f('bank', 'Bank account to pay into', BANK, 'html', true), f('instructions', 'How to pay', '', 'long'), link('Link to the invoice')];
+const billEnd = [p('{{lines}}'), p('{{bank}}'), p('{{instructions}}'), button('Open the invoice'), small('Once you have paid, tell us there so we can check for it. If you already paid, thank you: you can ignore this message.')];
+
+export const KINDS: Kind[] = [
+  // ---- customers
+  { key: 'invoice', by: 'business', channel: 'email', area: 'Customers', name: 'Invoice', when: 'Somebody emails an invoice to a customer.', to: 'The customer', module: 'invoices',
+    fields: [f('customer', 'Name of the customer', 'Kemi Stores'), f('number', 'Invoice number', 'INV-00012', 'text', true), f('left', 'Left to pay', '₦1,200,000.00', 'text', true), f('total', 'Total', '₦1,200,000.00'), f('due', 'Due date', '14 March 2026'), f('lines', 'What is on the invoice', LINES, 'html'), f('bank', 'Bank account to pay into', BANK, 'html', true), f('instructions', 'How to pay', '', 'long'), f('note', 'Note on the invoice', 'Thank you for your order.', 'long'), f('contact', 'Who to ask', '+234 801 000 0000')],
+    subject: 'Invoice {{number}} from {{business}}: {{left}}',
+    blocks: [logo, p('Hello {{customer}},'), p('Here is invoice **{{number}}** from {{business}}. Please pay **{{left}}** by {{due}}.'), p('{{lines}}'), p('{{bank}}'), p('{{instructions}}'), p('{{note}}'), small('Questions? {{contact}}. Always check a changed bank account by phone before you pay.')] },
+  ...MOMENTS.map((m): Kind => ({ key: `update.${m.key}`, by: 'business', channel: 'email', area: 'Customers', name: `Delivery: ${m.name.toLowerCase()}`, when: m.when, to: 'The customer', module: 'shipments', fields: updateFields(m),
+    subject: 'Your delivery {{number}} from {{business}}', blocks: [logo, p('Hello {{customer}},'), h('Your delivery {{number}} from {{business}}'), p('{{message}}'), button('Follow your delivery'), small('Arrival times change with traffic. The page above always shows the latest.')] })),
+
+  // ---- people in the business
+  { key: 'invitation', by: 'business', channel: 'email', area: 'People', name: 'Invitation', when: 'Somebody is invited to work in Atlas.', to: 'The new person', fields: [f('name', 'Name of the person', 'Bisi Adeyemi'), f('days', 'Days the link works', '7'), link('Link to accept')],
+    subject: "You're invited to join {{business}} on Atlas", blocks: [logo, p('Hello {{name}},'), p("You've been invited to join **{{business}}** on Atlas."), button('Accept the invitation'), small('The link expires in {{days}} days.')] },
+  { key: 'password', by: 'business', channel: 'email', area: 'People', name: 'New password', when: 'Somebody forgot their password.', to: 'That person', fields: [f('name', 'Name of the person', 'Bisi Adeyemi'), f('minutes', 'Minutes the link works', '30'), link('Link to choose a new password')],
+    subject: 'Reset your Atlas password', blocks: [logo, p('Hello {{name}},'), p('Someone asked to reset the password for this account.'), button('Choose a new password'), small("The link expires in {{minutes}} minutes. If it wasn't you, ignore this email.")] },
+  { key: 'notice', by: 'business', channel: 'email', area: 'Notifications to your people', name: 'Any notification', when: 'Something needs somebody, and it has no template of its own below.', to: 'Whoever it is about', fields: noticeFields, subject: '{{title}}', blocks: noticeBlocks },
+  ...TOPICS.map((t): Kind => ({ key: t.key, by: 'business', channel: 'email', area: 'Notifications to your people', name: t.name, when: t.when, to: 'Whoever it is about', module: t.module, general: 'notice', fields: noticeFields, subject: '{{title}}', blocks: noticeBlocks })),
+
+  // ---- by SMS
+  ...MOMENTS.map((m): Kind => ({ key: `sms.${m.key}`, by: 'business', channel: 'sms', area: 'Customers', name: `Delivery: ${m.name.toLowerCase()}`, when: m.when, to: 'The customer', module: 'shipments', fields: updateFields(m), subject: '', blocks: [], text: '{{business}}, delivery {{number}}: {{message}} {{link}}' })),
+  { key: 'sms.code', by: 'business', channel: 'sms', area: 'Customers', name: 'Delivery code', when: 'The driver arrives and the customer has to confirm.', to: 'The customer', module: 'shipments', fields: [f('number', 'Delivery number', 'SHP-00045'), f('code', 'The code', '482913', 'text', true), f('minutes', 'Minutes the code works', '10')],
+    subject: '', blocks: [], text: 'Your delivery code for {{number}} is {{code}}. It expires in {{minutes}} minutes. Give it to the driver only when your goods are in front of you.' },
+  { key: 'sms.no_code', by: 'business', channel: 'sms', area: 'Customers', name: 'Delivered without the code', when: 'A delivery was closed without the code.', to: 'The customer', module: 'shipments', fields: [f('number', 'Delivery number', 'SHP-00045', 'text', true), f('call', 'Number to call', '+234 801 000 0000', 'text', true)],
+    subject: '', blocks: [], text: '{{business}}: {{number}} was marked as delivered to you without your code. If you do not have your goods, call {{call}}.' },
+  { key: 'sms.phone', by: 'business', channel: 'sms', area: 'Customers', name: 'Phone number changed', when: "Somebody changed a customer's phone number. Goes to the old one.", to: 'The customer', module: 'customers', fields: [f('newNumber', 'The new number, last digits only', 'ending in 45', 'text', true)],
+    subject: '', blocks: [], text: '{{business}}: the phone number for your deliveries was changed to one {{newNumber}}. If you did not ask for this, please call us.' },
+
+  // ---- from Atlas to businesses
+  { key: 'atlas.invitation', by: 'atlas', channel: 'email', area: 'To businesses', name: 'Welcome a new business', when: 'The Atlas team invites somebody into a business.', to: 'The new administrator', fields: [f('name', 'Name of the person', 'Amaka Eze'), f('business', 'Their business', 'Adebayo Foods'), f('days', 'Days the link works', '7'), link('Link to accept')],
+    subject: "You're invited to join {{business}} on Atlas", blocks: [logo, p('Hello {{name}},'), p("You've been invited to join **{{business}}** on Atlas."), button('Accept the invitation'), small('The link expires in {{days}} days.')] },
+  { key: 'atlas.invoice', by: 'atlas', channel: 'email', area: 'Billing', name: 'New invoice', when: 'An invoice is made or sent again.', to: 'Whoever gets the bills', fields: billFields, subject: 'Invoice {{number}} from {{atlas}}: {{left}}', blocks: [logo, p('Here is invoice **{{number}}** for {{business}}. Please pay **{{left}}** by {{due}}.'), ...billEnd] },
+  { key: 'atlas.before', by: 'atlas', channel: 'email', area: 'Billing', name: 'Reminder before the due date', when: 'An invoice is due soon.', to: 'Whoever gets the bills', fields: billFields, subject: '{{number}} is due on {{due}}', blocks: [logo, p('Invoice **{{number}}** for {{business}} is due on {{due}}. **{{left}}** is left to pay.'), ...billEnd] },
+  { key: 'atlas.overdue', by: 'atlas', channel: 'email', area: 'Billing', name: 'Past its due date', when: 'An invoice is late.', to: 'Whoever gets the bills', fields: billFields, subject: '{{number}} is past its due date', blocks: [logo, p('Invoice **{{number}}** for {{business}} was due on {{due}}. **{{left}}** is still to be paid.'), ...billEnd] },
+  { key: 'atlas.support', by: 'atlas', channel: 'email', area: 'To businesses', name: 'Support reply', when: 'Atlas answers a support request.', to: 'Whoever asked', fields: [f('business', 'Their business', 'Adebayo Foods'), f('number', 'Request number', 'SUP-00007'), f('about', 'What it is about', 'Shipment page shows an error'), f('reply', 'The answer', 'This is fixed now. Please refresh the page.', 'long', true), link('Link to the conversation')],
+    subject: '{{number}}: Atlas replied', blocks: [logo, p('About: {{about}}'), p('{{reply}}'), button('Open the conversation')] },
+  { key: 'atlas.notice', by: 'atlas', channel: 'email', area: 'To the Atlas team', name: 'Notification', when: 'Leave, out of office and other news for people who run Atlas.', to: 'Whoever it is about', fields: noticeFields, subject: '{{title}}', blocks: noticeBlocks },
+];
+
+/** Has to be replaced before a message of one's own can be saved. */
+export const TO_WRITE = ['Write your news here', 'Write your message here.'];
+
+const free = (atlas: boolean): Kind => ({
+  key: FREE, by: atlas ? 'atlas' : 'business', channel: 'email', area: 'Your own', name: 'Your own message', when: 'Sent by hand, or on a day you choose.', to: atlas ? 'The businesses you choose' : 'The customers or colleagues you choose',
+  fields: atlas ? [f('name', 'Name of the person', 'Amaka Eze'), f('business', 'Their business', 'Adebayo Foods')] : [f('name', 'Name of the person or customer', 'Kemi Stores')],
+  subject: 'News from {{sender}}', blocks: [logo, h(TO_WRITE[0]), p('Hello {{name}},'), p(TO_WRITE[1]), small('{{sender}}')],
+});
+
+export function kindOf(key: string, atlas: boolean): Kind | undefined {
+  if (key === FREE) {
+    const k = free(atlas);
+    const sender = atlas ? 'atlas' : 'business';
+    return JSON.parse(JSON.stringify(k).replaceAll('{{sender}}', `{{${sender}}}`));
+  }
+  const k = KINDS.find((x) => x.key === key);
+  return k && (atlas || k.by === 'business') ? k : undefined;
+}
+
+/** Everything a template of this kind may use. */
+export const fieldsOf = (k: Kind): Field[] => [
+  ...k.fields,
+  ...(k.by === 'atlas' ? [f('atlas', 'Name of Atlas', 'Atlas'), f('atlasPhone', 'Phone of Atlas', '+234 801 000 0000'), f('atlasEmail', 'Email of Atlas', 'hello@atlas.example.com')] : COMMON),
+  ...(k.channel === 'email' ? LOOK : []),
+];
+
+export const standardDesign = (k: Kind): Design => ({ page: '#f2f4f7', card: '#ffffff', ink: '#101828', accent: null, font: 'Arial', blocks: k.blocks });
