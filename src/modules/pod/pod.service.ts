@@ -356,16 +356,6 @@ export class PodService {
   // ================================================================ helpers
 
   /** Wrong, expired and used links all get the same answer. */
-  /**
-   * For offline sync: which business and link a token belongs to, even if it has since been used
-   * or has expired, so a repeated action can be answered from its stored outcome.
-   */
-  async linkForSync(token: string): Promise<{ id: string; tenantId: string }> {
-    const link = await this.links.findOne({ where: { tokenHash: sha256(token ?? '') }, select: { id: true, tenantId: true } });
-    if (!link) throw PodErrors.linkInvalid();
-    return link;
-  }
-
   private async findLink(manager: EntityManager, token: string, lock = false) {
     const link = await manager.findOne(DeliveryLink, {
       where: { tokenHash: sha256(token ?? ''), usedAt: IsNull(), expiresAt: MoreThan(new Date()) },

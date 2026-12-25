@@ -44,18 +44,14 @@ import { AssistantModule } from './modules/assistant/assistant.module';
 import { FigureAlertsModule } from './modules/watch/figure-alerts.module';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
-import { AiOrdersModule } from './modules/ai-orders/ai-orders.module';
-import { AiPaperworkModule } from './modules/ai-paperwork/ai-paperwork.module';
 import { SearchModule } from './modules/search/search.module';
 import { ProcessesModule } from './modules/processes/processes.module';
 import { ConsentModule } from './modules/consent/consent.module';
 import { TemplatesModule } from './modules/templates/templates.module';
 import { NoticesModule } from './modules/notices/notices.module';
 import { MatchingModule } from './modules/matching/matching.module';
-import { CountsModule } from './modules/counts/counts.module';
 import { StaffModule } from './modules/staff/staff.module';
 import { TasksModule } from './modules/tasks/tasks.module';
-import { SyncModule } from './modules/sync/sync.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
@@ -130,18 +126,14 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     FigureAlertsModule,
     SchedulesModule,
     DashboardModule,
-    AiOrdersModule,
-    AiPaperworkModule,
     SearchModule,
     TasksModule,
     NoticesModule,
     TemplatesModule,
     ConsentModule,
     StaffModule,
-    CountsModule,
     MatchingModule,
     ProcessesModule,
-    SyncModule,
     SupportModule,
     BillingModule,
     PlatformModule,

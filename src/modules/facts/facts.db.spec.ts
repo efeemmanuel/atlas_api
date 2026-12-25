@@ -1,7 +1,6 @@
 /** The permanent figures, against a real Postgres database (atlas_test_facts), with sums small enough to check by hand. */
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
-import { LossReport, LossReportLine } from '../protection/protection.entity';
 import { SalesInvoice, SalesInvoiceLine, SalesPayment } from '../invoices/invoice.entity';
 import { ProductionReceipt } from '../production/production-receipt.entity';
 import { RoadEvent } from '../road/road.entity';
@@ -9,7 +8,6 @@ import { TripMoney } from '../trips/trip.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { CostType, DeliveryCost } from '../costs/cost.entity';
-import { Handover } from '../custody/handover.entity';
 import { AdjustmentType, StockAdjustment } from '../inventory/entities/documents.entity';
 import { StockMovement } from '../inventory/entities/stock.entity';
 import { Location } from '../locations/entities/location.entity';
@@ -45,7 +43,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Handover, LossReport, LossReportLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent]);
+    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });

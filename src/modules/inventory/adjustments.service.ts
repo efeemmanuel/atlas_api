@@ -7,12 +7,12 @@
  *   found   adds the quantity
  *   opening first stock at a location, once (POST /stock/opening-balances)
  *
- * Every adjustment needs a reason from the business's list (defaults are created the first time).
+ * Every adjustment has a reason (Atlas's own list, created the first time).
  * Stock can never go below zero.
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, In, QueryFailedError, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
@@ -21,7 +21,7 @@ import { Location } from '../locations/entities/location.entity';
 import { LocationsService } from '../locations/locations.service';
 import { Product } from '../products/entities/product.entity';
 import { ProductsService } from '../products/products.service';
-import { CreateAdjustmentDto, CreateReasonDto, ListAdjustmentsQuery, OpeningBalancesDto, UpdateReasonDto } from './dto/inventory.dto';
+import { CreateAdjustmentDto, OpeningBalancesDto } from './dto/inventory.dto';
 import { AdjustmentReason, AdjustmentType, StockAdjustment, StockAdjustmentLine } from './entities/documents.entity';
 import { MovementType, StockMovement } from './entities/stock.entity';
 import { byProduct, cameInAt, leaveOutCosts } from './cost-prices';
@@ -57,47 +57,15 @@ export class AdjustmentsService {
     return rows;
   }
 
-  /** For who doesn't pick one: the reason that comes with Atlas, or the first there is. */
+  /** The reason that comes with Atlas for this kind, or the first there is. */
   async usualReason(tenantId: string, type: AdjustmentType): Promise<string | undefined> {
     const name = { [AdjustmentType.DAMAGE]: 'Damaged', [AdjustmentType.LOSS]: 'Theft or loss' }[type as string] ?? 'Stock count';
     const rows = await this.listReasons(tenantId);
     return (rows.find((r) => r.name === name) ?? rows[0])?.id;
   }
 
-  async createReason(user: AuthUser, dto: CreateReasonDto) {
-    await this.assertReasonNameFree(user.tenantId, dto.name);
-    const reason = await this.saveReason(this.reasons.create({ tenantId: user.tenantId, name: dto.name }));
-    await this.record(user, 'adjustment_reason.created', 'adjustment_reason', reason.id, { name: reason.name });
-    return reason;
-  }
-
-  async updateReason(user: AuthUser, id: string, dto: UpdateReasonDto) {
-    const reason = await this.reasons.findOne({ where: { id, tenantId: user.tenantId } });
-    if (!reason) throw InventoryErrors.reasonNotFound();
-    if (dto.name && dto.name.toLowerCase() !== reason.name.toLowerCase()) await this.assertReasonNameFree(user.tenantId, dto.name);
-    if (dto.name !== undefined) reason.name = dto.name;
-    if (dto.isActive !== undefined) reason.isActive = dto.isActive;
-    const saved = await this.saveReason(reason);
-    await this.record(user, 'adjustment_reason.updated', 'adjustment_reason', id, { ...dto });
-    return saved;
-  }
-
-  // ================================================================== reads
-
-  async list(tenantId: string, query: ListAdjustmentsQuery, scope: BranchScope = 'all') {
-    const where: FindOptionsWhere<StockAdjustment> = {
-      tenantId,
-      ...(scope !== 'all' && { branchId: In(scope) }),
-      ...(query.locationId && { locationId: query.locationId }),
-      ...(query.type && { type: query.type }),
-    };
-    const [data, total] = await this.adjustments.findAndCount({ where, order: { createdAt: 'DESC' }, skip: (query.page - 1) * query.limit, take: query.limit });
-    return { data, total, page: query.page, limit: query.limit };
-  }
-
-  async get(tenantId: string, id: string, scope: BranchScope = 'all') {
-    const adjustment = await this.adjustments.findOne({ where: { id, tenantId } });
-    if (!adjustment || (scope !== 'all' && !scope.includes(adjustment.branchId))) throw InventoryErrors.adjustmentNotFound();
+  async get(tenantId: string, id: string) {
+    const adjustment = await this.adjustments.findOneByOrFail({ id, tenantId });
     const lines = await this.lines.find({ where: { tenantId, adjustmentId: id }, order: { createdAt: 'ASC' } });
     return { ...adjustment, lines };
   }
@@ -105,7 +73,7 @@ export class AdjustmentsService {
   // ================================================================= writes
 
   /** The warehouse, the reason and every line are right for this kind of adjustment. */
-  async check(user: AuthUser, dto: CreateAdjustmentDto, scope: BranchScope = 'all') {
+  private async check(user: AuthUser, dto: CreateAdjustmentDto, scope: BranchScope = 'all') {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     if (!dto.reasonId) throw InventoryErrors.reasonRequired();
     const reason = await this.reasons.findOne({ where: { id: dto.reasonId, tenantId: user.tenantId, isActive: true } });
@@ -193,34 +161,6 @@ export class AdjustmentsService {
     return adjustment.id;
   }
 
-  /** What an approved report of damage, loss or goods found puts right. What it takes out was held since it was reported. */
-  async fromReport(
-    manager: EntityManager,
-    reporter: AuthUser,
-    report: { number: string; type: AdjustmentType; reasonId: string; locationId: string; branchId: string; note: string | null; lines: { productId: string; batchId: string | null; counted: number | null; change: number }[] },
-  ): Promise<string> {
-    const reason = await manager.findOneByOrFail(AdjustmentReason, { id: report.reasonId });
-    const note = `Report ${report.number}${report.note ? `: ${report.note}` : ''}`.slice(0, 1000);
-    const adjustment = await manager.save(
-      manager.create(StockAdjustment, { tenantId: reporter.tenantId, number: await this.sequences.next(reporter.tenantId, 'ADJ', manager), locationId: report.locationId, branchId: report.branchId, type: report.type, reasonId: reason.id, note, createdBy: reporter.userId }),
-    );
-    const changes: StockChange[] = report.lines.filter((l) => l.change !== 0).map((l) => ({
-      productId: l.productId, locationId: report.locationId, batchId: l.batchId, quantity: l.change, ...(l.change < 0 && { consumeReserved: -l.change }),
-      type: MovementType.ADJUSTMENT, sourceType: SOURCE, sourceId: adjustment.id, reasonCode: reason.name, note,
-    }));
-    const movements = await this.stock.apply(manager, reporter, changes);
-    await this.saveLines(manager, reporter.tenantId, adjustment.id, report.lines.map((l) => ({ productId: l.productId, batchId: l.batchId, countedQuantity: l.counted })), movements);
-    return adjustment.id;
-  }
-
-  /** The batch must belong to the product, and be given when the product has batches. */
-  async assertBatch(manager: EntityManager, tenantId: string, productId: string, batchId: string | null) {
-    const product = await this.products.get(tenantId, productId);
-    if (product.isBatchTracked && !batchId) throw InventoryErrors.batchRequired(product.name);
-    if (!product.isBatchTracked && batchId) throw InventoryErrors.batchNotTracked(product.name);
-    if (batchId) await this.stock.getBatch(manager, tenantId, productId, batchId);
-  }
-
   /** First stock at a location. Allowed once per location. */
   async opening(user: AuthUser, dto: OpeningBalancesDto, scope: BranchScope = 'all') {
     leaveOutCosts(user, dto.lines);
@@ -287,20 +227,6 @@ export class AdjustmentsService {
         });
       }),
     );
-  }
-
-  private async assertReasonNameFree(tenantId: string, name: string) {
-    const all = await this.listReasons(tenantId);
-    if (all.some((r) => r.name.toLowerCase() === name.toLowerCase())) throw InventoryErrors.reasonNameTaken(name);
-  }
-
-  private async saveReason(reason: AdjustmentReason) {
-    try {
-      return await this.reasons.save(reason);
-    } catch (err) {
-      if (err instanceof QueryFailedError && (err as any).driverError?.code === '23505') throw InventoryErrors.reasonNameTaken(reason.name);
-      throw err;
-    }
   }
 
   private record(user: AuthUser, action: string, entityType: string, id: string, details?: Record<string, unknown>) {

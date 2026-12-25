@@ -72,7 +72,6 @@ export class InsightsService {
       say('missing', worse ? 'bad' : 'warn', 'stock', lost ? `Goods worth ${cash(lost)} are missing.` : `${count(now.missing!)} units are missing.`, `${where}${why}${c.comparable ? `It was ${lost ? cash(lostBefore) : count(was.missing ?? 0)} in ${earlier}.` : ''}`.trim());
     }
     if (now.extraMaterials !== undefined && now.goodsCost !== undefined && now.extraMaterials > 0 && change('extraMaterials') !== null) say('materials', 'warn', 'stock', `Production used ${cash(now.extraMaterials)} more material than the recipes say.`, `It was ${cash(was.extraMaterials ?? 0)} in ${earlier}. Waste, a recipe that is wrong, or material that went elsewhere.`);
-    if ((now.counts ?? 0) >= FEW_TRIPS && now.countsDiffered! / now.counts! >= 0.2) say('counts', 'warn', 'stock', `Two people counted differently in ${pct(now.countsDiffered! / now.counts!)} of the handovers.`, `${count(now.countsDiffered!)} of ${count(now.counts!)} had to be counted again.`);
 
     // ---- deliveries
     const lateRate = (f: Figures) => ((f.delivered ?? 0) >= FEW_TRIPS * 2 ? f.late! / f.delivered! : null);

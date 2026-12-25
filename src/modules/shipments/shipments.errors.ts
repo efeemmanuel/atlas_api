@@ -10,14 +10,11 @@ export const ShipmentErrors = {
     new ConflictException({ code: 'SHIPMENT_INVALID_STATUS', message: `${number} is ${status.replace('_', ' ')} and can't be ${action}.` }),
   notDraft: (number: string, status: string) =>
     new ConflictException({ code: 'SHIPMENT_NOT_DRAFT', message: `${number} is ${status.replace('_', ' ')} and can't be edited.` }),
-  sourceRequired: () => new BadRequestException({ code: 'SOURCE_REQUIRED', message: 'A shipment carries exactly one order or one transfer.' }),
   sourceNotShippable: (number: string, status: string) =>
     new UnprocessableEntityException({
       code: 'SOURCE_NOT_SHIPPABLE',
       message: status === 'draft' ? `${number} is still a draft. Confirm it first.` : `${number} is ${status.replace('_', ' ')} and can't be shipped.`,
     }),
-  transferAlreadyCarried: (number: string) =>
-    new ConflictException({ code: 'TRANSFER_ALREADY_CARRIED', message: `${number} is already on another shipment.` }),
   originMismatch: () =>
     new BadRequestException({ code: 'ORIGIN_MISMATCH', message: 'All lines on one shipment must ship from the same warehouse.' }),
   lineNotOnSource: (id: string) => new BadRequestException({ code: 'LINE_NOT_ON_SOURCE', message: `Line ${id} isn't on this order or transfer.` }),
@@ -48,8 +45,6 @@ export const ShipmentErrors = {
       code: 'PROOF_REQUIRED',
       message: "Proof of delivery is required. Record the delivery through the receiver's delivery link.",
     }),
-  writeOffReported: () =>
-    new ConflictException({ code: 'REPORT_LOSS', message: 'Goods can\'t be written off here. Bring them back to a warehouse, then report them under Damage & losses, where somebody else approves it.' }),
   notLate: (number: string) => new ConflictException({ code: 'SHIPMENT_NOT_LATE', message: `${number} isn't late.` }),
   unknownLine: (id: string) => new BadRequestException({ code: 'SHIPMENT_LINE_NOT_FOUND', message: `Line ${id} isn't on this shipment.` }),
 };

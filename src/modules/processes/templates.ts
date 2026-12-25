@@ -83,13 +83,9 @@ export const TEMPLATES: Template[] = [
       step('Price agreed', DAY),
       step('Order sent to the supplier', 4 * HOUR, null, { needsCheck: true, help: 'A second person agrees to the price before it is sent.' }),
       step('Supplier sends the goods', 3 * DAY),
-      step('Goods counted and in stock', 4 * HOUR, 'goods_received'),
+      step('Goods counted and in stock', 4 * HOUR, null, { goods: 'in', help: 'Count everything that arrived.' }),
       step('Shelves arranged', 4 * HOUR),
     ],
-  },
-  {
-    key: 'move_stock', name: 'Move stock between warehouses', description: 'Send goods from one of your warehouses to another.', needs: ['transfers'],
-    steps: [step('Goods picked and counted', 2 * HOUR, null, { needsCheck: true }), step('Transfer leaves', HOUR, 'transfer_sent'), step('Transfer received', DAY, 'transfer_received')],
   },
   {
     key: 'complaint', name: 'Customer complaint', description: 'Look into a complaint and put it right.', needs: [],

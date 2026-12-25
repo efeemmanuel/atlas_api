@@ -77,10 +77,7 @@ describe('Inventory (real database)', () => {
 
   afterAll(async () => db?.destroy());
 
-  const receive = async (location: Location, lines: any[]) => {
-    const r = await receipts.create(ada, { locationId: location.id, lines });
-    return receipts.post(ada, r.id);
-  };
+  const receive = (location: Location, lines: any[]) => receipts.cameIn(ada, { locationId: location.id, lines });
   const onHand = async (product: Product, location: Location, batchNumber?: string) => {
     const rows = (await queries.stock(T, { page: 1, limit: 200, productId: product.id, locationId: location.id, includeEmpty: true })).data;
     return rows.filter((r) => !batchNumber || r.batchNumber === batchNumber).reduce((t, r) => t + (r.onHand ?? 0), 0);
@@ -88,27 +85,25 @@ describe('Inventory (real database)', () => {
   const reason = async (name: string) => (await adjustments.listReasons(T)).find((r) => r.name === name)!.id;
 
   it('checks batch rules on receipts', async () => {
-    await expectError(receipts.create(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 10 }] }), 'BATCH_REQUIRED', 'Indomie 40x70g is batch-tracked. Enter a batch number.');
-    await expectError(receipts.create(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 10, batchNumber: 'B1' }] }), 'EXPIRY_REQUIRED');
-    await expectError(receipts.create(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 1.5, batchNumber: 'B1', expiresAt: '2027-06-30' }] }), 'QUANTITY_INVALID');
-    await expectError(receipts.create(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 5, batchNumber: 'X' }] }), 'BATCH_NOT_TRACKED');
+    await expectError(receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 10 }] }), 'BATCH_REQUIRED', 'Indomie 40x70g is batch-tracked. Enter a batch number.');
+    await expectError(receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 10, batchNumber: 'B1' }] }), 'EXPIRY_REQUIRED');
+    await expectError(receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 1.5, batchNumber: 'B1', expiresAt: '2027-06-30' }] }), 'QUANTITY_INVALID');
+    await expectError(receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 5, batchNumber: 'X' }] }), 'BATCH_NOT_TRACKED');
   });
 
-  it('posts a receipt once, refuses edits after, and refuses a batch with a different expiry', async () => {
-    const r = await receipts.create(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 100, batchNumber: 'B2311', expiresAt: '2027-06-30' }, { productId: rice.id, quantity: 250.5 }] });
-    expect(r).toMatchObject({ number: 'GRN-00001', status: 'draft' });
+  it('takes a receipt in once, and refuses a batch with a different expiry', async () => {
+    const id = await db.transaction((m) => receipts.createIn(m, ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 100, batchNumber: 'B2311', expiresAt: '2027-06-30' }, { productId: rice.id, quantity: 250.5 }] }));
+    expect(await receipts.get(T, id)).toMatchObject({ number: 'GRN-00001', status: 'draft' });
     expect(await onHand(indomie, lagos)).toBe(0);
-    await receipts.post(ada, r.id);
-    await expectError(receipts.post(ada, r.id), 'RECEIPT_NOT_DRAFT', 'GRN-00001 is already posted and can\'t be edited.');
-    await expectError(receipts.update(ada, r.id, { note: 'x' }), 'RECEIPT_NOT_DRAFT');
+    const post = () => db.transaction((m) => receipts.postIn(m, ada, id));
+    await post();
+    await expectError(post(), 'RECEIPT_NOT_DRAFT', 'GRN-00001 is already posted and can\'t be edited.');
     expect(await onHand(indomie, lagos)).toBe(100);
     expect(await onHand(rice, lagos)).toBe(250.5);
-
-    const bad = await receipts.create(ada, { locationId: lagos.id, lines: [{ productId: indomie.id, quantity: 5, batchNumber: 'B2311', expiresAt: '2027-07-30' }] });
-    await expectError(receipts.post(ada, bad.id), 'BATCH_DETAILS_MISMATCH', 'Batch B2311 already exists with expiry 30 Jun 2027, not 30 Jul 2027.');
+    await expectError(receive(lagos, [{ productId: indomie.id, quantity: 5, batchNumber: 'B2311', expiresAt: '2027-07-30' }]), 'BATCH_DETAILS_MISMATCH', 'Batch B2311 already exists with expiry 30 Jun 2027, not 30 Jul 2027.');
   });
 
-  it('one step in, one step to put it right, for whoever keeps no separate records', async () => {
+  it('one step in, one step to put it right', async () => {
     const r = await receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 7 }] });
     expect(r.status).toBe('posted');
     const reasonId = await adjustments.usualReason(ada.tenantId, 'damage' as any);
@@ -131,17 +126,6 @@ describe('Inventory (real database)', () => {
       'This adjustment would take Indomie 40x70g below zero at Lagos Main Warehouse.',
     );
     expect(await onHand(indomie, lagos)).toBe(98); // nothing saved
-  });
-
-  it('refuses voiding a receipt whose stock has already left, and voids one that hasnt', async () => {
-    const r = await receive(abuja, [{ productId: rice.id, quantity: 30 }]);
-    await adjustments.create(ada, { locationId: abuja.id, type: AdjustmentType.LOSS, reasonId: await reason('Theft or loss'), lines: [{ productId: rice.id, quantity: 10 }] });
-    await expectError(receipts.void(ada, r.id, 'wrong'), 'VOID_WOULD_GO_NEGATIVE', `Can't void ${r.number}: 10 of its units have already left the warehouse.`);
-
-    const ok = await receive(abuja, [{ productId: rice.id, quantity: 5 }]);
-    expect((await receipts.void(ada, ok.id, 'Typed twice')).status).toBe('voided');
-    await expectError(receipts.void(ada, ok.id, undefined), 'RECEIPT_ALREADY_VOIDED');
-    expect(await onHand(rice, abuja)).toBe(20);
   });
 
   it('gives each location one set of opening balances', async () => {

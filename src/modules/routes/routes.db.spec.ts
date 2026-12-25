@@ -10,7 +10,6 @@ import { Location } from '../locations/entities/location.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { Product } from '../products/entities/product.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
-import { SettingsErrors } from '../settings/settings.errors';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { Tenant } from '../auth/entities/tenant.entity';
@@ -30,7 +29,7 @@ describe('Routes (real database)', () => {
   let db: DataSource, routes: RoutesService, shipments: ShipmentsService, arrivals: ArrivalsService;
   let T: string, OTHER: string, user: any, IKEJA: string, APAPA: string, musa: string, emeka: string, truck: string, van: string, rice: string, today: string, tomorrow: string;
   const BRANCH = '00000000-0000-4000-8000-0000000000b1', LEKKI = '00000000-0000-4000-8000-0000000000b2';
-  let env: Record<string, string> = {}, twoCounts = false, n = 0;
+  let env: Record<string, string> = {}, n = 0;
   const repo = (e: any) => db.getRepository<any>(e);
   const crew = (entity: any) => ({
     get: (_t: string, id: string) => repo(entity).findOneBy({ id }),
@@ -62,19 +61,18 @@ describe('Routes (real database)', () => {
     today = todayIn('Africa/Lagos');
     tomorrow = addDays(today, 1);
     const locations = { assertActiveLocation: async (t: string, id: string) => { const l = await repo(Location).findOneBy({ id, tenantId: t }); if (!l) throw Object.assign(new Error(), code('LOCATION_NOT_FOUND')); return l; } };
-    const settings = { getOperational: async () => ({}), assertNoCheckRequired: async () => { if (twoCounts) throw SettingsErrors.checkRequired(); } };
+    const settings = { getOperational: async () => ({}) };
     const nothing: any = {};
     const sequences = new SequencesService(db), audit: any = { record: jest.fn() };
-    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, sequences, audit, { tell: async () => undefined } as any);
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, sequences, audit, { tell: async () => undefined } as any);
     const traffic = new TrafficService({ get: (k: string) => env[k] } as any);
-    routes = new RoutesService(db, shipments, crew(Vehicle) as any, locations as any, traffic, settings as any, sequences, audit);
+    routes = new RoutesService(db, shipments, crew(Vehicle) as any, locations as any, traffic, sequences, audit);
     arrivals = new ArrivalsService(db, traffic);
   });
   afterAll(() => db?.destroy());
   afterEach(() => jest.restoreAllMocks());
   beforeEach(async () => {
     env = {};
-    twoCounts = false;
     await db.query('TRUNCATE shipments, shipment_lines, shipment_events, routes, shipment_arrivals, vehicle_positions, road_speeds, trip_facts, delivery_costs');
     await db.query(`UPDATE drivers SET availability = 'available'; UPDATE vehicles SET availability = 'available'`);
   });
@@ -120,9 +118,6 @@ describe('Routes (real database)', () => {
     expect(await at(a)).toMatchObject({ routeStop: 2 });
     await expect(routes.create(user, form([a]), 'all')).rejects.toMatchObject(code('SHIPMENT_ON_ROUTE'));
     expect(await routes.get(T, id, 'all', SEES)).toMatchObject({ status: 'planned', number: 'RTE-00001', driver: 'Musa Sani', shipments: 2, delivered: 0 });
-    twoCounts = true;
-    await expect(routes.dispatch(user, id, 'all')).rejects.toMatchObject(code('CHECK_REQUIRED'));
-    twoCounts = false;
     await routes.dispatch(user, id, 'all');
     expect((await repo(Driver).findOneBy({ id: musa })).availability).toBe('on_trip');
     await expect(routes.change(user, id, form([a]), 'all')).rejects.toMatchObject(code('ROUTE_LEFT'));

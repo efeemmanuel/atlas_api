@@ -8,7 +8,7 @@ import { DataSource } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
 import { findPermission } from '../access/permissions.catalog';
-import { Candidate, match } from '../ai-orders/matcher';
+import { Candidate, match } from './matcher';
 import { AnalyticsService, Context, Dimension, Figures, Unit } from '../analytics/analytics.service';
 import { InsightsService } from '../analytics/insights.service';
 import { MeasureKey, MEASURE_KEYS, maySee } from '../analytics/measures';
@@ -27,7 +27,7 @@ const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goo
 export const SAY: Record<MeasureKey, string> = {
   orders: 'Orders', cancelled: 'Cancelled orders', units: 'Units sold', orderValue: 'Order value', discounts: 'Discounts', invoiced: 'Charged to customers', paid: 'Paid by customers', goodsCost: 'Cost of the goods sold', unknownCost: 'Charged for goods without a cost price',
   profit: 'Profit on goods', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', deliveryIncome: 'Charged for deliveries', deliveryProfit: 'Profit on deliveries', fuel: 'Litres of fuel', waitingHours: 'Hours waiting at customers', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
-  missingValue: 'Missing goods in money', damagedValue: 'Damaged goods in money', foundValue: 'Found goods in money', unvalued: 'Lost units without a cost price', extraMaterials: 'Material used above the recipe', counts: 'Counts by two people', countsDiffered: 'Counts that differed',
+  missingValue: 'Missing goods in money', damagedValue: 'Damaged goods in money', foundValue: 'Found goods in money', unvalued: 'Lost units without a cost price', extraMaterials: 'Material used above the recipe',
 };
 const RANKS: Record<Dimension, string> = { products: 'Products', customers: 'Customers', branches: 'Branches', warehouses: 'Warehouses', reasons: 'Reasons goods were lost' };
 const ROWS = 12;

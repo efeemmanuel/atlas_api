@@ -208,13 +208,11 @@ export class GoodsService {
       for (const l of c.lines) if (l.counted! > l.expected) throw ProcessErrors.moreThanSent(l.name, l.expected, l.unit);
       const sent = await m.find(TransferLine, { where: { transferId: c.recordId!, tenantId: T }, order: { lineNumber: 'ASC' } });
       const got = new Map(c.lines.map((l) => [l.productId, l.counted!]));
-      await this.transfers.receiveIn(m, user, c.recordId!, {
-        lines: sent.map((t) => {
-          const n = round3(Math.min(got.get(t.productId) ?? 0, t.quantityDispatched ?? 0));
-          got.set(t.productId, round3((got.get(t.productId) ?? 0) - n));
-          return { lineId: t.id, quantity: n, ...(n < (t.quantityDispatched ?? 0) && { shortfallReason: c.gapReason! }) };
-        }),
-      });
+      await this.transfers.receiveIn(m, user, c.recordId!, sent.map((t) => {
+        const n = round3(Math.min(got.get(t.productId) ?? 0, t.quantityDispatched ?? 0));
+        got.set(t.productId, round3((got.get(t.productId) ?? 0) - n));
+        return { lineId: t.id, quantity: n, ...(n < (t.quantityDispatched ?? 0) && { shortfallReason: c.gapReason! }) };
+      }));
       const lots = c.lots.map((l) => ({ ...l }));
       await this.book(m, run, c, 'arrived', c.lines.flatMap((l) => take(lots, l.productId, l.counted!)), 1);
       // Never in the warehouse of this process, so it isn't taken from it: only written down.

@@ -3,7 +3,6 @@
  * Created at registration with defaults from the business's country.
  */
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
-import { SectorPreset } from '../catalog';
 
 export interface Address {
   line1?: string;
@@ -49,27 +48,6 @@ export interface OperationalSettings {
   eveningAt: number;
   /** How far from where it unloads a load for the way back may be. */
   returnKm: number;
-  /** Chain of custody: which handovers need a maker + a different checker whose counts agree. */
-  checkProduction: boolean;
-  checkTransferDispatch: boolean;
-  checkTransferReceive: boolean;
-  checkShipmentLoading: boolean;
-  /** Nobody counts the same goods at two stages. */
-  countStagesApart: boolean;
-  /** Atlas picks who checks, by chance; if they don't come, somebody else after this many minutes. */
-  pickChecker: boolean;
-  repickMinutes: number;
-  /** A supervisor settles it after so many differences between the two counts. 0 = they recount until they agree. */
-  supervisorAfter: number;
-  /** Theft protection. Damage, losses and finds are reported and approved by somebody else, instead of changing stock at once. */
-  lossReports: boolean;
-  /** ... damage needs a photo, a second person who saw it, and an approver from outside the branch. */
-  lossPhoto: boolean;
-  lossWitness: boolean;
-  lossOutside: boolean;
-  /** Counts nobody is told about beforehand: how many a month in each warehouse (0 = none), and how many products each. */
-  surpriseCounts: number;
-  surpriseProducts: number;
   /** Selling below a product's price needs approval. */
   fixedPrices: boolean;
   /** Every delivery needs the code, which goes only to the number saved for the customer. */
@@ -109,20 +87,6 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   returnKm: 50,
   eveningSummary: false,
   eveningAt: 19,
-  checkProduction: false,
-  checkTransferDispatch: false,
-  checkTransferReceive: false,
-  checkShipmentLoading: false,
-  countStagesApart: false,
-  pickChecker: false,
-  repickMinutes: 30,
-  supervisorAfter: 0,
-  lossReports: false,
-  lossPhoto: false,
-  lossWitness: false,
-  lossOutside: false,
-  surpriseCounts: 0,
-  surpriseProducts: 5,
   fixedPrices: false,
   codeToCustomer: false,
   customerUpdates: false,
@@ -193,9 +157,6 @@ export class OrganisationSettings {
 
   @Column({ name: 'date_format', length: 12 })
   dateFormat: string;
-
-  @Column({ name: 'sector_preset', type: 'enum', enum: SectorPreset, default: SectorPreset.CUSTOM })
-  sectorPreset: SectorPreset;
 
   @Column({ type: 'jsonb', default: DEFAULT_OPERATIONAL_SETTINGS })
   settings: OperationalSettings;

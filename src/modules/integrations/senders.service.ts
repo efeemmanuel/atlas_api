@@ -244,19 +244,11 @@ export class FilesService {
   }
 }
 
-export interface AskImage {
-  /** image/jpeg, image/png, image/webp (and application/pdf for Anthropic and Gemini) */
-  mimeType: string;
-  base64: string;
-}
-
 export interface AskOptions {
   system?: string;
   maxTokens?: number;
   /** Ask with this connection instead of the live one (to test it before using it). */
   using?: ResolvedIntegration;
-  /** Pictures sent with the prompt (screenshots, waybills). */
-  images?: AskImage[];
 }
 
 @Injectable()
@@ -279,30 +271,20 @@ export class AiService {
   private async send(p: ResolvedIntegration, prompt: string, opts: AskOptions): Promise<string> {
     const { model } = p.settings;
     const maxTokens = opts.maxTokens ?? 1024;
-    const images = opts.images ?? [];
     let text = '';
 
     if (p.provider === 'anthropic') {
       const r = await call('Anthropic', 'https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'x-api-key': p.secrets.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: maxTokens, ...(opts.system && { system: opts.system }), messages: [
-            {
-              role: 'user',
-              content: [
-                ...images.map((i) => ({ type: i.mimeType === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: i.mimeType, data: i.base64 } })),
-                { type: 'text', text: prompt },
-              ],
-            },
-          ],
-        }),
+        body: JSON.stringify({ model, max_tokens: maxTokens, ...(opts.system && { system: opts.system }), messages: [{ role: 'user', content: prompt }] }),
       });
       text = (r.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
     } else if (p.provider === 'openai') {
       const r = await call('OpenAI', 'https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${p.secrets.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages: [...(opts.system ? [{ role: 'system', content: opts.system }] : []), { role: 'user', content: [...images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.base64}` } })), { type: 'text', text: prompt }] }] }),
+        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages: [...(opts.system ? [{ role: 'system', content: opts.system }] : []), { role: 'user', content: prompt }] }),
       });
       text = r.choices?.[0]?.message?.content ?? '';
     } else if (p.provider === 'gemini') {
@@ -310,7 +292,7 @@ export class AiService {
         method: 'POST',
         headers: { 'x-goog-api-key': p.secrets.apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [...images.map((i) => ({ inline_data: { mime_type: i.mimeType, data: i.base64 } })), { text: prompt }] }],
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
           ...(opts.system && { systemInstruction: { parts: [{ text: opts.system }] } }),
           generationConfig: { maxOutputTokens: maxTokens },
         }),

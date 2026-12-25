@@ -4,7 +4,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
 import { modelNames, MODULES } from '../settings/catalog';

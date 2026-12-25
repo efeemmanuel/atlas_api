@@ -40,15 +40,15 @@ describe('features', () => {
   });
 
   it('brings what a feature needs, all the way down', () => {
-    const c = { packs: [], plan: null, own: { transfers: true } };
-    expect(featuresOn(c)).toEqual(['products', 'locations', 'inventory', 'transfers']);
+    const c = { packs: [], plan: null, own: { production: true } };
+    expect(featuresOn(c)).toEqual(['products', 'locations', 'inventory', 'production']);
     expect(why(c, 'products')).toMatchObject({ on: true, why: 'needed' });
   });
 
   it('switching off a feature takes what needs it with it', () => {
     const c = { packs: [SUPPLY], plan: null, own: { products: false } };
     const on = featuresOn(c);
-    for (const k of ['products', 'inventory', 'transfers', 'orders']) expect(on).not.toContain(k);
+    for (const k of ['products', 'inventory', 'orders']) expect(on).not.toContain(k);
     expect(why(c, 'inventory')).toMatchObject({ on: false, why: 'needs' });
   });
 

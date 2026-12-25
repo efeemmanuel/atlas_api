@@ -1,6 +1,6 @@
 /**
  * IntegrationsModule (Module 20). Global, because email, SMS, files and AI are used all over the app
- * (invites, password resets, delivery codes, and later AI order capture and paperwork).
+ * (invites, password resets, delivery codes).
  */
 import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';

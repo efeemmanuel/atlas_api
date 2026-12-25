@@ -83,18 +83,6 @@ const DID: Record<string, string> = {
   'invitation.revoked': 'cancelled the invitation of {it} to {biz}',
   'auth.password_reset_requested': 'sent a new-password link to {it}',
   'platform.staff_exported': 'saved the {it} of the Atlas team to a file',
-  'stock_count.started': 'started the stock count {it}',
-  'stock_count.submitted': 'counted {it} and sent it for approval',
-  'stock_count.taken_back': 'took back the stock count {it}',
-  'stock_count.recount': 'asked for a recount of {it}',
-  'stock_count.approved': 'approved the stock count {it}',
-  'stock_count.cancelled': 'cancelled the stock count {it}',
-  'loss_report.reported': 'reported {it}',
-  'loss_report.confirmed': 'looked at the goods and confirmed {it}',
-  'loss_report.doubted': "looked at the goods and didn't agree with {it}",
-  'loss_report.approved': 'approved {it}',
-  'loss_report.rejected': 'refused {it}',
-  'loss_report.cancelled': 'took back {it}',
   'consent.published': 'put new words in use for {it}',
   'consent.exported': 'saved who agreed to what to a file',
   'template.made': 'made the message template {it}',
@@ -154,12 +142,6 @@ const DID: Record<string, string> = {
   'trip.priced': 'changed what the customer pays for {it}',
   'shipment.customer_answered': 'got an answer of the customer about {it}',
   'shipment.truck_changed': 'changed the truck, or who goes along, of {it}',
-  'handover.started': 'started the handover {it}',
-  'handover.counts_differ': 'counted a different figure on the handover {it}',
-  'handover.confirmed': 'counted the same on the handover {it}, so it went through',
-  'handover.settled': 'settled the handover {it} after the counts differed',
-  'handover.cancelled': 'cancelled the handover {it}',
-  'handover.swapped': 'had somebody else picked to check the handover {it}',
   'staff.out_of_office': 'went out of office',
   'staff.back': 'came back to the office',
   'staff.placed': 'changed the job or place of {it}',
@@ -202,7 +184,7 @@ const DID: Record<string, string> = {
 };
 const NOUN: Record<string, string> = {
   partner: 'customer or supplier', location: 'warehouse', cost: 'delivery cost', unit: 'unit of measure', alert: 'notification', alert_rules: 'notification rules', bulk_job: 'import', process_run: 'process', custody: 'handover',
-  location_zone: 'zone', order_capture: 'order from a picture', document_capture: 'document from a picture',
+  location_zone: 'zone',
 };
 /** 'order.created' = 'created the order {it}'; 'vehicle.maintenance_started' = 'vehicle {it}: maintenance started'. */
 export function sentence(action: string) {

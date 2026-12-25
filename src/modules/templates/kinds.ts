@@ -42,9 +42,6 @@ const noticeFields = [f('name', 'Name of the person', 'Bisi Adeyemi'), f('title'
 const noticeBlocks = [logo, p('Hello {{name}},'), h('{{title}}'), p('{{detail}}'), button('Open it in Atlas')];
 /** What people inside a business are told about, by the screen it opens. */
 const TOPICS: { key: string; name: string; when: string; module?: string; opens: RegExp }[] = [
-  { key: 'notice.counts', name: 'Stock counts', when: 'Somebody has to count, count again, or approve a count.', module: 'counts', opens: /^\/stock-counts/ },
-  { key: 'notice.handovers', name: 'Counting by two people', when: 'Atlas picked somebody to count, or two counts differ.', module: 'stock_records', opens: /^\/handovers/ },
-  { key: 'notice.losses', name: 'Damage and losses', when: 'A loss report needs somebody, or was decided.', module: 'stock_records', opens: /^\/losses/ },
   { key: 'notice.processes', name: 'Processes', when: 'A process waits for somebody, or goods are missing in one.', module: 'plans', opens: /^\/(plans|processes)/ },
   { key: 'notice.shipments', name: 'Shipments', when: 'Somebody goes along with a load, or a delivery was closed without its code.', module: 'shipments', opens: /^\/(shipments|following|routes)/ },
   { key: 'notice.messages', name: 'Messages between colleagues', when: 'A colleague writes to somebody and also sends it by email.', module: 'shipments', opens: /^\/messages/ },

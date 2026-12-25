@@ -31,11 +31,8 @@ import { AddressCopy, OrderLine, OrderStatus } from '../orders/order.entity';
 import { NoticesService } from '../notices/notices.service';
 import { OrdersService } from '../orders/orders.service';
 import { Product } from '../products/entities/product.entity';
-import { SettingsErrors } from '../settings/settings.errors';
 import { assertMayLeave } from '../trips/leave';
 import { SettingsService } from '../settings/settings.service';
-import { TransferStatus } from '../transfers/transfer.entity';
-import { TransfersService } from '../transfers/transfers.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import {
   AssignShipmentDto, ChangeTruckDto, TruckDto,
@@ -87,7 +84,6 @@ export class ShipmentsService {
     @InjectRepository(ShipmentEvent) private readonly events: Repository<ShipmentEvent>,
     @InjectRepository(ShipmentReason) private readonly reasons: Repository<ShipmentReason>,
     private readonly orders: OrdersService,
-    private readonly transfers: TransfersService,
     private readonly drivers: DriversService,
     private readonly vehicles: VehiclesService,
     private readonly stock: StockService,
@@ -110,7 +106,6 @@ export class ShipmentsService {
       ...(q.vehicleId && { vehicleId: q.vehicleId }),
       ...(q.carrier && { provision: q.carrier as Provision }),
       ...(q.orderId && { orderId: q.orderId }),
-      ...(q.transferId && { transferId: q.transferId }),
       ...(q.late && { status: In(OPEN), expectedDeliveryTo: LessThan(today()) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
     };
@@ -161,16 +156,13 @@ export class ShipmentsService {
   async create(user: AuthUser, dto: CreateShipmentDto, scope: BranchScope = 'all') {
     const { id } = await this.dataSource.transaction((manager) => this.createIn(manager, user, dto, scope));
     const result = await this.get(user.tenantId, id);
-    await this.record(user, 'shipment.created', id, { number: result.number, orderId: result.orderId, transferId: result.transferId });
+    await this.record(user, 'shipment.created', id, { number: result.number, orderId: result.orderId });
     return result;
   }
 
   private async createIn(manager: EntityManager, user: AuthUser, dto: CreateShipmentDto, scope: BranchScope) {
-    if (!!dto.orderId === !!dto.transferId) throw ShipmentErrors.sourceRequired();
     const country = (await this.settings.getOrganisation(user.tenantId)).country;
-    const plan = dto.orderId
-      ? await this.planFromOrder(manager, user.tenantId, dto.orderId, dto.lines, null)
-      : await this.planFromTransfer(manager, user.tenantId, dto.transferId!, dto.lines);
+    const plan = await this.planFromOrder(manager, user.tenantId, dto.orderId, dto.lines, null);
     if (scope !== 'all' && !scope.includes(plan.branchId)) throw ShipmentErrors.notFound();
 
     const shipment = await manager.save(
@@ -178,9 +170,8 @@ export class ShipmentsService {
         tenantId: user.tenantId,
         number: await this.sequences.next(user.tenantId, 'SHP', manager),
         branchId: plan.branchId,
-        sourceType: dto.orderId ? ShipmentSource.ORDER : ShipmentSource.TRANSFER,
-        orderId: dto.orderId ?? null,
-        transferId: dto.transferId ?? null,
+        sourceType: ShipmentSource.ORDER,
+        orderId: dto.orderId,
         originLocationId: plan.originLocationId,
         destinationAddress: plan.destinationAddress,
         destinationLocationId: plan.destinationLocationId,
@@ -195,7 +186,6 @@ export class ShipmentsService {
       }),
     );
     await this.saveLines(manager, shipment, plan.lines);
-    if (shipment.transferId) await this.transfers.setShipment(manager, user.tenantId, shipment.transferId, shipment.id);
     await this.addEvent(manager, user, shipment.id, null, S.DRAFT);
     return shipment;
   }
@@ -308,10 +298,8 @@ export class ShipmentsService {
       // The day may still change until it leaves; on a route, the route has the day.
       const onlyDay = Object.entries(dto).every(([k, v]) => v === undefined || k === 'expectedDeliveryFrom' || k === 'expectedDeliveryTo') && PLANNING.includes(s.status) && !s.routeId;
       if (s.status !== S.DRAFT && !onlyDay) throw ShipmentErrors.notDraft(s.number, s.status);
-      if (dto.lines && s.sourceType !== ShipmentSource.DIRECT) {
-        const plan = s.orderId
-          ? await this.planFromOrder(manager, user.tenantId, s.orderId, dto.lines, s.id)
-          : await this.planFromTransfer(manager, user.tenantId, s.transferId!, dto.lines, s.id);
+      if (dto.lines && s.orderId) {
+        const plan = await this.planFromOrder(manager, user.tenantId, s.orderId, dto.lines, s.id);
         await manager.delete(ShipmentLine, { tenantId: user.tenantId, shipmentId: id });
         await this.saveLines(manager, s, plan.lines);
       }
@@ -457,16 +445,14 @@ export class ShipmentsService {
     return this.move(user, id, [S.DELIVERY_FAILED], S.IN_TRANSIT, 'retried', scope, note);
   }
 
-  /** Goods leave: stock out (orders) or transfer dispatched, driver and vehicle on trip. */
+  /** Goods leave: stock out (orders), driver and vehicle on trip. */
   async dispatch(user: AuthUser, id: string, loadedGiven: { lineId: string; quantity: number }[] | undefined, scope: BranchScope = 'all') {
-    // A transfer on a truck leaves with it: the two counts for transfers can't be passed by here.
-    if ((await this.get(user.tenantId, id, scope)).transferId && (await this.settings.getOperational(user.tenantId)).checkTransferDispatch) throw SettingsErrors.checkRequired();
     await this.dataSource.transaction((manager) => this.dispatchIn(manager, user, id, loadedGiven, scope));
     await this.record(user, 'shipment.dispatched', id);
     return this.get(user.tenantId, id);
   }
 
-  /** The dispatch itself, inside the caller's transaction (chain of custody calls this). `handedOver`: collected at the gate by somebody else, whose vehicle isn't ours to check. */
+  /** The dispatch itself, inside the caller's transaction (routes and processes call this). `handedOver`: collected at the gate by somebody else, whose vehicle isn't ours to check. */
   async dispatchIn(manager: EntityManager, user: AuthUser, id: string, loadedGiven: { lineId: string; quantity: number }[] | undefined, scope: BranchScope = 'all', handedOver = false) {
     {
       const s = await this.find(manager, user.tenantId, id, scope, true);
@@ -484,7 +470,6 @@ export class ShipmentsService {
 
       if (s.sourceType === ShipmentSource.ORDER) await this.dispatchOrder(manager, user, s, lines, loaded);
       else {
-        if (s.transferId) await this.transfers.dispatchIn(manager, user, s.transferId, { lines: lines.map((l) => ({ lineId: l.transferLineId!, quantity: loaded.get(l.id)! })) }, 'all', s.id);
         for (const line of lines) line.quantityLoaded = loaded.get(line.id)!;
         await manager.save(lines);
       }
@@ -567,18 +552,13 @@ export class ShipmentsService {
     }
   }
 
-  /** After a failed delivery: goods back into stock at a chosen location, or written off. Direct deliveries go back to the sender. Not for transfers. */
+  /** After a failed delivery: goods back into stock at a chosen location, or written off. Direct deliveries go back to the sender. */
   async returnGoods(user: AuthUser, id: string, locationId: string | undefined, writeOff: boolean, note: string | undefined, scope: BranchScope = 'all') {
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       const direct = s.sourceType === ShipmentSource.DIRECT;
       if (!direct && !writeOff && !locationId) throw ShipmentErrors.returnLocationRequired();
       if (s.status !== S.DELIVERY_FAILED) throw ShipmentErrors.invalidStatus(s.number, s.status, 'returned');
-      if (s.sourceType === ShipmentSource.TRANSFER) {
-        throw ShipmentErrors.invalidStatus(s.number, 'a transfer shipment', 'returned here. Receive it on the transfer, with the shortfall reason');
-      }
-      // One person can't write goods off alone: they go back to a warehouse, and are reported there.
-      if (writeOff && !direct && (await this.settings.getOperational(user.tenantId)).lossReports) throw ShipmentErrors.writeOffReported();
       const lines = await this.linesOf(manager, user.tenantId, id);
       if (!writeOff && !direct) {
         const location = await this.locations.assertActiveLocation(user.tenantId, locationId!, scope);
@@ -605,12 +585,11 @@ export class ShipmentsService {
     return this.get(user.tenantId, id);
   }
 
-  /** Before dispatch only. An order keeps its reservation; a transfer is freed for another shipment. */
+  /** Before dispatch only. An order keeps its reservation. */
   async cancel(user: AuthUser, id: string, note: string | undefined, scope: BranchScope = 'all') {
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       if (!PLANNING.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'cancelled');
-      if (s.transferId) await this.transfers.setShipment(manager, user.tenantId, s.transferId, null);
       const from = s.status;
       Object.assign(s, { status: S.CANCELLED, routeId: null, routeStop: null });
       await manager.save(s);
@@ -650,7 +629,7 @@ export class ShipmentsService {
         const unit = products.find((p) => p.id === line.productId)?.unitCode ?? '';
         throw ShipmentErrors.exceedsRemaining(line.lineNumber, w.quantity, Math.max(left.get(line.id)!, 0), unit, order.number);
       }
-      return { orderLineId: line.id, transferLineId: null, productId: line.productId, quantity: w.quantity, origin: line.shipFromLocationId };
+      return { orderLineId: line.id, productId: line.productId, quantity: w.quantity, origin: line.shipFromLocationId };
     });
     if (lines.length === 0) throw ShipmentErrors.sourceNotShippable(order.number, 'fully planned');
     const origins = new Set(lines.map((l) => l.origin));
@@ -666,35 +645,6 @@ export class ShipmentsService {
       receiverPhone: order.deliveryContactPhone,
       expectedDeliveryFrom: order.expectedDeliveryFrom,
       expectedDeliveryTo: order.expectedDeliveryTo,
-      lines,
-    };
-  }
-
-  /** Lines from a confirmed transfer (all its lines unless given), not already carried by another shipment. */
-  private async planFromTransfer(manager: EntityManager, tenantId: string, transferId: string, given: ShipmentLineDto[] | undefined, excludeShipmentId: string | null = null) {
-    const transfer = await this.transfers.get(tenantId, transferId);
-    if (transfer.status !== TransferStatus.CONFIRMED) throw ShipmentErrors.sourceNotShippable(transfer.number, transfer.status);
-    if (transfer.shipmentId && transfer.shipmentId !== excludeShipmentId) throw ShipmentErrors.transferAlreadyCarried(transfer.number);
-    const products = await manager.find(Product, { where: { tenantId, id: In(transfer.lines.map((l) => l.productId)) } });
-    const wanted = given ?? transfer.lines.map((l) => ({ sourceLineId: l.id, quantity: l.quantityRequested }));
-    const lines = wanted.map((w) => {
-      const line = transfer.lines.find((l) => l.id === w.sourceLineId);
-      if (!line) throw ShipmentErrors.lineNotOnSource(w.sourceLineId);
-      if (w.quantity > line.quantityRequested) {
-        throw ShipmentErrors.exceedsRemaining(line.lineNumber, w.quantity, line.quantityRequested, products.find((p) => p.id === line.productId)?.unitCode ?? '', transfer.number);
-      }
-      return { orderLineId: null, transferLineId: line.id, productId: line.productId, quantity: w.quantity, origin: transfer.sourceLocationId };
-    });
-    const destination = await this.locations.get(tenantId, transfer.destinationLocationId);
-    return {
-      branchId: transfer.sourceBranchId,
-      originLocationId: transfer.sourceLocationId,
-      destinationAddress: null,
-      destinationLocationId: transfer.destinationLocationId,
-      receiverName: destination.contactName ?? null,
-      receiverPhone: destination.contactPhone ?? null,
-      expectedDeliveryFrom: null,
-      expectedDeliveryTo: transfer.expectedArrivalAt,
       lines,
     };
   }
@@ -816,10 +766,10 @@ export class ShipmentsService {
     return manager.find(ShipmentLine, { where: { tenantId, shipmentId }, order: { lineNumber: 'ASC' } });
   }
 
-  private saveLines(manager: EntityManager, s: Shipment, lines: { orderLineId: string | null; transferLineId: string | null; productId: string; quantity: number }[]) {
+  private saveLines(manager: EntityManager, s: Shipment, lines: { orderLineId: string | null; productId: string; quantity: number }[]) {
     return manager.save(
       lines.map((l, i) =>
-        manager.create(ShipmentLine, { tenantId: s.tenantId, shipmentId: s.id, lineNumber: i + 1, orderLineId: l.orderLineId, transferLineId: l.transferLineId, productId: l.productId, quantityPlanned: l.quantity, batches: [] }),
+        manager.create(ShipmentLine, { tenantId: s.tenantId, shipmentId: s.id, lineNumber: i + 1, orderLineId: l.orderLineId, productId: l.productId, quantityPlanned: l.quantity, batches: [] }),
       ),
     );
   }

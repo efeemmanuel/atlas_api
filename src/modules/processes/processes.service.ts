@@ -10,7 +10,6 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
-import { SettingsService } from '../settings/settings.service';
 import { ListProcessesQuery, SaveProcessDto } from './process.dto';
 import { MOMENTS, Process, ProcessVersion, StepDef, VersionStatus } from './process.entity';
 import { GOODS_KINDS } from './goods.entity';
@@ -43,7 +42,6 @@ export const othersCanApprove = (db: DataSource | EntityManager, tenantId: strin
 export class ProcessesService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
-    private readonly settings: SettingsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
   ) {}

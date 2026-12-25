@@ -95,25 +95,11 @@ export const FACT_SOURCES: FactSource[] = [
              FROM vehicle_service_records r JOIN vehicles v ON v.id = r.vehicle_id`,
   },
   {
-    // How often two people counted differently, and where.
-    key: 'handovers',
-    rows: `SELECT h.tenant_id, ${DAY('h.confirmed_at')} AS day, CASE WHEN h.supervisor_id IS NOT NULL THEN 'handover.settled' WHEN h.round > 1 THEN 'handover.recounted' ELSE 'handover' END AS kind, h.updated_at AS changed_at,
-                  h.branch_id, h.location_id, h.stage::text AS reason, 1 AS count, 0 AS quantity, 0 AS amount
-             FROM handovers h ${ZONE('h')} WHERE h.status = 'confirmed'`,
-  },
-  {
     // Sold below the price, with what was given away.
     key: 'discounts',
     rows: `SELECT o.tenant_id, o.order_date AS day, CASE WHEN o.status <> 'cancelled' THEN 'discount' END AS kind, greatest(o.updated_at, l.updated_at) AS changed_at,
                   o.branch_id, l.product_id, o.customer_partner_id AS partner_id, 1 AS count, l.quantity, (l.list_price - l.unit_price) * l.quantity AS amount
              FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE o.status <> 'draft' AND l.unit_price < l.list_price`,
-  },
-  {
-    // Reported damage, losses and finds, by how they ended. What was lost itself is in the stock ledger.
-    key: 'losses',
-    rows: `SELECT r.tenant_id, ${DAY('r.decided_at')} AS day, 'loss_report.' || r.status AS kind, r.updated_at AS changed_at,
-                  r.branch_id, r.location_id, l.product_id, r.type AS reason, 1 AS count, abs(l.change) AS quantity, 0 AS amount
-             FROM loss_reports r ${ZONE('r')} JOIN loss_report_lines l ON l.report_id = r.id WHERE r.status IN ('approved', 'rejected')`,
   },
   {
     // Materials that went into production: what was used, and (as its own kind) how far that was from the recipe. Above zero is too much.

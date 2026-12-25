@@ -58,7 +58,7 @@ export class PlansService {
     const may = (permission: string) => { const s = held.get(permission); return !!s && (s === 'all' || s.includes(ask.branchId)); };
     const seesStock = stock && may('inventory.view');
     const makes = ask.steps.some((s) => s.doneWhen === 'goods_made');
-    const moves = ask.steps.some((s) => s.doneWhen && ['driver_assigned', 'goods_left', 'transfer_sent'].includes(s.doneWhen));
+    const moves = ask.steps.some((s) => s.doneWhen && ['driver_assigned', 'goods_left'].includes(s.doneWhen));
     const ids = ask.goods.flatMap((g) => g.productId ?? []);
 
     const [facts, output, free, plans] = await Promise.all([

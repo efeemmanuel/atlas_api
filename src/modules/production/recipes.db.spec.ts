@@ -26,7 +26,7 @@ const code = (c: string) => ({ response: { code: c } });
 describe('Recipes (real database)', () => {
   let db: DataSource, recipes: RecipesService, production: ProductionService, stock: StockService;
   let bread: Product, dough: Product, flour: Product, bag: Product, factory: Location, store: Location;
-  let amaka: any, kemi: any, musa: any, rules: Record<string, unknown> = {}, n = 0;
+  let amaka: any, kemi: any, musa: any, n = 0;
   const jobs: any[] = [];
   const repo = (e: any) => db.getRepository<any>(e);
 
@@ -40,7 +40,7 @@ describe('Recipes (real database)', () => {
     const locations: any = { assertActiveLocation: async (tenantId: string, id: string) => repo(Location).findOneByOrFail({ id, tenantId }) };
     const access: any = { getAccess: async (_t: string, id: string) => new Map(id === musa.userId ? [['recipes.manage', 'all']] : [['recipes.manage', 'all'], ['recipes.approve', 'all']]) };
     stock = new StockService(products, repo(Batch), audit);
-    recipes = new RecipesService(db, products, stock, { getOperational: async () => rules } as any, access, new NoticesService(db, { emailLater: async () => ({ sent: true }) } as any, { get: () => undefined } as any), audit, { add: async (kind: string, payload: any) => void jobs.push({ kind, payload }) } as any);
+    recipes = new RecipesService(db, products, stock, access, new NoticesService(db, { emailLater: async () => ({ sent: true }) } as any, { get: () => undefined } as any), audit, { add: async (kind: string, payload: any) => void jobs.push({ kind, payload }) } as any);
     production = new ProductionService(db, repo(ProductionReceipt), stock, locations, new SequencesService(db), audit, recipes);
 
     const person = async (fullName: string, permissions: string[] | 'all') => {
@@ -57,7 +57,7 @@ describe('Recipes (real database)', () => {
 
   beforeEach(async () => {
     await db.query('DELETE FROM recipes; DELETE FROM production_receipts; DELETE FROM stock_movements; DELETE FROM stock_balances; DELETE FROM batches; DELETE FROM products; DELETE FROM notices');
-    rules = {}; jobs.length = 0;
+    jobs.length = 0;
     const product = (sku: string, name: string, unitCode: string, more = {}) => repo(Product).save({ tenantId: T, sku, name, unitCode, ...more });
     bread = await product('BREAD', 'Bread', 'PCS'); dough = await product('DOUGH', 'Dough', 'KG', { kind: 'material' });
     flour = await product('FLOUR', 'Flour', 'KG', { kind: 'material', isBatchTracked: true, hasExpiry: true }); bag = await product('BAG', 'Bread bag', 'PCS', { kind: 'material' });
@@ -180,23 +180,10 @@ describe('Recipes (real database)', () => {
       expect((await repo(Notice).findOneByOrFail({ userId: kemi.userId, href: `/production/${r.id}` })).detail).toBe('Flour: 60 KG used, 51 on the recipe');
     });
 
-    it('with loss reports on, a loss can not hide in the recipe', async () => {
-      await inUse();
-      rules = { lossReports: true };
-      await fill(flour, 200, factory, 'F1', '2099-06-30'); await fill(bag, 300);
-      await expect(bake(100, { materials: [{ productId: flour.id, quantity: 60, reason: 'Wet flour' }] })).rejects.toMatchObject(code('REPORT_LOSS'));
-      expect((await bake(100, { materials: [{ productId: flour.id, quantity: 45, reason: 'Finer flour' }] })).materials[0]).toMatchObject({ used: 45, off: true });
-    });
-
-    it('after two counts the counted figure stands: a difference is told, never refused, and the recipe is the one it started with', async () => {
+    it('after two counts the counted figure stands: a difference is told, never refused', async () => {
       const first = await inUse();
       await fill(flour, 200, factory, 'F1', '2099-06-30'); await fill(bag, 300);
-      const typed = { locationId: factory.id, productId: bread.id, quantity: 100, materials: [{ productId: flour.id, quantity: 51 }] };
-      const recipeId = await production.checkMaterials(musa, typed, 'all');
-      expect(recipeId).toBe(first.id);
-      await inUse({ lines: [{ productId: dough.id, quantity: 60 }] }); // another recipe meanwhile
-      rules = { lossReports: true };
-      const r = await db.transaction((m) => production.createIn(m, musa, { ...typed, quantity: 90, recipeId })); // the counts agreed on 90
+      const r = await db.transaction((m) => production.createIn(m, musa, { locationId: factory.id, productId: bread.id, quantity: 90, materials: [{ productId: flour.id, quantity: 51 }] }));
       expect(r).toMatchObject({ recipeId: first.id, materials: [{ expected: 45.9, used: 51, off: true }, { expected: 90, used: 90, off: false }] });
       expect(jobs).toHaveLength(1);
     });

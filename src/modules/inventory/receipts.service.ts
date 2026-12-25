@@ -1,26 +1,20 @@
 /**
- * Goods receipts (GRN-00001): stock coming in.
- *
- *   draft  -> can be edited; nothing in stock yet
- *   posted -> writes one receipt movement per line (batches created if new)
- *   voided -> a posted receipt writes reversals; refused if the stock has already left
- *
- * Post and void lock the receipt row first, so clicking "post" twice can't post it twice.
- * Only receipts at locations in the caller's branches are visible.
+ * Goods receipts (GRN-00001): stock coming in, written down and in stock in one go. `cameIn` is one person's; a process calls `createIn` and `postIn`
+ * inside its own transaction, once its count is approved.
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
 import { LocationsService } from '../locations/locations.service';
 import { PartnersService } from '../partners/partners.service';
-import { CreateReceiptDto, IncomingLineDto, ListReceiptsQuery, UpdateReceiptDto } from './dto/inventory.dto';
+import { CreateReceiptDto, IncomingLineDto } from './dto/inventory.dto';
 import { GoodsReceipt, GoodsReceiptLine, ReceiptStatus } from './entities/documents.entity';
-import { MovementType, StockMovement } from './entities/stock.entity';
-import { byProduct, cameInAt, leaveOutCosts, tookBackAt } from './cost-prices';
+import { MovementType } from './entities/stock.entity';
+import { byProduct, cameInAt, leaveOutCosts } from './cost-prices';
 import { InventoryErrors } from './inventory.errors';
 import { StockService, today } from './stock.service';
 
@@ -39,47 +33,20 @@ export class ReceiptsService {
     private readonly audit: AuditService,
   ) {}
 
-  // ================================================================== reads
-
-  async list(tenantId: string, query: ListReceiptsQuery, scope: BranchScope = 'all') {
-    const where: FindOptionsWhere<GoodsReceipt> = {
-      tenantId,
-      ...(scope !== 'all' && { branchId: In(scope) }),
-      ...(query.locationId && { locationId: query.locationId }),
-      ...(query.supplierPartnerId && { supplierPartnerId: query.supplierPartnerId }),
-      ...(query.status && { status: query.status }),
-    };
-    const [data, total] = await this.receipts.findAndCount({
-      where,
-      order: { createdAt: 'DESC' },
-      skip: (query.page - 1) * query.limit,
-      take: query.limit,
-    });
-    return { data, total, page: query.page, limit: query.limit };
-  }
-
   /** The receipt with its lines. */
-  async get(tenantId: string, id: string, scope: BranchScope = 'all') {
-    const receipt = await this.find(this.receipts.manager, tenantId, id, scope);
+  async get(tenantId: string, id: string) {
+    const receipt = await this.receipts.findOneByOrFail({ id, tenantId });
     const lines = await this.lines.find({ where: { tenantId, receiptId: id }, order: { lineNumber: 'ASC' } });
     return { ...receipt, lines };
   }
 
   // ================================================================= writes
 
-  async create(user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all') {
-    const id = await this.dataSource.transaction((manager) => this.createIn(manager, user, dto, scope));
-    const receipt = await this.get(user.tenantId, id);
-    await this.record(user, 'goods_receipt.created', id, { number: receipt.number, lines: receipt.lines.length });
-    return receipt;
-  }
-
-  /** The draft itself, inside the caller's transaction. */
   /** Written down and in stock in one go. */
   async cameIn(user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all') {
     const id = await this.dataSource.transaction(async (m) => {
       const id = await this.createIn(m, user, dto, scope);
-      await this.postIn(m, user, id, scope);
+      await this.postIn(m, user, id);
       return id;
     });
     const result = await this.get(user.tenantId, id);
@@ -111,54 +78,16 @@ export class ReceiptsService {
     return receipt.id;
   }
 
-  async update(user: AuthUser, id: string, dto: UpdateReceiptDto, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
-      const receipt = await this.find(manager, user.tenantId, id, scope, true);
-      if (receipt.status !== ReceiptStatus.DRAFT) throw InventoryErrors.receiptNotDraft(receipt.number, receipt.status);
-
-      if (dto.locationId && dto.locationId !== receipt.locationId) {
-        const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
-        Object.assign(receipt, { locationId: location.id, branchId: location.branchId });
-      }
-      if (dto.supplierPartnerId) await this.partners.assertActiveSupplier(user.tenantId, dto.supplierPartnerId);
-      if (dto.supplierPartnerId !== undefined) receipt.supplierPartnerId = dto.supplierPartnerId;
-      if (dto.receivedAt !== undefined) receipt.receivedAt = checkReceivedAt(dto.receivedAt);
-      if (dto.reference !== undefined) receipt.reference = dto.reference || null;
-      if (dto.note !== undefined) receipt.note = dto.note || null;
-      await manager.save(receipt);
-
-      if (dto.lines) {
-        leaveOutCosts(user, dto.lines);
-    await this.checkLines(user.tenantId, dto.lines);
-        // Whoever may not see costs doesn't send them: they stay.
-        const had = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id } });
-        for (const l of dto.lines) if (l.unitCost === undefined) l.unitCost = had.find((h) => h.productId === l.productId && h.unitCost !== null)?.unitCost ?? undefined;
-        await manager.delete(GoodsReceiptLine, { tenantId: user.tenantId, receiptId: id });
-        await this.saveLines(manager, user.tenantId, id, dto.lines);
-      }
-    });
-    await this.record(user, 'goods_receipt.updated', id, { fields: Object.keys(dto) });
-    return this.get(user.tenantId, id);
-  }
-
-  /** Writes the stock. Batches are created (or matched) here. */
-  async post(user: AuthUser, id: string, scope: BranchScope = 'all') {
-    await this.dataSource.transaction((manager) => this.postIn(manager, user, id, scope));
-    const receipt = await this.get(user.tenantId, id);
-    await this.record(user, 'goods_receipt.posted', id, { number: receipt.number });
-    return receipt;
-  }
-
   /** The goods go into stock, inside the caller's transaction. Gives the lines with their batches. */
-  async postIn(manager: EntityManager, user: AuthUser, id: string, scope: BranchScope = 'all') {
-    const receipt = await this.find(manager, user.tenantId, id, scope, true);
+  async postIn(manager: EntityManager, user: AuthUser, id: string) {
+    const receipt = await manager.findOneOrFail(GoodsReceipt, { where: { id, tenantId: user.tenantId }, lock: { mode: 'pessimistic_write' } });
     if (receipt.status !== ReceiptStatus.DRAFT) throw InventoryErrors.receiptNotDraft(receipt.number, receipt.status);
-    await this.locations.assertActiveLocation(user.tenantId, receipt.locationId); // may have been deactivated since
+    await this.locations.assertActiveLocation(user.tenantId, receipt.locationId);
 
     const lines = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id }, order: { lineNumber: 'ASC' } });
     for (const line of lines) {
       const dto = toIncoming(line);
-      const product = await this.stock.checkIncomingLine(user.tenantId, dto); // product may have changed since the draft
+      const product = await this.stock.checkIncomingLine(user.tenantId, dto);
       line.batchId = (await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto))?.id ?? null;
     }
     await manager.save(lines);
@@ -176,51 +105,7 @@ export class ReceiptsService {
     return { receipt, lines };
   }
 
-  /** A draft is simply cancelled; a posted receipt writes a reversal for each of its movements. */
-  async void(user: AuthUser, id: string, reason: string | undefined, scope: BranchScope = 'all') {
-    await this.dataSource.transaction(async (manager) => {
-      const receipt = await this.find(manager, user.tenantId, id, scope, true);
-      if (receipt.status === ReceiptStatus.VOIDED) throw InventoryErrors.receiptAlreadyVoided(receipt.number);
-
-      if (receipt.status === ReceiptStatus.POSTED) {
-        const movements = await manager.find(StockMovement, {
-          where: { tenantId: user.tenantId, sourceType: SOURCE, sourceId: id, type: MovementType.RECEIPT },
-        });
-        await this.stock.apply(
-          manager,
-          user,
-          movements.map((m) => ({
-            productId: m.productId,
-            locationId: m.locationId,
-            batchId: m.batchId,
-            quantity: -m.quantity,
-            type: MovementType.REVERSAL,
-            sourceType: SOURCE,
-            sourceId: id,
-            reversesMovementId: m.id,
-            note: reason ?? null,
-          })),
-          { onShort: ({ needed, available }) => InventoryErrors.voidWouldGoNegative(receipt.number, needed - available) },
-        );
-        const lines = await manager.find(GoodsReceiptLine, { where: { tenantId: user.tenantId, receiptId: id } });
-        for (const l of byProduct(lines)) if (l.unitCost !== null) await tookBackAt(manager, user.tenantId, l.productId, l.quantity, l.unitCost);
-      }
-      Object.assign(receipt, { status: ReceiptStatus.VOIDED, voidedBy: user.userId, voidedAt: new Date(), voidReason: reason ?? null });
-      await manager.save(receipt);
-    });
-    const receipt = await this.get(user.tenantId, id);
-    await this.record(user, 'goods_receipt.voided', id, { number: receipt.number, reason });
-    return receipt;
-  }
-
   // ================================================================ helpers
-
-  /** In scope, optionally locked for the rest of the transaction. */
-  private async find(manager: EntityManager, tenantId: string, id: string, scope: BranchScope, lock = false) {
-    const receipt = await manager.findOne(GoodsReceipt, { where: { id, tenantId }, ...(lock && { lock: { mode: 'pessimistic_write' as const } }) });
-    if (!receipt || (scope !== 'all' && !scope.includes(receipt.branchId))) throw InventoryErrors.receiptNotFound();
-    return receipt;
-  }
 
   private async checkLines(tenantId: string, lines: IncomingLineDto[]) {
     for (const line of lines) await this.stock.checkIncomingLine(tenantId, line);

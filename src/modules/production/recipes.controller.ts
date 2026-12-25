@@ -41,7 +41,7 @@ export class RecipesController {
   @ApiOperation({ summary: 'What making a quantity of this product needs, and whether it is there' })
   async needs(@CurrentUser() user: AuthUser, @Param('productId', ParseUUIDPipe) productId: string, @Query() q: NeedsQuery) {
     const mine = await this.access.getAccess(user.tenantId, user.userId);
-    const scope = mine.get('production.record') ?? mine.get('handovers.make') ?? (await this.access.requireScope(user, 'production.record'));
+    const scope = mine.get('production.record') ?? (await this.access.requireScope(user, 'production.record'));
     if (q.locationId) await this.locations.assertActiveLocation(user.tenantId, q.locationId, scope);
     return this.recipes.needs(user, productId, q.quantity ?? 0, q.locationId);
   }

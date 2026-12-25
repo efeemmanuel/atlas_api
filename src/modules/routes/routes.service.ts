@@ -15,7 +15,6 @@ import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
 import { todayIn } from '../billing/days';
 import { LocationsService } from '../locations/locations.service';
-import { SettingsService } from '../settings/settings.service';
 import { Provision, Shipment } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { Point, TrafficService } from '../tracking/traffic.service';
@@ -68,7 +67,6 @@ export class RoutesService {
     private readonly vehicles: VehiclesService,
     private readonly locations: LocationsService,
     private readonly traffic: TrafficService,
-    private readonly settings: SettingsService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
   ) {}
@@ -422,11 +420,9 @@ export class RoutesService {
   /** The vehicle leaves with everything on it. */
   async dispatch(user: AuthUser, id: string, scope: BranchScope) {
     const { today } = await this.clock(user.tenantId);
-    await this.settings.assertNoCheckRequired(user.tenantId, 'checkShipmentLoading');
     await this.db.transaction(async (m) => {
       const { route, aboard } = await this.open(m, user.tenantId, id, scope);
       if (route.day !== today) throw RouteErrors.notToday(route.number, route.day);
-      if (aboard.some((s) => s.transferId)) await this.settings.assertNoCheckRequired(user.tenantId, 'checkTransferDispatch');
       await this.lock(m, user.tenantId, aboard.map((s) => s.id));
       for (const s of aboard) await this.shipments.dispatchIn(m, user, s.id, undefined, scope);
     });

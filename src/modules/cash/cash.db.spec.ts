@@ -53,7 +53,7 @@ describe('Cash on delivery (real database)', () => {
     musa = await d('Musa Bello'); emeka = await d('Emeka Obi'); bike = await v('KJA-1'); van = await v('KJA-2'); tolu = await c('Mama Tolu Cakes'); shop = await c('Ade Shoes');
     const audit: any = { record: async () => undefined }, sequences = new SequencesService(db), modules: any = { isModuleEnabled: async (t: string, k: string) => !!(await repo(TenantModule).findOneBy({ tenantId: t, moduleKey: k, enabled: true })) };
     const crew: any = { get: async (_t: string, id: string) => ({ id, fullName: 'x', registrationNumber: 'x' }), assertAssignable: async () => undefined, markOnTrip: async () => undefined, markAvailable: async () => undefined };
-    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), {} as any, {} as any, crew, crew, {} as any, {} as any,
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), {} as any, crew, crew, {} as any, {} as any,
       { ...modules, getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }) } as any, sequences, audit, ...([] as unknown as [any]));
     // Two at one door would be a different story; here only money matters.
     Object.assign(shipments, { assertFree: async () => undefined, freeCrew: async () => undefined, tellFollower: async () => undefined });

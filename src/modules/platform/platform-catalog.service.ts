@@ -10,7 +10,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { findModel, modelFeatures, MODELS, MODULES, OLD_PACKS, PackKey, PACKS } from '../settings/catalog';
+import { findModel, modelFeatures, MODELS, MODULES, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
@@ -206,20 +206,20 @@ export class PlatformCatalogService implements OnModuleInit {
 
   async onModuleInit() {
     await this.db.query(`UPDATE tenant_setups SET models = ARRAY[model], model = NULL WHERE model IS NOT NULL`);
-    await this.forget('purchasing');
+    for (const key of ['purchasing', 'counts', 'stock_records', 'transfers', 'ai_orders', 'ai_paperwork']) await this.forget(key);
     await this.cameLater('routes', 'shipments');
     await this.cameLater('hires', 'fleet');
     await this.cameLater('cash', 'shipments');
     await this.threePacks();
     // Businesses from before packs existed: a setup that keeps what they have.
-    const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(
-      `SELECT t.id AS "tenantId", o.sector_preset::text AS preset,
+    const old: { tenantId: string; on: string[] }[] = await this.db.query(
+      `SELECT t.id AS "tenantId",
               coalesce((SELECT array_agg(m.module_key::text) FROM tenant_modules m WHERE m.tenant_id = t.id AND m.enabled), '{}') AS on
-         FROM tenants t LEFT JOIN organisation_settings o ON o.tenant_id = t.id
+         FROM tenants t
         WHERE NOT EXISTS (SELECT 1 FROM tenant_setups s WHERE s.tenant_id = t.id)`,
     );
-    for (const { tenantId, preset, on } of old) {
-      const packs = await this.packs.findBy({ key: In(OLD_PACKS.find((p) => p.preset === preset)?.now ?? []) });
+    for (const { tenantId, on } of old) {
+      const packs = await this.packs.findBy({ key: In(packsFor(on)) });
       const features = keepOn(on, { packs: packs.map((p) => p.features), plan: null, own: {} });
       await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), models: [], planId: null, features, limits: {} });
     }
@@ -235,7 +235,7 @@ export class PlatformCatalogService implements OnModuleInit {
       await m.query(`SELECT pg_advisory_xact_lock(hashtext('three-packs'))`); // two servers may start together
       if (!(await m.exists(SectorPack, { where: { key: Not(IsNull()) } }))) {
         // These were part of others until now, so everybody keeps them: businesses, and what plans allow.
-        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', ''], ['stock_records', 'inventory']];
+        const split: [added: string, of: string][] = [['analytics', 'reports'], ['assistant', 'reports'], ['warnings', 'reports'], ['plans', '']];
         for (const [added, of] of split) {
           await m.query(`UPDATE plans SET features = array_append(features, $1) WHERE ($2 = '' OR $2 = ANY(features)) AND NOT $1 = ANY(features)`, [added, of]);
           await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT t.id, $1, true FROM tenants t WHERE $2 = '' OR EXISTS (SELECT 1 FROM tenant_modules x WHERE x.tenant_id = t.id AND x.module_key = $2 AND x.enabled) ON CONFLICT (tenant_id, module_key) DO NOTHING`, [added, of]);
@@ -248,7 +248,7 @@ export class PlatformCatalogService implements OnModuleInit {
       const others = await m.find(SectorPack, { where: { key: IsNull() } });
       if (!others.length) return;
       const ids = new Map((await m.find(SectorPack, { where: { key: Not(IsNull()) } })).map((p) => [p.key!, p.id]));
-      const now = new Map(others.map((p) => [p.id, packsFor(p).map((k) => ids.get(k)!)]));
+      const now = new Map(others.map((p) => [p.id, packsFor(p.features).map((k) => ids.get(k)!)]));
       const setups = (await m.find(TenantSetup)).filter((s) => s.packIds.some((id) => now.has(id)));
       for (const s of setups) {
         const packIds = [...new Set(s.packIds.flatMap((id) => now.get(id) ?? [id]))];
@@ -271,10 +271,8 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 }
 
-/** Which of the three stand in for a pack from before: by name for the four Atlas came with, else by what it held. */
-function packsFor({ name, features }: SectorPack): PackKey[] {
-  const known = OLD_PACKS.find((o) => o.name === name)?.now;
-  if (known) return known;
+/** Which of the three stand in for a pack from before, by what it held. */
+function packsFor(features: string[]): PackKey[] {
   const has = (...keys: string[]) => keys.some((k) => features.includes(k));
   const base: PackKey[] = [...(has('fleet', 'shipments') ? ['logistics' as const] : []), ...(has('products', 'inventory', 'orders', 'production') ? ['supply_chain' as const] : [])];
   return base.length && has('reports') ? [...base, 'analytics'] : base;

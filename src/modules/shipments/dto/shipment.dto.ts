@@ -14,7 +14,7 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
 const date = { strict: true };
 
 export class ShipmentLineDto {
-  @ApiProperty({ description: 'An order line or transfer line id' }) @IsUUID()
+  @ApiProperty({ description: 'An order line id' }) @IsUUID()
   sourceLineId: string;
 
   @ApiProperty({ example: 20 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' })
@@ -22,11 +22,8 @@ export class ShipmentLineDto {
 }
 
 export class CreateShipmentDto {
-  @ApiPropertyOptional({ description: 'Exactly one of orderId / transferId' }) @IsOptional() @IsUUID()
-  orderId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  transferId?: string;
+  @ApiProperty() @IsUUID()
+  orderId: string;
 
   @ApiPropertyOptional({ type: [ShipmentLineDto], description: 'Defaults to everything left to ship' })
   @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShipmentLineDto)
@@ -333,9 +330,6 @@ export class ListShipmentsQuery {
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   orderId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  transferId?: string;
 
   @ApiPropertyOptional({ description: 'Open shipments past their delivery window' })
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()

@@ -202,23 +202,18 @@ describe('Invoices and payments (real database)', () => {
 
   describe('cost prices', () => {
     const cost = async (p: Product) => (await repo(Product).findOneByOrFail({ id: p.id })).costPrice;
-    const buy = async (lines: any[]) => { const r = await receipts.create(amaka, { locationId: store.id, lines } as any); await receipts.post(amaka, r.id); return r; };
+    const buy = (lines: any[]) => receipts.cameIn(amaka, { locationId: store.id, lines } as any);
 
-    it('is the average of what is in stock, and a voided receipt leaves it again', async () => {
+    it('is the average of what is in stock', async () => {
       await buy([{ productId: oil.id, quantity: 10, unitCost: 100 }]);
-      const dear = await buy([{ productId: oil.id, quantity: 20, unitCost: 150 }, { productId: oil.id, quantity: 10, unitCost: 210 }]);
+      await buy([{ productId: oil.id, quantity: 20, unitCost: 150 }, { productId: oil.id, quantity: 10, unitCost: 210 }]);
       expect(await cost(oil)).toBe(152.5); // (1,000 + 3,000 + 2,100) / 40
       await buy([{ productId: oil.id, quantity: 5 }]); // cost not known
       expect(await cost(oil)).toBe(152.5);
-      await receipts.void(amaka, dear.id, 'Wrong supplier');
-      expect(await cost(oil)).toBeGreaterThan(90);
-      expect(await cost(oil)).toBeLessThan(125);
     });
 
-    it('stays on a draft changed by somebody who may not see it', async () => {
-      const r = await receipts.create(amaka, { locationId: store.id, lines: [{ productId: oil.id, quantity: 10, unitCost: 100 }] } as any);
-      expect((await receipts.update({ ...bisi, hidden: ['costs'] }, r.id, { lines: [{ productId: oil.id, quantity: 12, unitCost: 1 }] } as any)).lines).toMatchObject([{ quantity: 12, unitCost: 100 }]);
-      expect((await receipts.update(amaka, r.id, { lines: [{ productId: oil.id, quantity: 12, unitCost: null }] } as any)).lines).toMatchObject([{ unitCost: null }]);
+    it('is left out for somebody who may not see it', async () => {
+      expect((await receipts.cameIn({ ...bisi, hidden: ['costs'] } as any, { locationId: store.id, lines: [{ productId: oil.id, quantity: 12, unitCost: 1 }] } as any)).lines).toMatchObject([{ quantity: 12, unitCost: null }]);
     });
 
     it('opening stock can bring its cost', async () => {

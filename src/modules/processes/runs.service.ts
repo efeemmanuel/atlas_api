@@ -27,13 +27,10 @@ import { namesOf, othersCan, othersCanApprove, ProcessesService } from './proces
 
 const MINUTE = 60_000;
 /** Where each kind of record lives, who may see it, and the lines to plan the goods from. */
-const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string]; only?: string }> = {
+const RECORDS: Record<LinkType, { table: string; permission: string; module: string; branches: string[]; lines?: [table: string, key: string, quantity: string] }> = {
   order: { table: 'orders', permission: 'orders.view', module: 'orders', branches: ['branch_id'], lines: ['order_lines', 'order_id', 'quantity'] },
   shipment: { table: 'shipments', permission: 'shipments.view', module: 'shipments', branches: ['branch_id'], lines: ['shipment_lines', 'shipment_id', 'quantity_planned'] },
-  transfer: { table: 'transfers', permission: 'transfers.view', module: 'transfers', branches: ['source_branch_id', 'destination_branch_id'], lines: ['transfer_lines', 'transfer_id', 'quantity_requested'] },
-  goods_receipt: { table: 'goods_receipts', permission: 'inventory.view', module: 'stock_records', branches: ['branch_id'] },
   production: { table: 'production_receipts', permission: 'production.view', module: 'production', branches: ['branch_id'] },
-  handover: { table: 'handovers', permission: 'handovers.make', module: 'production', branches: ['branch_id'], only: `stage::text = 'production'` },
 };
 /** Not ended: planned for later, or running. */
 const ACTIVE = `r.status IN ('planned','running')`;
@@ -185,7 +182,7 @@ export class RunsService {
       location: run.locationId ? { id: run.locationId, name: place[0]?.name ?? null } : null,
       vehicles: { planned: run.plannedVehicles, actual: actual.vehicles },
       hasGoods: run.hasGoods, counting: goods,
-      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, received: 0, left: 0, delivered: 0 }), ...(goods && !goods.flow && { made: null, received: null, left: null, delivered: null }), productId: g.productId, name: g.name })),
+      goods: run.goods.map((g) => ({ ...g, planned: hides ? null : g.planned, ...(actual.goods.find((a) => a.productId === g.productId && (g.productId || a.name === g.name)) ?? { made: 0, left: 0, delivered: 0 }), ...(goods && !goods.flow && { made: null, left: null, delivered: null }), productId: g.productId, name: g.name })),
       steps: steps.map((s) => ({
         id: s.id, name: s.name, help: s.help, minutes: s.minutes, doneWhen: s.doneWhen, needsCheck: s.needsCheck, goods: s.goods, shared: s.shared, status: s.status, plannedAt: s.plannedAt, startedAt: s.startedAt, doneAt: s.doneAt,
         doneBy: name(s.doneBy), automatic: s.automatic, problem: s.problem, problemAt: s.problemAt,
@@ -193,7 +190,7 @@ export class RunsService {
         /** Checking your own step is only possible when nobody else can. */
         mayCheck: s.status === 'checking' && (s.doneBy !== user.userId || lone),
       })),
-      /** What drives for it: linked, or of a linked order or transfer. */
+      /** What drives for it: linked, or of a linked order. */
       shipments,
       links: links.map((l) => ({ id: l.id, recordType: l.recordType, recordId: l.recordId, label: l.label })),
       history: events.map((e) => ({ id: e.id, kind: e.kind, about: e.about, note: (hides && e.kind === 'changed') || (goods && !goods.flow && e.kind === 'approved') ? null : e.note, by: name(e.actorId), at: e.at })),
@@ -389,7 +386,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) return { data: [] };
     const data = await this.db.query(
-      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ${r.only ?? 'true'} AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
+      `SELECT id, number, status FROM ${r.table} WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($2)`).join(' OR ')}) AND status::text NOT IN ('cancelled','voided') AND number ILIKE $3 ORDER BY created_at DESC LIMIT ${q.limit}`,
       [user.tenantId, scope === 'all' ? null : scope, `%${(q.q ?? '').replace(/[\\%_]/g, (c) => `\\${c}`)}%`],
     );
     return { data };
@@ -401,7 +398,7 @@ export class RunsService {
     const scope = (await this.access.getAccess(user.tenantId, user.userId)).get(r.permission);
     if (!scope || !(await this.settings.isModuleEnabled(user.tenantId, r.module))) throw ProcessErrors.recordNotFound();
     const [row] = await this.db.query(
-      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ${r.only ?? 'true'} AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
+      `SELECT number FROM ${r.table} WHERE id = $1 AND tenant_id = $2 AND ($3::uuid[] IS NULL OR ${r.branches.map((b) => `${b} = ANY($3)`).join(' OR ')})`,
       [l.recordId, user.tenantId, scope === 'all' ? null : scope],
     );
     if (!row) throw ProcessErrors.recordNotFound();
@@ -415,9 +412,9 @@ export class RunsService {
     if (rows.length !== planned.size) throw ProcessErrors.productNotFound();
     return rows.map((r) => ({ productId: r.id, name: r.name, unit: r.unit, planned: planned.get(r.id)! }));
   }
-  /** Planned goods come from the first linked order, shipment or transfer, so an order and its shipment don't count twice. */
+  /** Planned goods come from the first linked order or shipment, so an order and its shipment don't count twice. */
   private async goodsFrom(tenantId: string, links: LinkDto[]): Promise<PlannedGoods[]> {
-    const type = (['order', 'transfer', 'shipment'] as const).find((t) => links.some((l) => l.recordType === t));
+    const type = (['order', 'shipment'] as const).find((t) => links.some((l) => l.recordType === t));
     if (!type) return [];
     const [table, key, quantity] = RECORDS[type].lines!;
     const ids = links.filter((l) => l.recordType === type).map((l) => l.recordId);

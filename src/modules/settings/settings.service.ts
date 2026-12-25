@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
-import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry, modelNames } from './catalog';
+import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, dependentsOf, findCountry, modelNames } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { extrasOf, SCENE_PACKS, THEMES } from './extras';
@@ -26,7 +26,6 @@ import { SettingsErrors } from './settings.errors';
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 
-const NO_RECORDS = { checkProduction: false, checkTransferDispatch: false, checkTransferReceive: false, checkShipmentLoading: false, lossReports: false } as const;
 
 @Injectable()
 export class SettingsService {
@@ -175,17 +174,7 @@ export class SettingsService {
 
   /** The business's yes/no rules, with defaults for keys added after it registered. */
   async getOperational(tenantId: string): Promise<OperationalSettings> {
-    const rules = { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
-    // Handovers and loss reports are separate stock records: without those nothing may wait for one.
-    return (await this.isModuleEnabled(tenantId, 'stock_records')) ? rules : { ...rules, ...NO_RECORDS };
-  }
-
-  /**
-   * Refuses a direct route when the business requires a maker-checker handover for that step.
-   * The handover itself calls the services' *In methods, which don't come through here.
-   */
-  async assertNoCheckRequired(tenantId: string, step: 'checkProduction' | 'checkTransferDispatch' | 'checkTransferReceive' | 'checkShipmentLoading') {
-    if ((await this.getOperational(tenantId))[step]) throw SettingsErrors.checkRequired();
+    return { ...DEFAULT_OPERATIONAL_SETTINGS, ...(await this.getOrganisation(tenantId)).settings };
   }
 
   /** Used by ModuleGuard on routes marked @RequireModule(). */
@@ -193,20 +182,9 @@ export class SettingsService {
     return (await this.enabledModules(tenantId)).has(key);
   }
 
-  /** Stock changed in one step is only for a business that has no processes and no separate stock records: there others count and approve. */
+  /** Stock changed in one step is only for a business that has no processes: there others count and approve. */
   async assertPlainStock(tenantId: string) {
-    for (const key of ['plans', 'stock_records']) if (await this.isModuleEnabled(tenantId, key)) throw SettingsErrors.notPlainStock();
-  }
-
-  /** Where one person alone may not change stock: counts go through Stock counts (when on), and with loss reports on everything else is reported first. */
-  async assertMayAdjustAlone(tenantId: string, adjustmentType: string) {
-    if (adjustmentType === 'count' && (await this.isModuleEnabled(tenantId, 'counts'))) throw SettingsErrors.useStockCounts();
-    if ((await this.getOperational(tenantId)).lossReports) throw SettingsErrors.reportLoss();
-  }
-
-  /** With loss reports on, whoever recorded goods coming in can't take them out again alone. */
-  async assertSomebodyElseVoids(user: AuthUser, recordedBy: (string | null | undefined)[]) {
-    if (recordedBy.includes(user.userId) && (await this.getOperational(user.tenantId)).lossReports) throw SettingsErrors.somebodyElseVoids();
+    if (await this.isModuleEnabled(tenantId, 'plans')) throw SettingsErrors.notPlainStock();
   }
 
   // ----------------------------------------------------------------- helpers
@@ -248,7 +226,6 @@ export class SettingsService {
       dateFormat: c.dateFormat,
       language: 'en',
       address: {},
-      sectorPreset: SectorPreset.CUSTOM,
       // A signature works from the first day; a code needs an SMS service, which a new business hasn't connected yet.
       settings: { ...DEFAULT_OPERATIONAL_SETTINGS, proofMethod: 'signature' },
     };

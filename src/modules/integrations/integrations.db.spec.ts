@@ -205,7 +205,7 @@ describe('Integrations (real database, providers faked)', () => {
     expect(await ai.ask(T, 'Reply OK', { system: 'Be brief' })).toEqual({ text: 'OK', provider: 'anthropic', model: 'claude-sonnet-5-6' });
     const r = lastRequest();
     expect(r.headers['x-api-key']).toBe('sk-ant-test');
-    expect(JSON.parse(r.body as string)).toMatchObject({ model: 'claude-sonnet-5-6', system: 'Be brief', messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply OK' }] }] });
+    expect(JSON.parse(r.body as string)).toMatchObject({ model: 'claude-sonnet-5-6', system: 'Be brief', messages: [{ role: 'user', content: 'Reply OK' }] });
 
     await golive('openai', { settings: { model: 'gpt-5' }, secrets: { apiKey: 'sk-openai' } });
     reply({ choices: [{ message: { content: 'OK' } }] });

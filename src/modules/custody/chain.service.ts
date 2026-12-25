@@ -1,20 +1,20 @@
 /**
  * ChainService: tamper evidence for custody records.
  *
- * Each confirmed handover and each delivery custody record is linked into a per-business chain:
+ * Each delivery custody record is linked into a per-business chain:
  *   hash = SHA-256(previous hash + the record's content as canonical JSON)
  * verify() rebuilds every hash from the records as they are now. A record edited directly in the
  * database no longer matches its hash, and everything after it is flagged too.
  *
  * Links are written inside the same transaction as the record, under a per-business advisory lock,
- * so two handovers confirmed at once can't both take the same place in the chain.
+ * so two deliveries confirmed at once can't both take the same place in the chain.
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
 import { EntityManager, Repository } from 'typeorm';
 import { CustodyRecord } from '../pod/pod.entity';
-import { ChainLink, Handover } from './handover.entity';
+import { ChainLink } from './chain.entity';
 
 const GENESIS = '0'.repeat(64);
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -32,18 +32,6 @@ export function canonical(value: unknown): string {
 
 /** What is fingerprinted for each kind of record (only facts that must never change). */
 export const fingerprintOf = {
-  handover: (h: Handover) => ({
-    id: h.id,
-    stage: h.stage,
-    sourceId: h.sourceId,
-    resultId: h.resultId,
-    lines: h.lines.map((l) => ({ key: l.key, productId: l.productId, agreed: l.agreed ?? null })),
-    makerId: h.makerId,
-    checkerId: h.checkerId,
-    // Only where there is one, so older fingerprints stay as they are.
-    ...(h.supervisorId && { supervisorId: h.supervisorId, supervisorNote: h.supervisorNote }),
-    confirmedAt: h.confirmedAt,
-  }),
   custody_record: (c: CustodyRecord) => ({
     id: c.id,
     shipmentId: c.shipmentId,
@@ -62,7 +50,7 @@ export class ChainService {
   constructor(@InjectRepository(ChainLink) private readonly links: Repository<ChainLink>) {}
 
   /** Adds the record to the business's chain. Call inside the transaction that saves the record. */
-  async append(manager: EntityManager, tenantId: string, type: ChainRecordType, record: Handover | CustodyRecord) {
+  async append(manager: EntityManager, tenantId: string, type: ChainRecordType, record: CustodyRecord) {
     await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`custody_chain:${tenantId}`]);
     const last = await manager.findOne(ChainLink, { where: { tenantId }, order: { seq: 'DESC' } });
     const prevHash = last?.hash ?? GENESIS;
@@ -73,21 +61,18 @@ export class ChainService {
   /** Rebuilds every hash from today's records. ok = nothing was changed or removed. */
   async verify(tenantId: string) {
     const links = await this.links.find({ where: { tenantId }, order: { seq: 'ASC' } });
-    const handoverIds = links.filter((l) => l.recordType === 'handover').map((l) => l.recordId);
     const custodyIds = links.filter((l) => l.recordType === 'custody_record').map((l) => l.recordId);
-    const m = this.links.manager;
-    const [handovers, custody] = await Promise.all([
-      handoverIds.length ? m.findByIds(Handover, handoverIds) : [],
-      custodyIds.length ? m.findByIds(CustodyRecord, custodyIds) : [],
-    ]);
-    const records = new Map<string, Handover | CustodyRecord>([...handovers, ...custody].map((r) => [r.id, r]));
+    const custody = custodyIds.length ? await this.links.manager.findByIds(CustodyRecord, custodyIds) : [];
+    const records = new Map<string, CustodyRecord>(custody.map((r) => [r.id, r]));
 
     const problems: { seq: number; recordType: string; recordId: string; problem: string }[] = [];
     let prev = GENESIS;
     for (const link of links) {
       const record = records.get(link.recordId);
       if (link.prevHash !== prev) problems.push({ seq: link.seq, recordType: link.recordType, recordId: link.recordId, problem: 'chain broken (a link was removed or reordered)' });
-      if (!record) {
+      if (!(link.recordType in fingerprintOf)) {
+        // A kind of record Atlas no longer keeps: its place in the chain is checked above, its content can't be.
+      } else if (!record) {
         problems.push({ seq: link.seq, recordType: link.recordType, recordId: link.recordId, problem: 'record missing' });
       } else {
         const expected = sha256(link.prevHash + canonical((fingerprintOf[link.recordType as ChainRecordType] as (r: unknown) => unknown)(record)));

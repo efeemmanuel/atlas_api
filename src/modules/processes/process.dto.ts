@@ -116,7 +116,7 @@ export class EstimateDto {
   @ApiPropertyOptional() @IsOptional() @ValidateIf(given) @IsDay()
   dueOn?: string | null;
 
-  @ApiPropertyOptional({ type: [GoodsDto], description: 'Left out: taken from the linked order, shipment or transfer' })
+  @ApiPropertyOptional({ type: [GoodsDto], description: 'Left out: taken from the linked order or shipment' })
   @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => GoodsDto)
   goods?: GoodsDto[];
 

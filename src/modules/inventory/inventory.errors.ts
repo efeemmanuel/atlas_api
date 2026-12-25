@@ -45,28 +45,14 @@ export const InventoryErrors = {
 
   batchNotFound: () => new NotFoundException({ code: 'BATCH_NOT_FOUND', message: 'Batch not found.' }),
 
-  receiptNotFound: () => new NotFoundException({ code: 'RECEIPT_NOT_FOUND', message: 'Goods receipt not found.' }),
-
   receiptNotDraft: (number: string, status: string) =>
     new ConflictException({ code: 'RECEIPT_NOT_DRAFT', message: `${number} is already ${status} and can't be edited.` }),
 
-  receiptAlreadyVoided: (number: string) => new ConflictException({ code: 'RECEIPT_ALREADY_VOIDED', message: `${number} was already voided.` }),
-
-  voidWouldGoNegative: (number: string, short: number) =>
-    new UnprocessableEntityException({
-      code: 'VOID_WOULD_GO_NEGATIVE',
-      message: `Can't void ${number}: ${qty(short)} of its units have already left the warehouse.`,
-    }),
-
   receivedInFuture: () => new BadRequestException({ code: 'RECEIVED_DATE_INVALID', message: "The received date can't be in the future." }),
-
-  adjustmentNotFound: () => new NotFoundException({ code: 'ADJUSTMENT_NOT_FOUND', message: 'Stock adjustment not found.' }),
 
   reasonRequired: () => new BadRequestException({ code: 'ADJUSTMENT_REASON_REQUIRED', message: 'Choose a reason for this adjustment.' }),
 
   reasonNotFound: () => new NotFoundException({ code: 'ADJUSTMENT_REASON_NOT_FOUND', message: 'Adjustment reason not found.' }),
-
-  reasonNameTaken: (name: string) => new ConflictException({ code: 'ADJUSTMENT_REASON_NAME_TAKEN', message: `A reason named ${name} already exists.` }),
 
   countedRequired: () =>
     new BadRequestException({ code: 'COUNTED_QUANTITY_REQUIRED', message: 'A count needs the counted quantity on every line.' }),

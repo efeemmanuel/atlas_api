@@ -17,7 +17,7 @@ import { addDays, minus, plus, todayIn, totals } from '../billing/days';
 import { BranchesService } from '../branches/branches.service';
 import { MessagingService } from '../integrations/senders.service';
 import { NoticesService } from '../notices/notices.service';
-import { Order, OrderLine, OrderStatus } from '../orders/order.entity';
+import { Order } from '../orders/order.entity';
 import { PartnersService } from '../partners/partners.service';
 import { InvoiceSettings, SalesInvoice, SalesInvoiceLine, SalesPayment } from './invoice.entity';
 import { InvoiceErrors } from './invoices.errors';

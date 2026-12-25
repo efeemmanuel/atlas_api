@@ -24,12 +24,12 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 21;
+export const PERMISSIONS_VERSION = 22;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
-  { key: 'settings.manage', area: 'Settings', name: 'Change business settings', description: 'Edit the business name, contacts, currency, time zone and which steps need a second count.', module: null },
-  { key: 'settings.lists', area: 'Settings', name: 'Manage reason lists', description: 'Add and edit the reasons people pick from: stock adjustments and vehicle document types.', module: null, from: ['settings.manage'] },
+  { key: 'settings.manage', area: 'Settings', name: 'Change business settings', description: 'Edit the business name, contacts, currency, time zone, and the rules for deliveries, trips and prices.', module: null },
+  { key: 'settings.lists', area: 'Settings', name: 'Manage lists', description: 'Add and edit the lists people pick from, such as vehicle document types.', module: null, from: ['settings.manage'] },
   { key: 'appearance.manage', area: 'Settings', name: 'Change the look of the app', description: 'Pick the theme, brand colour, logo, 3D and animations for everyone in the business.', module: null, from: ['settings.manage'] },
   { key: 'files.upload', area: 'Settings', name: 'Upload files', description: 'Attach photos, receipts and documents.', module: null },
 
@@ -70,7 +70,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'private.customers', area: 'Private details', name: "See customers' and suppliers' phones and emails", description: 'Without this they show as dots on every screen and in every file, also on orders and deliveries.', module: null, since: 3, fromAny: ['partners.view', 'orders.view', 'shipments.view', 'chain.view'] },
   { key: 'private.staff', area: 'Private details', name: "See staff and drivers' phones and emails", description: 'Without this they show as dots, emergency contacts too. People always see their own.', module: null, since: 3, fromAny: ['employees.view', 'drivers.view', 'shipments.view', 'locations.view', 'tasks.manage'] },
   { key: 'private.numbers', area: 'Private details', name: 'See licence, tax and document numbers', description: "Driver's licences, tax numbers of customers and suppliers, and vehicle papers. Expiry dates always show.", module: null, since: 3, fromAny: ['partners.view', 'drivers.view', 'vehicles.view'] },
-  { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'Prices on orders, their totals, and order value on the dashboard and in analytics. Needed for writing orders.', module: null, since: 3, fromAny: ['orders.view', 'orders.create', 'orders.edit', 'dashboard.view', 'analytics.view', 'ai.orders'] },
+  { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'Prices on orders, their totals, and order value on the dashboard and in analytics. Needed for writing orders.', module: null, since: 3, fromAny: ['orders.view', 'orders.create', 'orders.edit', 'dashboard.view', 'analytics.view'] },
   { key: 'private.costs', area: 'Private details', name: 'See what goods cost the business', description: 'Cost prices of products, and so the profit on each sale. Nobody gets this by themselves.', module: null, since: 10 },
   { key: 'private.servicing', area: 'Private details', name: 'See what servicing cost', description: 'The cost of each service and repair on a vehicle.', module: 'fleet', since: 3, fromAny: ['vehicles.view', 'vehicles.maintenance'] },
 
@@ -130,34 +130,15 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the customer can't give the code. It needs a reason, and the customer and the owners are told.", module: 'shipments', since: 8, needs: ['shipments.view'] },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', module: 'shipments', from: ['pod.record'] },
 
-  { key: 'transfers.view', area: 'Transfers', name: 'View transfers', description: 'See stock moving between warehouses.', module: 'transfers' },
-  { key: 'transfers.create', area: 'Transfers', name: 'Create and edit transfers', description: 'Plan stock moves between warehouses.', module: 'transfers' },
-  { key: 'transfers.confirm', area: 'Transfers', name: 'Confirm transfers', description: 'Approve a transfer so it can be sent.', module: 'transfers', from: ['transfers.create'] },
-  { key: 'transfers.dispatch', area: 'Transfers', name: 'Send transfers out', description: 'Record stock leaving for another warehouse.', module: 'transfers' },
-  { key: 'transfers.receive', area: 'Transfers', name: 'Receive transfers', description: 'Record what arrived, and any shortage or damage.', module: 'transfers' },
-  { key: 'transfers.cancel', area: 'Transfers', name: 'Cancel transfers', description: 'Stop a transfer that will not go ahead.', module: 'transfers', from: ['transfers.create'] },
-  { key: 'transfers.export', area: 'Transfers', name: 'Save transfers to a file', description: 'Download transfers as an Excel or CSV file. Each download is recorded.', module: 'transfers', since: 3, needs: ['transfers.view'] },
 
-  { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches, goods receipts and the stock ledger.', module: 'inventory' },
+  { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches and the stock ledger.', module: 'inventory' },
   { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
-  { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'stock_records', from: ['inventory.receive'] },
   { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'inventory' },
-  { key: 'losses.confirm', area: 'Inventory', name: 'Confirm damage and losses', description: 'Look at the goods somebody else reported as damaged, missing or found, and say whether it is true.', module: 'stock_records', since: 8, from: ['inventory.adjust'] },
-  { key: 'losses.approve', area: 'Inventory', name: 'Approve damage and losses', description: 'Decide whether reported damage, losses and finds change the stock. Never about your own report. Can be limited to people from outside the branch.', module: 'stock_records', since: 8, needs: ['inventory.view'] },
   { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },
   { key: 'inventory.recall', area: 'Inventory', name: 'Recall batches', description: 'Block a batch and see everywhere it went.', module: 'inventory', from: ['inventory.adjust'] },
-  { key: 'inventory.verify', area: 'Inventory', name: 'Check the stock ledger', description: 'Run the check that stock levels match every recorded movement.', module: 'inventory', from: ['inventory.adjust'] },
-  { key: 'inventory.export', area: 'Inventory', name: 'Save stock levels and goods receipts to a file', description: 'Download stock levels and goods receipts as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 3, needs: ['inventory.view'] },
+  { key: 'inventory.export', area: 'Inventory', name: 'Save stock levels to a file', description: 'Download stock levels as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 3, needs: ['inventory.view'] },
 
-  { key: 'counts.view', area: 'Stock counts', name: 'View stock counts', description: 'See every stock count, what was counted and what was put right.', module: 'counts', since: 5, from: ['inventory.view'] },
-  { key: 'counts.fill', area: 'Stock counts', name: 'Count stock', description: 'Fill in the sheet and send it for approval. Stock does not change until somebody else approves it.', module: 'counts', since: 5, from: ['inventory.adjust'] },
-  { key: 'counts.start', area: 'Stock counts', name: 'Start stock counts', description: 'Choose the warehouse, what to count and who counts it, and cancel a count.', module: 'counts', since: 5, from: ['inventory.adjust'], needs: ['counts.view', 'locations.view'] },
-  { key: 'counts.approve', area: 'Stock counts', name: 'Approve stock counts', description: 'Put the stock right after a count, or ask for a recount. Never for a count of your own. Line managers decide about their own people without this.', module: 'counts', since: 5, from: ['inventory.adjust'], needs: ['counts.view'] },
-  { key: 'counts.export', area: 'Stock counts', name: 'Save stock counts to a file', description: 'Download stock counts as an Excel or CSV file. Each download is recorded.', module: 'counts', since: 5, from: ['inventory.export'], needs: ['counts.view'] },
 
-  { key: 'handovers.make', area: 'Chain of custody', name: 'Start handovers', description: 'Start a handover and enter the first count.', module: 'stock_records' },
-  { key: 'handovers.check', area: 'Chain of custody', name: 'Check handovers', description: 'Enter the second, blind count.', module: 'stock_records' },
-  { key: 'handovers.decide', area: 'Chain of custody', name: 'Settle counts that differ', description: 'Count the goods yourself when two people keep getting different figures. Your count decides, and the owners are told. Also have somebody else picked to check, or cancel such a handover.', module: 'stock_records', since: 7 },
   { key: 'chain.view', area: 'Chain of custody', name: 'View chain of custody', description: 'See where all goods are and what is missing (Goods matching), who held them at each step, and check that no record was changed.', module: 'inventory' },
   { key: 'chain.export', area: 'Chain of custody', name: 'Save goods matching to a file', description: 'Download where all goods are, and what is missing, as an Excel or CSV file. Each download is recorded.', module: 'inventory', since: 6, from: ['inventory.export'], needs: ['chain.view'] },
 
@@ -222,9 +203,7 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'ai.ask', area: 'AI', name: 'Ask Atlas', description: 'Ask questions about the business in plain words. Answers hold only what this role may see anyway. With an AI connected, the question and the figures behind the answer go to it.', module: 'assistant', since: 13, from: ['analytics.view'] },
   { key: 'warnings.view', area: 'AI', name: 'See early warnings', description: 'What Atlas noticed in the records: losses that keep happening, rising costs, money never charged. Only the ones whose figures this role may see.', module: 'warnings', since: 13, from: ['analytics.view'] },
-  { key: 'warnings.manage', area: 'AI', name: 'Close early warnings', description: 'Write what was found and close a warning, or let Atlas look again.', module: 'warnings', since: 13, from: ['analytics.view', 'losses.approve'], needs: ['warnings.view'] },
-  { key: 'ai.orders', area: 'AI', name: 'Use AI orders', description: 'Turn customer messages into draft orders with AI.', module: 'ai_orders', from: ['ai.use'], needs: ['private.prices'] },
-  { key: 'ai.paperwork', area: 'AI', name: 'Use AI paperwork', description: 'Read waybills, invoices and receipts with AI.', module: 'ai_paperwork', from: ['ai.use'] },
+  { key: 'warnings.manage', area: 'AI', name: 'Close early warnings', description: 'Write what was found and close a warning, or let Atlas look again.', module: 'warnings', since: 13, from: ['analytics.view'], needs: ['warnings.view'] },
 
   { key: 'tasks.view', area: 'Tasks', name: "View everyone's tasks", description: 'See the tasks of everyone in your branches. Your own are always shown.', module: null },
   { key: 'tasks.manage', area: 'Tasks', name: 'Add and give tasks', description: 'Create tasks, give them to people and change them.', module: null },
@@ -252,7 +231,7 @@ export const findPermission = (key: string) => PERMISSIONS.find((p) => p.key ===
 
 /** What kind of thing it lets a person do: the headings inside each area of a role. */
 export type PermissionLevel = 'see' | 'change' | 'approve' | 'file';
-const APPROVES = ['orders.confirm', 'transfers.confirm', 'handovers.check', 'handovers.decide', 'inventory.verify', 'processes.approve', 'processes.open', 'processes.close', 'leave.approve', 'counts.approve', 'losses.confirm', 'losses.approve', 'orders.discount', 'recipes.approve'];
+const APPROVES = ['orders.confirm', 'processes.approve', 'processes.open', 'processes.close', 'leave.approve', 'orders.discount', 'recipes.approve'];
 export const levelOf = (key: string): PermissionLevel =>
   /\.(export|import)$/.test(key) ? 'file' : APPROVES.includes(key) ? 'approve' : key.startsWith('private.') || /\.(view|all|sales|deliveries|costs|stock|ask)$/.test(key) ? 'see' : 'change';
 

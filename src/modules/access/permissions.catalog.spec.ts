@@ -12,9 +12,9 @@ describe('permission list', () => {
   });
 
   it('roles made before the list was split keep what they could do, but analytics must be given', () => {
-    const now = upgradePermissions(['shipments.view', 'shipments.manage', 'reports.view', 'ai.use'], 0);
-    expect(now).toEqual(expect.arrayContaining(['shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'dashboard.view', 'reports.export', 'ai.orders', 'ai.paperwork']));
-    for (const k of ['ai.use', 'analytics.view', 'orders.view', 'employees.import']) expect(now).not.toContain(k);
+    const now = upgradePermissions(['shipments.view', 'shipments.manage', 'reports.view', 'ai.use', 'counts.approve'], 0);
+    expect(now).toEqual(expect.arrayContaining(['shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'dashboard.view', 'reports.export']));
+    for (const k of ['ai.use', 'counts.approve', 'analytics.view', 'orders.view', 'employees.import']) expect(now).not.toContain(k);
   });
 
   it('hiding private details takes nothing from a role that could see them, and saving to files must be given', () => {

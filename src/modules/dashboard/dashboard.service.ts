@@ -4,7 +4,7 @@
  *   - Only the branches in the user's reports.view scope (or the one branch asked for).
  *   - A card for a module that is off is left out (null), so the screen hides it.
  *   - "Period" figures (orders, deliveries, costs, on-time) use from–to; "now" figures (active
- *     shipments, stock, fleet, alerts, waiting handovers) are the current state.
+ *     shipments, stock, fleet, alerts) are the current state.
  *   - Each card carries `link`: the existing list route with filters, for click-through.
  *
  * Plain SQL counts; no caching yet.
@@ -90,16 +90,14 @@ export class DashboardService {
     const args = { tenantId, branches, from, to };
     const filter = q.branchId ? `&branchId=${q.branchId}` : '';
 
-    const [orders, shipments, fleet, stock, transfers, costs, onTime, alerts, handovers, activity, start] = await Promise.all([
+    const [orders, shipments, fleet, stock, costs, onTime, alerts, activity, start] = await Promise.all([
       on.has('orders') && cards.orders !== false ? this.orders(args) : null,
       on.has('shipments') ? this.shipments(args) : null,
       on.has('fleet') ? this.fleet(args) : null,
       on.has('inventory') ? this.stock(args) : null,
-      on.has('transfers') ? this.transfers(args) : null,
       on.has('costs') && cards.costs !== false ? this.costs(args) : null,
       on.has('shipments') && cards.onTime !== false ? this.onTime(args) : null,
       on.has('alerts') ? this.alerts(args) : null,
-      on.has('stock_records') ? this.handovers(args) : null,
       this.activity(tenantId, userId, scope),
       this.start(tenantId, on, can),
     ]);
@@ -111,11 +109,9 @@ export class DashboardService {
       shipments: link('/shipments?', shipments),
       fleet: link('/vehicles?', fleet),
       stock: link('/stock?', stock),
-      transfers: link('/transfers?status=dispatched', transfers),
       costs: link('/delivery-costs/report?', costs),
       onTime: link('/reports/on-time?', onTime),
       alerts: link('/notifications?', alerts),
-      handovers: link('/handovers?mine=true', handovers),
       activity,
       start,
     };
@@ -242,17 +238,6 @@ export class DashboardService {
     return { byLocation, lowStock: low, inTransit: transit };
   }
 
-  private async transfers({ tenantId, branches }: Args) {
-    const waiting = await this.q(
-      `SELECT t.id, t.number, t.dispatched_at AS "dispatchedAt", sl.name AS "from", dl.name AS "to"
-         FROM transfers t JOIN locations sl ON sl.id = t.source_location_id JOIN locations dl ON dl.id = t.destination_location_id
-        WHERE t.tenant_id = $1 AND t.status = 'dispatched' AND ($2::uuid[] IS NULL OR t.destination_branch_id = ANY($2))
-        ORDER BY t.dispatched_at LIMIT 20`,
-      [tenantId, branches],
-    );
-    return { waitingToReceive: waiting.length, oldest: waiting };
-  }
-
   private async costs({ tenantId, branches, from, to }: Args) {
     const [r] = await this.q(
       `SELECT coalesce(sum(c.amount), 0)::float AS total, count(DISTINCT c.shipment_id) FILTER (WHERE s.status = 'delivered')::int AS deliveries,
@@ -306,17 +291,6 @@ export class DashboardService {
       [tenantId, branches],
     );
     return { open: rows.reduce((t, r) => t + r.n, 0), byRule: Object.fromEntries(rows.map((r) => [r.rule, r.n])) };
-  }
-
-  private async handovers({ tenantId, branches, from, to }: Args) {
-    const [r] = await this.q(
-      `SELECT count(*) FILTER (WHERE status IN ('awaiting_check','recount','needs_supervisor'))::int AS waiting,
-              count(*) FILTER (WHERE status IN ('recount','needs_supervisor'))::int AS recount,
-              count(*) FILTER (WHERE status = 'confirmed' AND round > 1 AND confirmed_at::date BETWEEN $3 AND $4)::int AS confirmed_after_recount
-         FROM handovers WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2))`,
-      [tenantId, branches, from, to],
-    );
-    return { waiting: r.waiting, inRecount: r.recount, confirmedAfterRecount: r.confirmed_after_recount };
   }
 
   /** Last 20 changes (sign-ins and questions to Ask Atlas, which are private, left out). Branch-scoped users see only their own actions (audit lines carry no branch). */

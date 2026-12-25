@@ -54,9 +54,6 @@ export const MEASURES = all({
   unvalued: { sum: `coalesce(sum(t.quantity) FILTER (WHERE t.kind IN ('flow.missing', 'goods.short', 'flow.damaged', 'goods.written_off') AND p.cost_price IS NULL), 0)::float8`, part: 'stock', feature: 'inventory', needs: [COSTS] },
   /** More material used than the recipes say; below zero is less. */
   extraMaterials: { sum: worth('material.difference'), part: 'stock', feature: 'production', needs: [COSTS] },
-  counts: { sum: of('count', 'handover', 'handover.recounted', 'handover.settled'), part: 'stock', feature: 'inventory' },
-  /** Two people counted differently at first. */
-  countsDiffered: { sum: of('count', 'handover.recounted', 'handover.settled'), part: 'stock', feature: 'inventory' },
 });
 export type MeasureKey = keyof typeof MEASURES;
 export const MEASURE_KEYS = Object.keys(MEASURES) as MeasureKey[];

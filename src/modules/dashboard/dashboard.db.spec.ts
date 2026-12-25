@@ -90,8 +90,6 @@ describe('Dashboard and reports (real database)', () => {
     expect(d.orders.perBranch).toEqual(expect.arrayContaining([expect.objectContaining({ branch: 'Lagos', orders: 2, value: 80000 }), expect.objectContaining({ branch: 'Abuja', orders: 1, value: 20000 })]));
     expect(d.shipments).toMatchObject({ active: 2, onTheRoad: 1, pending: 1, failed: 1, deliveredInPeriod: 4 });
     expect(d.stock).toBeNull(); // inventory off
-    expect(d.transfers).toBeNull();
-    expect(d.handovers).toBeNull();
     expect(d.alerts).toMatchObject({ open: 2 });
     expect(d.activity).toHaveLength(2);
     expect(d.activity.map((a: any) => `${a.actor} ${a.did}`).sort()).toEqual(['Ada Okafor confirmed the order', 'Ngozi Eze dispatched the shipment']);

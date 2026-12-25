@@ -19,7 +19,7 @@ export enum TaskPriority {
 }
 
 /** Records a task can point at. */
-export const TASK_RECORD_TYPES = ['order', 'shipment', 'transfer', 'partner', 'vehicle', 'driver', 'goods_receipt', 'product'] as const;
+export const TASK_RECORD_TYPES = ['order', 'shipment', 'partner', 'vehicle', 'driver', 'product'] as const;
 export type TaskRecordType = (typeof TASK_RECORD_TYPES)[number];
 
 @Entity('tasks')

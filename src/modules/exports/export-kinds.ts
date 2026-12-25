@@ -2,7 +2,7 @@
 import { CostReportQuery } from '../costs/dto/cost.dto';
 import { ListDriversQuery } from '../drivers/dto/driver.dto';
 import { ListEmployeesQuery } from '../employees/dto/employee.dto';
-import { ListReceiptsQuery, StockQuery } from '../inventory/dto/inventory.dto';
+import { StockQuery } from '../inventory/dto/inventory.dto';
 import { ListLocationsQuery } from '../locations/dto/location.dto';
 import { ListOrdersQuery } from '../orders/dto/order.dto';
 import { ListRunsQuery } from '../processes/process.dto';
@@ -11,14 +11,13 @@ import { ListInvoicesQuery } from '../invoices/invoices.dto';
 import { ListPartnersQuery } from '../partners/dto/partner.dto';
 import { ListProductsQuery } from '../products/dto/product.dto';
 import { ListShipmentsQuery } from '../shipments/dto/shipment.dto';
-import { ListTransfersQuery } from '../transfers/dto/transfer.dto';
 import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { MeasureKey } from '../analytics/measures';
 import { ListCollectionsQuery } from '../cash/cash.dto';
 import { ListHiresQuery } from '../hires/hires.dto';
 import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'cash', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'stock', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'cash', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -54,7 +53,7 @@ const place = (a: Row | null) => (a ? [a.line1, a.line2, a.city, a.state].filter
 const FIGURES = ([
   ['Orders', 'orders'], ['Cancelled orders', 'cancelled'], ['Units sold', 'units'], ['Order value', 'orderValue'], ['Discounts', 'discounts'], ['Invoiced', 'invoiced'], ['Paid', 'paid'], ['Cost of goods', 'goodsCost'], ['Profit on goods', 'profit'],
   ['Delivered', 'delivered'], ['Late', 'late'], ['Failed deliveries', 'failed'], ['Delivery costs', 'deliveryCosts'], ['Charged for deliveries', 'deliveryIncome'], ['Profit on deliveries', 'deliveryProfit'], ['Litres of fuel', 'fuel'], ['Hours waiting at customers', 'waitingHours'], ['Vehicle service', 'service'],
-  ['Made', 'made'], ['Bought', 'bought'], ['Missing', 'missing'], ['Worth of missing', 'missingValue'], ['Lost, cost unknown', 'unvalued'], ['Damaged', 'damaged'], ['Worth of damaged', 'damagedValue'], ['Found', 'found'], ['Worth of found', 'foundValue'], ['Material above the recipe', 'extraMaterials'], ['Counts by two people', 'counts'], ['Counted differently', 'countsDiffered'],
+  ['Made', 'made'], ['Bought', 'bought'], ['Missing', 'missing'], ['Worth of missing', 'missingValue'], ['Lost, cost unknown', 'unvalued'], ['Damaged', 'damaged'], ['Worth of damaged', 'damagedValue'], ['Found', 'found'], ['Worth of found', 'foundValue'], ['Material above the recipe', 'extraMaterials'],
 ] satisfies [string, MeasureKey][]).map(([heading, key]) => secret(heading, key));
 
 const partner: Pick<ExportKind, 'area' | 'query' | 'names' | 'columns'> = {
@@ -108,17 +107,9 @@ export const KINDS: Record<ExportName, ExportKind> = {
       number('Expected', 'expected'), number('Counted', 'counted'), number('Difference', 'gap'), text('Counted by', 'countedBy'), day('Counted on', 'countedAt'), text('Approved by', 'approvedBy'), day('Approved on', 'approvedAt'), number('Times counted', 'times'),
       text('Reason', 'reason'), text('Who pays', (r) => (r.payer === 'business' ? 'The business' : words(r.payer))), text('Name of who pays', 'payerName'), number('Amount to pay', 'payAmount'), day('Paid on', 'paidAt')],
   },
-  transfers: {
-    title: 'Transfers', area: 'transfers', module: 'transfers', query: ListTransfersQuery, names: { locations: ['sourceLocationId', 'destinationLocationId'] },
-    columns: [text('Number', 'number'), text('From', (r, n) => n('locations', r.sourceLocationId)), text('To', (r, n) => n('locations', r.destinationLocationId)), status(), day('Made', 'createdAt'), day('Expected', 'expectedArrivalAt'), day('Sent', 'dispatchedAt'), day('Received', 'receivedAt'), text('Note', 'note')],
-  },
   stock: {
     title: 'Stock levels', area: 'inventory', module: 'inventory', query: StockQuery,
     columns: [text('SKU', 'sku'), text('Product', 'productName'), text('Unit', 'unitCode'), text('Warehouse', 'locationName'), text('Batch', 'batchNumber'), day('Expires', 'expiresAt'), number('On hand', 'onHand'), number('Reserved', 'reserved'), number('Available', 'available'), number('Reorder level', 'reorderLevel'), yes('Low stock', 'lowStock'), yes('Recalled', 'recalled')],
-  },
-  'goods-receipts': {
-    title: 'Goods receipts', area: 'inventory', module: 'stock_records', query: ListReceiptsQuery, names: { locations: ['locationId'], partners: ['supplierPartnerId'] },
-    columns: [text('Number', 'number'), day('Received', 'receivedAt'), text('Warehouse', (r, n) => n('locations', r.locationId)), text('Supplier', (r, n) => n('partners', r.supplierPartnerId)), text('Reference', 'reference'), status(), text('Note', 'note')],
   },
   drivers: {
     title: 'Drivers', area: 'drivers', module: 'fleet', query: ListDriversQuery, names: { branches: ['branchId'] },

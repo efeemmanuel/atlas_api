@@ -2,7 +2,7 @@
  * Shipment routes (signed in, under /api/v1). Every route needs the "Shipments" module on.
  * Only shipments leaving from branches in your scope are visible.
  *
- *   GET  /shipments?status=&branchId=&driverId=&orderId=&transferId=&late=true&from=&to=   shipments.view
+ *   GET  /shipments?status=&branchId=&driverId=&orderId=&late=true&from=&to=   shipments.view
  *   POST /shipments                    from an order or a transfer           shipments.manage
  *   GET  /deliveries?day=              one day, everything in a row       shipments.view
  *   POST /deliveries                   without an order or stock            shipments.manage
@@ -20,7 +20,6 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { SettingsService } from '../settings/settings.service';
 import {
   AssignShipmentDto, ChangeTruckDto, SendOrderDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateDeliveryDto, UpdateShipmentDto,
@@ -42,7 +41,6 @@ export class ShipmentsController {
     private readonly shipments: ShipmentsService,
     private readonly deliveries: DeliveriesService,
     private readonly access: AccessService,
-    private readonly settings: SettingsService,
     private readonly jobs: JobsService,
   ) {}
 
@@ -129,7 +127,7 @@ export class ShipmentsController {
 
   @Post('shipments')
   @RequirePermission(MANAGE)
-  @ApiOperation({ summary: 'Create a draft from a confirmed order or transfer (lines default to everything left to ship)' })
+  @ApiOperation({ summary: 'Create a draft from a confirmed order (lines default to everything left to ship)' })
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateShipmentDto) {
     return this.shipments.create(user, dto, await this.scope(user));
   }
@@ -175,9 +173,8 @@ export class ShipmentsController {
   @Post('shipments/:id/dispatch')
   @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Goods leave: stock out (orders) or transfer dispatched; driver and vehicle on trip' })
+  @ApiOperation({ summary: 'Goods leave: stock out (orders); driver and vehicle on trip' })
   async dispatch(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DispatchShipmentDto) {
-    await this.settings.assertNoCheckRequired(user.tenantId, 'checkShipmentLoading');
     return this.shipments.dispatch(user, id, dto.lines, await this.scope(user, 'shipments.dispatch'));
   }
 

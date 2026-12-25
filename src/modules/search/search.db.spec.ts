@@ -14,7 +14,6 @@ import { ProductionReceipt } from '../production/production-receipt.entity';
 import { Product } from '../products/entities/product.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { Shipment } from '../shipments/shipment.entity';
-import { Transfer } from '../transfers/transfer.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { PER_KIND, SearchService } from './search.service';
 
@@ -33,9 +32,9 @@ describe('Search (real database)', () => {
   const find = async (q: string) => (await service.search(user, q)).data.map((h) => `${h.type}:${h.title}`);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_search', [TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProcessRun, ProductionReceipt, Product, Shipment, SalesInvoice, Route, Transfer, Vehicle]);
+    db = await openTestDb('atlas_test_search', [TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProcessRun, ProductionReceipt, Product, Shipment, SalesInvoice, Route, Vehicle]);
     service = new SearchService(db, { getAccess: async () => granted } as any);
-    for (const key of ['orders', 'customers', 'products', 'locations', 'inventory', 'production', 'transfers', 'shipments', 'fleet']) {
+    for (const key of ['orders', 'customers', 'products', 'locations', 'inventory', 'production', 'shipments', 'fleet']) {
       await db.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) VALUES ($1, $2, true)`, [T, key]);
     }
     const order = (tenantId: string, n: number, branchId: string) =>
@@ -45,7 +44,6 @@ describe('Search (real database)', () => {
       { tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', isCustomer: true, isSupplier: true, phone: '+2348030000001' },
       { tenantId: T, code: 'SUP-1', name: 'Ngozi Farms', isCustomer: false, isSupplier: true },
     ] as any);
-    await db.getRepository(Transfer).save({ tenantId: T, number: 'TRF-00001', sourceLocationId: X, destinationLocationId: X, sourceBranchId: LAG, destinationBranchId: ABJ } as any);
   }, 30_000);
   afterAll(() => db.destroy());
 
@@ -72,13 +70,13 @@ describe('Search (real database)', () => {
     expect(await find('ngozi')).toEqual([]);
   });
 
-  it('keeps to the person’s branches; a transfer shows at both ends', async () => {
-    granted = new Map([['orders.view', [ABJ]], ['transfers.view', [ABJ]]]);
-    expect(await find('0000')).toEqual(['order:ORD-00007', 'transfer:TRF-00001']);
+  it('keeps to the person’s branches', async () => {
+    granted = new Map([['orders.view', [ABJ]]]);
+    expect(await find('0000')).toEqual(['order:ORD-00007']);
   });
 
   it('every kind runs together', async () => {
-    granted = all('orders.view', 'shipments.view', 'transfers.view', 'partners.view', 'products.view', 'locations.view', 'vehicles.view', 'drivers.view', 'inventory.view', 'production.view', 'employees.view');
-    expect((await find('00001')).sort()).toEqual(['customer:Mama Ngozi Stores', 'order:ORD-00001', 'transfer:TRF-00001']);
+    granted = all('orders.view', 'shipments.view', 'partners.view', 'products.view', 'locations.view', 'vehicles.view', 'drivers.view', 'inventory.view', 'production.view', 'employees.view');
+    expect((await find('00001')).sort()).toEqual(['customer:Mama Ngozi Stores', 'order:ORD-00001']);
   });
 });

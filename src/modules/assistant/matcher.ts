@@ -1,10 +1,10 @@
 /**
- * Matches what the AI read in a message to this business's own customers, products and addresses.
+ * Matches a name in a question to this business's own customers, products and branches.
  * Plain word matching, on our side: the AI never sees the business's records.
  *
  *   matched     SKU/code given exactly, the name exactly, or every word found in exactly one record
  *   uncertain   every word found in several records: up to 5 suggestions, nothing chosen
- *   unmatched   nothing has all the words: highlighted, never guessed (suggestions share a word)
+ *   unmatched   nothing has all the words:never guessed (suggestions share a word)
  */
 
 export type MatchStatus = 'matched' | 'uncertain' | 'unmatched';

@@ -3,7 +3,7 @@
  *
  *  - Sending a recipe makes a new version that waits. Somebody else approves it (an owner may approve their own); the one in use before is retired.
  *  - Making a product with a recipe takes its materials out of stock, first expiry first. Use that is further from the recipe than it allows needs a
- *    reason and is told to whoever approves recipes. With loss reports on, extra use can't hide a loss: what is over goes through a report.
+ *    reason and is told to whoever approves recipes.
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
@@ -16,7 +16,6 @@ import { round3, StockService, today } from '../inventory/stock.service';
 import { NoticesService } from '../notices/notices.service';
 import { Product } from '../products/entities/product.entity';
 import { ProductsService } from '../products/products.service';
-import { SettingsService } from '../settings/settings.service';
 import { ListRecipesQuery, SendRecipeDto } from './dto/recipe.dto';
 import { UsedMaterialDto } from './dto/production.dto';
 import { ProductionReceipt, UsedMaterial } from './production-receipt.entity';
@@ -32,7 +31,6 @@ export class RecipesService {
     private readonly db: DataSource,
     private readonly products: ProductsService,
     private readonly stock: StockService,
-    private readonly settings: SettingsService,
     private readonly access: AccessService,
     private readonly notices: NoticesService,
     private readonly audit: AuditService,
@@ -181,12 +179,11 @@ export class RecipesService {
   }
 
   /**
-   * What was really used, against the recipe. Strict refuses use that needs a reason or a report. After two people counted the goods it isn't:
+   * What was really used, against the recipe. Strict refuses use that needs a reason. After two people counted the goods it isn't:
    * their count stands, so it is only noted and told.
    */
   async used(m: EntityManager, tenantId: string, plan: MaterialPlan, given: UsedMaterialDto[] | undefined, strict: boolean): Promise<MaterialPlan> {
     if (given?.some((g) => !plan.lines.some((l) => l.productId === g.productId))) throw ProductionErrors.notOnRecipe();
-    const reports = strict && (await this.settings.getOperational(tenantId)).lossReports;
     const goods = given?.length ? await this.goods(m, tenantId, given.map((g) => g.productId)) : new Map<string, Product>();
     const lines: MaterialPlan['lines'] = [];
     for (const l of plan.lines) {
@@ -195,10 +192,7 @@ export class RecipesService {
       if (g && used > 0) await this.stock.assertQuantity(tenantId, goods.get(l.productId)!, used);
       const room = round3((l.expected * plan.recipe.allowance) / 100);
       const off = Math.abs(round3(used - l.expected)) > room;
-      if (off && strict) {
-        if (reports && used > l.expected) throw ProductionErrors.reportExtra(l.name, l.unitCode, round3(l.expected + room));
-        if (!g?.reason) throw ProductionErrors.reasonNeeded(l.name, l.expected, l.unitCode);
-      }
+      if (off && strict && !g?.reason) throw ProductionErrors.reasonNeeded(l.name, l.expected, l.unitCode);
       lines.push({ ...l, used, off, reason: g?.reason || null });
     }
     if (lines.every((l) => l.used === 0)) throw ProductionErrors.nothingUsed();

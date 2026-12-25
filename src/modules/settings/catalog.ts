@@ -18,15 +18,11 @@ export const MODULES: ModuleDef[] = [
   { key: 'products', name: 'Products', requires: [] },
   { key: 'locations', name: 'Warehouses', requires: [] },
   { key: 'inventory', name: 'Inventory', requires: ['products', 'locations'] },
-  { key: 'counts', name: 'Stock counts', requires: ['inventory'] },
-  // In no pack: a process counts goods in and out by itself. For a business that also wants these as records of their own.
-  { key: 'stock_records', name: 'Separate stock records', requires: ['inventory'] },
-  // In no pack either: a process moves goods between warehouses by itself.
-  { key: 'transfers', name: 'Separate transfers', requires: ['inventory'] },
   { key: 'customers', name: 'Customers', requires: [] },
   { key: 'orders', name: 'Orders', requires: ['customers', 'products'] },
   { key: 'invoices', name: 'Invoices and payments', requires: ['customers'] },
   { key: 'suppliers', name: 'Suppliers', requires: [] },
+  // In no pack: the Atlas team can give it to one business.
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'hires', name: 'Vehicles given out', requires: ['fleet'] },
@@ -40,10 +36,9 @@ export const MODULES: ModuleDef[] = [
   { key: 'analytics', name: 'Analytics and forecasts', requires: ['reports'] },
   { key: 'warnings', name: 'Early warnings', requires: [] },
   { key: 'alerts', name: 'Notifications', requires: [] },
+  // In no pack either, but a model can offer it.
   { key: 'staff', name: 'Staff management', requires: [] },
   { key: 'assistant', name: 'Ask Atlas', requires: ['analytics'] },
-  { key: 'ai_orders', name: 'AI order capture', requires: ['orders'] },
-  { key: 'ai_paperwork', name: 'AI paperwork reading', requires: [] },
 ];
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);
@@ -52,15 +47,6 @@ export const findModule = (key: string) => MODULES.find((m) => m.key === key);
 
 /** Modules that need `key` (switching `key` off is blocked while these are on). */
 export const dependentsOf = (key: string) => MODULES.filter((m) => m.requires.includes(key)).map((m) => m.key);
-
-/** Kept for businesses from before the packs. */
-export enum SectorPreset {
-  DISTRIBUTOR = 'distributor',
-  TRANSPORT = 'transport',
-  MANUFACTURER = 'manufacturer',
-  RETAILER = 'retailer',
-  CUSTOM = 'custom',
-}
 
 /**
  * The three sector packs. A business has Logistics, Supply chain, or both; Analytics goes on top of either.
@@ -175,16 +161,6 @@ export const findModel = (key: string | null | undefined) => MODELS.find((m) => 
 export const modelNames = (keys: string[] | null | undefined) => (keys ?? []).flatMap((k) => findModel(k)?.name ?? []);
 /** What a model starts with. */
 export const modelFeatures = (m: BusinessModel) => [...m.always, ...m.features.filter((f) => f.on).map((f) => f.key)];
-
-/**
- * There are only these three. Packs from before (these four, and any the Atlas team made) are taken away at the next start; this is what a business that had one of the four gets.
- */
-export const OLD_PACKS: { preset: SectorPreset; name: string; now: PackKey[] }[] = [
-  { preset: SectorPreset.DISTRIBUTOR, name: 'Distributor', now: ['logistics', 'supply_chain', 'analytics'] },
-  { preset: SectorPreset.TRANSPORT, name: 'Transport company', now: ['logistics', 'analytics'] },
-  { preset: SectorPreset.MANUFACTURER, name: 'Manufacturer', now: ['supply_chain', 'analytics'] },
-  { preset: SectorPreset.RETAILER, name: 'Retailer', now: ['supply_chain', 'analytics'] },
-];
 
 export interface CountryDef {
   code: string;

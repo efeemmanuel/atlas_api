@@ -406,7 +406,7 @@ describe('Platform admin', () => {
 
     it('every other pack goes, and its businesses move to the three', async () => {
       const save = (name: string, features: string[]) => db.getRepository(SectorPack).save({ name, features });
-      const [transport, cold, odd] = [await save('Transport company', ['fleet', 'invoices']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];
+      const [transport, cold, odd] = [await save('Transport company', ['fleet', 'reports']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];
       const plan = await catalog.createPlan(efe, { name: 'Old plan', price: 1, features: ['fleet', 'shipments', 'reports', 'analytics'] });
       const [a, b, c, own] = [await bringIn({ setup: { packIds: [transport.id], planId: plan.id } }), await bringIn({ setup: { packIds: [cold.id] } }), await bringIn({ setup: { packIds: [odd.id] } }), await bringIn({ setup: { packIds: [], features: { orders: true } } })];
       const had = await on(own.id);
@@ -443,11 +443,10 @@ describe('Platform admin', () => {
     it('a business from before packs existed keeps exactly what it had', async () => {
       const t = await bringIn();
       await db.getRepository(TenantSetup).delete({ tenantId: t.id });
-      await db.getRepository(OrganisationSettings).update({ tenantId: t.id }, { sectorPreset: 'transport' as any });
       await db.transaction((m) => settings.setModules(m, t.id, ['fleet', 'shipments', 'products'], null));
       await catalog.onModuleInit();
       const { setup } = await tenants.get(t.id);
-      expect(setup.packIds).toEqual([(await pack('Logistics')).id, (await pack('Analytics')).id]);
+      expect(setup.packIds).toEqual([(await pack('Logistics')).id, (await pack('Supply chain')).id]);
       await tenants.changeSetup(efe, t.id, setup); // worked out again from the setup: the same
       expect(await on(t.id)).toEqual(['fleet', 'products', 'shipments']);
     });

@@ -51,7 +51,7 @@ describe('Rented trucks and following a load (real database)', () => {
     const r = (e: any) => db.getRepository(e) as any;
     tracking = new TrackingService(db);
     followers = new FollowersService(db, tracking, settings, notices);
-    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), null as any, null as any, null as any, null as any, null as any, null as any, settings, null as any, { record: async () => undefined } as any, notices);
+    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), null as any, null as any, null as any, null as any, null as any, settings, null as any, { record: async () => undefined } as any, notices);
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => {

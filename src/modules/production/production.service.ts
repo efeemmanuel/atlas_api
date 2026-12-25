@@ -71,20 +71,9 @@ export class ProductionService {
     return record;
   }
 
-  /**
-   * Checks and posts inside the caller's transaction. Chain of custody calls this once the
-   * maker's and checker's counts agree.
-   */
-  async createIn(manager: EntityManager, user: AuthUser, dto: CreateProductionDto & { recipeId?: string | null }, scope: BranchScope = 'all') {
+  /** Checks and posts inside the caller's transaction: a process whose count was just approved. */
+  async createIn(manager: EntityManager, user: AuthUser, dto: CreateProductionDto, scope: BranchScope = 'all') {
     return this.postIn(manager, user, dto, await this.prepare(user, dto, scope), false);
-  }
-
-  /** Before a count starts: the materials typed with it are sound. Returns the recipe it follows, which stays the same until the goods are counted. */
-  async checkMaterials(user: AuthUser, dto: CreateProductionDto, scope: BranchScope): Promise<string | null> {
-    if (dto.materialsLocationId) await this.locations.assertActiveLocation(user.tenantId, dto.materialsLocationId, scope);
-    const plan = await this.recipes.plan(this.records.manager, user.tenantId, dto.productId, dto.quantity);
-    if (plan) await this.recipes.used(this.records.manager, user.tenantId, plan, dto.materials, true);
-    return plan?.recipe.id ?? null;
   }
 
   private async prepare(user: AuthUser, dto: CreateProductionDto, scope: BranchScope) {
@@ -98,12 +87,11 @@ export class ProductionService {
   private async postIn(
     manager: EntityManager,
     user: AuthUser,
-    dto: CreateProductionDto & { recipeId?: string | null },
+    dto: CreateProductionDto,
     { location, from, producedAt, product }: { location: { id: string; branchId: string }; from: { id: string; name: string }; producedAt: string; product: Product },
     strict: boolean,
   ) {
-    // A count that started without a recipe goes on without one.
-    const plan = dto.recipeId === null ? null : await this.recipes.plan(manager, user.tenantId, product.id, dto.quantity, dto.recipeId);
+    const plan = await this.recipes.plan(manager, user.tenantId, product.id, dto.quantity);
     const used = plan && (await this.recipes.used(manager, user.tenantId, plan, dto.materials, strict));
     const materials = used ? await this.hold(manager, user, used.lines, from) : [];
     const batch = await this.stock.resolveIncomingBatch(manager, user.tenantId, product, dto);

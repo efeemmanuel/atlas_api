@@ -5,7 +5,6 @@
 import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
-import { SectorPreset } from '../catalog';
 import { UPDATE_MOMENTS, UpdateMoment } from '../entities/organisation-settings.entity';
 import { SCENE_PACKS, THEMES } from '../extras';
 
@@ -49,20 +48,6 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
   @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;
   @ApiPropertyOptional({ example: 50 }) @IsOptional() @IsInt() @Min(1) @Max(500) returnKm?: number;
-  @ApiPropertyOptional({ description: 'Production receipts need a maker and a checker' }) @IsOptional() @IsBoolean() checkProduction?: boolean;
-  @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
-  @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;
-  @ApiPropertyOptional({ description: 'Shipment loading needs a maker and a checker' }) @IsOptional() @IsBoolean() checkShipmentLoading?: boolean;
-  @ApiPropertyOptional({ description: 'Nobody counts the same goods at two stages' }) @IsOptional() @IsBoolean() countStagesApart?: boolean;
-  @ApiPropertyOptional({ description: 'Atlas picks who checks a count, by chance' }) @IsOptional() @IsBoolean() pickChecker?: boolean;
-  @ApiPropertyOptional({ example: 30, description: 'Pick somebody else when the first has not counted after this many minutes' }) @IsOptional() @IsInt() @Min(5) @Max(1440) repickMinutes?: number;
-  @ApiPropertyOptional({ example: 2, description: 'A supervisor settles it after so many differences; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(2) supervisorAfter?: number;
-  @ApiPropertyOptional({ description: 'Damage, losses and finds are reported and approved by somebody else' }) @IsOptional() @IsBoolean() lossReports?: boolean;
-  @ApiPropertyOptional({ description: 'Reported damage needs a photo' }) @IsOptional() @IsBoolean() lossPhoto?: boolean;
-  @ApiPropertyOptional({ description: 'A second person confirms what is reported' }) @IsOptional() @IsBoolean() lossWitness?: boolean;
-  @ApiPropertyOptional({ description: 'Somebody from outside the branch approves it' }) @IsOptional() @IsBoolean() lossOutside?: boolean;
-  @ApiPropertyOptional({ example: 2, description: 'Surprise counts a month in each warehouse; 0 = none' }) @IsOptional() @IsInt() @Min(0) @Max(8) surpriseCounts?: number;
-  @ApiPropertyOptional({ example: 5, description: 'Products in each surprise count' }) @IsOptional() @IsInt() @Min(1) @Max(30) surpriseProducts?: number;
   @ApiPropertyOptional({ description: 'Selling below the price needs approval' }) @IsOptional() @IsBoolean() fixedPrices?: boolean;
   @ApiPropertyOptional({ description: "Deliveries need the code, sent only to the customer's saved number" }) @IsOptional() @IsBoolean() codeToCustomer?: boolean;
   @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;

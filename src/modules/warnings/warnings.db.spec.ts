@@ -16,7 +16,6 @@ import { User } from '../auth/entities/user.entity';
 import { addDays } from '../billing/days';
 import { Branch } from '../branches/entities/branch.entity';
 import { CostType, DeliveryCost } from '../costs/cost.entity';
-import { StockCount } from '../counts/count.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { DayTotal, RoadSpeed, TripFact } from '../facts/facts.entity';
 import { StockBalance, StockMovement } from '../inventory/entities/stock.entity';
@@ -26,7 +25,6 @@ import { Order, OrderLine } from '../orders/order.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { Product } from '../products/entities/product.entity';
-import { LossReport } from '../protection/protection.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
@@ -52,7 +50,7 @@ describe('Early warnings (real database)', () => {
   const keys = async () => (await w.list(user(), {})).data.map((x: any) => x.title);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, StockCount, LossReport, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook, EveningSummary, Shipment, ShipmentLine, ProcessVersion, Recipe, MessageTemplate, ...ROAD_ENTITIES, ...TRIP_ENTITIES]);
+    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook, EveningSummary, Shipment, ShipmentLine, ProcessVersion, Recipe, MessageTemplate, ...ROAD_ENTITIES, ...TRIP_ENTITIES]);
     for (const name of ['Eze Foods', 'Okoro Foods']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -73,7 +71,7 @@ describe('Early warnings (real database)', () => {
   beforeEach(async () => {
     told = [];
     rights = new Map([...['warnings.view', 'warnings.manage', 'chain.view', 'drivers.view', 'shipments.view', 'invoices.view', 'private.prices', 'analytics.view', 'inventory.view'].map((k) => [k, 'all'] as [string, any])]);
-    for (const e of [DayTotal, TripFact, StockMovement, StockCount, EarlyWarning, WarningLook, SalesInvoiceLine, SalesInvoice, SalesPayment, OrderLine, Order]) await repo(e).createQueryBuilder().delete().execute();
+    for (const e of [DayTotal, TripFact, StockMovement, EarlyWarning, WarningLook, SalesInvoiceLine, SalesInvoice, SalesPayment, OrderLine, Order]) await repo(e).createQueryBuilder().delete().execute();
   });
 
   it('nothing in the records, nothing to say', async () => {
@@ -98,7 +96,7 @@ describe('Early warnings (real database)', () => {
   it('goods taken out at night, whatever reason was written; approved ones and daytime are left alone', async () => {
     await taken(14);
     const approved = randomUUID();
-    await repo(StockCount).save({ tenantId: T, number: 'CNT-1', name: 'Friday', locationId: ikeja, branchId: LAGOS, status: 'approved', adjustmentId: approved, createdBy: OWNER });
+    await repo(ProcessCount).save({ tenantId: T, runId: randomUUID(), stepId: randomUUID(), kind: 'count', status: 'approved', locationId: ikeja, branchId: LAGOS, lines: [], recordType: 'stock_adjustment', recordId: approved });
     await taken(23, 1, { sourceId: approved });
     await w.look(T);
     expect(await keys()).toEqual([]);

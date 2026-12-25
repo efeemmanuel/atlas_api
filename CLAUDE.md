@@ -38,10 +38,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - One process for goods (`modules/processes/goods.*`): steps with `goods` ('in', 'count', 'move', 'out') are counted by one person and approved by another; the approved number is what the next step expects. Stock moves only on approval, through the
   ordinary receipts, transfers, shipments and adjustments, and `process_goods` is the book of one process (its sum always closes). Joined goods stay marked with where they came from and leave first. A draft is opened by somebody other than its author.
   `goods.view.ts` decides what one person sees: who only counts learns no number but their own until the process is closed. A new field with a number must be hidden there too (its test looks through the whole answer).
-- `stock_records` (in no pack) holds the separate receipts, adjustments, handovers and loss reports; with it off their rules don't count either (`getOperational`). Opening stock stays in `inventory`.
 - A process without goods to count (a process run in code) is a target, a start day, a finish day and the steps of a process. `plans.service.ts` works out days, stock, materials, loads and money from recipes, stock, `day_totals` and vehicles;
   each figure says where it comes from, null means not known or not for this person, and "not enough data yet" is said, never guessed. A planned run starts by itself on its day (`syncAll`). Ready-made processes need no approval, a change to one does.
-  "Goods made" and "goods received" finish a step only when every planned product is there in full.
+  "Goods made" finishes a step only when every planned product is there in full.
 - `processes/watch.service.ts` says what the past of a process says about this one (finish, slow steps, unusual loss, next batch) and adds closed ones up for Analytics. Fixed sums, no AI; at least three earlier ones or it says there is too little.
   Amounts come only when `counting.flow` is visible to the person, and Analytics counts closed processes only, so nobody who still counts blind learns a number.
 - `modules/templates`: the words of every email and SMS. Never write them in a service: a new message gets a line in `kinds.ts` (its fields, which it can't do without, and the words it starts with) and goes out with
@@ -55,20 +54,14 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never
   permissions, and what isn't finished goes back. `AwayService.tick` moves this every minute. Switching the module off hides it and deletes nothing.
-- `modules/counts` (module `counts`): stock counts. Whoever counted never approves (unless nobody else could); a line manager may approve without the permission. Stock changes only in `approve`, through
-  `AdjustmentsService.fromCount`, by counted minus `expected` (what the system said when that line was counted), so goods that move in between aren't lost. Never send system figures of a blind count to
-  whoever counts: `seesSystem` decides. While the module is on, a direct 'count' adjustment is refused (`assertCountsGoThroughApproval`).
 - `modules/matching`: the sum is in `matching.sql.ts` and nothing of it is stored. Anything new that moves goods must be added there, or its test (random movements, the sum must close) fails and
   screens say "not explained". Always give `tenant_id` in lookups there, or big businesses wait minutes.
-- `modules/custody`: goods move after two blind counts agree. Rules (settings): `countStagesApart` (nobody counts the same goods, `handovers.goods`, at two stages; no driver their own load), `pickChecker`
-  (random, hidden from the maker, `tick` picks again) and `supervisorAfter` (`settle`: a third count decides, owners are told). Every route that moves goods asks `assertNoCheckRequired`. Loosening the rules tells the owners.
-- `modules/protection` (rules in settings, all off at first): loss reports hold the goods until decided, photos are checked by fingerprint so none is used twice, and `surprise.service.ts` starts counts by chance.
-  Taking goods out of stock by hand asks `SettingsService.assertMayAdjustAlone`, voiding asks `assertSomebodyElseVoids`; anything new that lowers stock must ask too. Who may act: `access/holders.ts` (`outsidersOf` leaves out
-  the branch's own people, `ownersOf` are the last resort). `orders/discounts.service.ts` decides about prices below `products.price`; `partners/phones.service.ts` keeps codes on the old number for 24 hours after a change.
-  Loosening a rule, or doing without a code, tells the owners. Never say beforehand that a surprise count is coming.
+- `modules/custody` keeps the chain of delivery records (`chain.service.ts`: changing one later shows in `/chain/verify`) and the journey of goods (`chain-view.service.ts`). Counting by two people happens only inside a process.
+- `modules/protection` has two rules, both off at first: fixed prices and codes only to the customer's own phone. `orders/discounts.service.ts` decides about prices below `products.price`; `partners/phones.service.ts` keeps codes on the old number
+  for 24 hours after a change. Loosening a rule, or doing without a code, tells the owners. `ownersOf` in `access/holders.ts` finds them.
+- Receipts, transfers and adjustments are services without screens of their own: processes use them (`createIn`/`postIn`, `sendNow`/`receiveIn`, `fromCount`), and `/stock/came-in` and `/stock/put-right` for a business without processes.
 - Recipes (`modules/production/recipes.service.ts`): versions, approved by somebody else (an owner may approve their own); one in use and one waiting per product. Production takes the materials out of stock (`consumption`, the
-  batch that expires first goes first) in the same transaction as the goods made. Use outside the recipe's allowance needs a reason and is told; with loss reports on, extra use is refused. A handover keeps the recipe it
-  started with, and `materials` is hidden from the second counter. Recipes are trade secrets: no export, and who only records production gets amounts for one run (`GET /recipes/needs/:productId`).
+  batch that expires first goes first) in the same transaction as the goods made. Use outside the recipe's allowance needs a reason and is told. Recipes are trade secrets: no export, and who only records production gets amounts for one run (`GET /recipes/needs/:productId`).
 - `modules/invoices` (module `invoices`) is what customers owe the business; `modules/billing` is what businesses owe Atlas. An invoice takes prices from the order (locked, so nothing is invoiced twice), keeps what the goods cost
   (`unit_cost`), and is only cancelled; a payment covers the oldest invoices first and is only reversed (owners are told, also when the bank account changes). `toInvoice` finds what was delivered and never invoiced.
 - Cost prices (`inventory/cost-prices.ts`): `products.cost_price` is a moving average, changed in the same transaction that brings goods in or takes a receipt back. Anything new that brings in stock at a cost calls `cameInAt`.
@@ -110,7 +103,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - `platform/pack-requests.service.ts`: a business asks for another pack, the Atlas team approves with a price or refuses. An approved pack is an extra (`pack:logistics` in `limits.extras`): billed while the business has the pack, and not held back by its plan.
   Its starter roles are added, existing ones aren't touched.
 - Every module works alone. `shipments` needs no `fleet`: `POST /orders/:id/send` and `rider` on `POST /deliveries` take whoever carries it as a name with a phone or email. `@RequireModule('a', 'b')` means either is enough, and `/auth/me/permissions` leaves out those of modules that are off.
-- Stock changed by one person in one step (`/stock/came-in`, `/stock/put-right`, `/orders/:id/hand-over`) is refused where processes or separate stock records are on: there one counts and another approves.
+- Stock changed by one person in one step (`/stock/came-in`, `/stock/put-right`, `/orders/:id/hand-over`) is refused where processes are on: there one counts and another approves.
 - A vehicle is assigned to one driver, and a driver has one vehicle (`vehicles.assigned_driver_id`, `POST /vehicles/:id/driver`, read with `withAssigned`). That is the standing arrangement; a trip can still go to anybody.
 - `modules/hires` (module `hires`) is a vehicle given out for money, to a paying driver or a client. `hire_charges` holds one row per payment day, written when it comes (`tick`) or when somebody pays ahead; money is owed from that day on. The oldest is paid first; a payment is only
   taken back and a day only let off (`hires.forgive`), and the owners are told. `vehicles/given-out.ts` keeps others from retiring the vehicle, letting the driver go or giving it to another driver meanwhile. This money is not in invoices or the facts store: don't count it twice when it gets there.
@@ -119,7 +112,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   Anything taken back, corrected or let off is told to the owners. A price `fee_from` 'client' is not collected here: invoices to clients must take it, once.
 - `vehicles/on-the-road.ts` (`withNow`) says who is out now with which vehicle and for whom, from the shipments on the road; never stored.
 - Three sector packs (`PACKS` in `settings/catalog.ts`): Logistics, Supply chain, and Analytics on top of either (never alone). A new feature gets its module key, goes in the pack it belongs to, and never leans on a
-  module of another pack without checking that it is on. Production, stock counts, separate transfers, separate stock records and staff are in no pack: the Atlas team can still give them to one business.
+  module of another pack without checking that it is on. Production and staff are in no pack: the Atlas team can still give them to one business.
 - `modules/assistant` (Ask Atlas, module `assistant`, Analytics pack): the AI chooses lookups (`lookups.service.ts`) and words the answer; every number in it must be in what was looked up (`numbers.ts`), else only the tables are
   shown. Lookups use the asker's own rights, modules and branches, and never return phones, emails or addresses.
 - `modules/warnings` (module `warnings`, every pack): fixed rules, no AI. Each warning has an `area` (logistics, supply_chain, business) and shows only while that pack is on; those of the first two never point to an

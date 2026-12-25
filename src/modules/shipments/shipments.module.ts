@@ -8,7 +8,6 @@ import { InventoryModule } from '../inventory/inventory.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersModule } from '../orders/orders.module';
 import { SettingsModule } from '../settings/settings.module';
-import { TransfersModule } from '../transfers/transfers.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsController } from './shipments.controller';
@@ -26,7 +25,6 @@ import { ShipmentsService } from './shipments.service';
     InventoryModule,
     LocationsModule,
     OrdersModule,
-    TransfersModule,
     SettingsModule,
     SequencesModule,
   ],

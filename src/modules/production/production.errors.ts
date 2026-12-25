@@ -14,8 +14,6 @@ export const ProductionErrors = {
   notOnRecipe: () => new UnprocessableEntityException({ code: 'MATERIAL_NOT_ON_RECIPE', message: "One of these materials isn't on the recipe any more. Open the form again to see the recipe as it is now." }),
   nothingUsed: () => new BadRequestException({ code: 'MATERIALS_REQUIRED', message: 'Enter what was used.' }),
   reasonNeeded: (name: string, expected: number, unit: string) => new BadRequestException({ code: 'MATERIAL_REASON_REQUIRED', message: `The recipe says ${qty(expected)} ${unit} of ${name}. Say why it was different.` }),
-  reportExtra: (name: string, unit: string, most: number) =>
-    new ConflictException({ code: 'REPORT_LOSS', message: `At most ${qty(most)} ${unit} of ${name} belongs in this. Report what was lost or damaged on top of that under Damage & losses, so somebody else can look at it.` }),
 };
 
 export const RecipeErrors = {

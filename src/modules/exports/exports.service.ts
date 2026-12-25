@@ -18,7 +18,6 @@ import { CostsService } from '../costs/costs.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { DriversService } from '../drivers/drivers.service';
 import { EmployeesService } from '../employees/employees.service';
-import { ReceiptsService } from '../inventory/receipts.service';
 import { StockQueriesService } from '../inventory/stock-queries.service';
 import { RunsService } from '../processes/runs.service';
 import { WatchService } from '../processes/watch.service';
@@ -34,7 +33,6 @@ import { SettingsService } from '../settings/settings.service';
 import { SettingsErrors } from '../settings/settings.errors';
 import { findModule } from '../settings/catalog';
 import { ShipmentsService } from '../shipments/shipments.service';
-import { TransfersService } from '../transfers/transfers.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { Column, ExportName, KINDS, NameOf, NameTable } from './export-kinds';
 
@@ -64,9 +62,7 @@ export class ExportsService {
     private readonly locations: LocationsService,
     private readonly orders: OrdersService,
     private readonly shipments: ShipmentsService,
-    private readonly transfers: TransfersService,
     private readonly stock: StockQueriesService,
-    private readonly receipts: ReceiptsService,
     private readonly drivers: DriversService,
     private readonly vehicles: VehiclesService,
     private readonly employees: EmployeesService,
@@ -119,9 +115,7 @@ export class ExportsService {
       case 'locations': return this.locations.list(t, q, scope);
       case 'orders': return this.orders.list(t, hidden.includes('prices') ? { ...q, minTotal: undefined, maxTotal: undefined, sort: q.sort?.startsWith('total') ? 'newest' : q.sort } : q, scope);
       case 'shipments': return this.shipments.list(t, q, scope);
-      case 'transfers': return this.transfers.list(t, q, scope);
       case 'stock': return this.stock.stock(t, q, scope);
-      case 'goods-receipts': return this.receipts.list(t, q, scope);
       case 'drivers': return this.drivers.list(t, q, scope, hidden);
       case 'vehicles': return this.vehicles.list(t, q, scope);
       case 'delivery-costs': return all((await this.costs.report(t, q, scope)).data);
