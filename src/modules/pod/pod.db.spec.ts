@@ -3,6 +3,7 @@
  * emptied on every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
  * Shipments, orders and stock are the real services; drivers and vehicles are small stand-ins.
  */
+import { TRIP_ENTITIES } from '../trips/trip.entity';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
@@ -56,7 +57,7 @@ describe('Proof of delivery (real database)', () => {
   let lastCode = '';
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_pod', [
+    db = await openTestDb('atlas_test_pod', [...TRIP_ENTITIES, ...ROAD_ENTITIES, 
       ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);

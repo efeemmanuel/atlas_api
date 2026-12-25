@@ -1,4 +1,9 @@
 /** Early warnings against a real Postgres database (atlas_test_warnings): what the rules find, who sees it, and how it ends. */
+import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
+import { ROAD_ENTITIES } from '../road/road.entity';
+import { TRIP_ENTITIES } from '../trips/trip.entity';
+import { Recipe } from '../production/recipe.entity';
+import { EveningService, EveningSummary } from './evening.service';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
@@ -26,7 +31,8 @@ import { OrganisationSettings } from '../settings/entities/organisation-settings
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { ProcessCount, ProcessGoods } from '../processes/goods.entity';
-import { ProcessRun, ProcessRunStep } from '../processes/process.entity';
+import { MessageTemplate } from '../templates/template.entity';
+import { ProcessRun, ProcessRunStep, ProcessVersion } from '../processes/process.entity';
 import { EarlyWarning, WarningLook } from './warning.entity';
 import { WarningsService } from './warnings.service';
 
@@ -34,7 +40,7 @@ jest.setTimeout(60_000);
 const [LAGOS, KANO, KEEPER, OWNER, YETUNDE] = Array.from({ length: 5 }, () => randomUUID());
 
 describe('Early warnings (real database)', () => {
-  let db: DataSource, w: WarningsService, T: string, OTHER: string, ikeja: string, kano: string, rice: string, today: string, told: any[];
+  let db: DataSource, analytics: AnalyticsService, w: WarningsService, T: string, OTHER: string, ikeja: string, kano: string, rice: string, today: string, told: any[];
   let rights = new Map<string, any>();
   const repo = (e: any) => db.getRepository<any>(e);
   const user = (userId = OWNER) => ({ userId, tenantId: T, email: 'a@b.ng' }) as any;
@@ -46,14 +52,14 @@ describe('Early warnings (real database)', () => {
   const keys = async () => (await w.list(user(), {})).data.map((x: any) => x.title);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, StockCount, LossReport, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook]);
+    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, StockCount, LossReport, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook, EveningSummary, Shipment, ShipmentLine, ProcessVersion, Recipe, MessageTemplate, ...ROAD_ENTITIES, ...TRIP_ENTITIES]);
     for (const name of ['Eze Foods', 'Okoro Foods']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
       for (const moduleKey of ['warnings', 'analytics', 'reports', 'inventory', 'shipments', 'invoices', 'costs']) await repo(TenantModule).save({ tenantId: t.id, moduleKey, enabled: true });
       if (T) OTHER = t.id; else T = t.id;
     }
-    const analytics = new AnalyticsService(db);
+    analytics = new AnalyticsService(db);
     today = (await analytics.context(T, 'all', {})).today;
     await repo(User).save([{ id: OWNER, tenantId: T, fullName: 'Amaka Eze', email: 'amaka@x.ng', passwordHash: 'x' }, { id: KEEPER, tenantId: T, fullName: 'Ngozi Ade', email: 'ngozi@x.ng', passwordHash: 'x' }]);
     const role = await repo(Role).save({ tenantId: T, name: 'Administrator', isSystem: true, permissions: [] });
@@ -179,5 +185,35 @@ describe('Early warnings (real database)', () => {
     await w.lookAtAll(); await w.lookAtAll();
     expect(look.mock.calls).toEqual(hour % 24 >= 5 ? [[T]] : []);
     look.mockRestore();
+  });
+
+  it('the evening summary: once a day from the chosen hour, only to owners, and silent on an empty day', async () => {
+    const mails: any[][] = [], hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Africa/Lagos' }).format(new Date())) % 24;
+    const evening = new EveningService(db, analytics, { tell: async (...x: any[]) => { told.push(x); } } as any, { emailLater: async (...x: any[]) => void mails.push(x) } as any, { get: () => 'https://atlas.example.com' } as any);
+    const set = (s: object) => repo(OrganisationSettings).update({ tenantId: T }, { settings: s as any });
+    for (const e of [Shipment, EveningSummary]) await repo(e).createQueryBuilder().delete().execute();
+    expect(await evening.tellAll()).toBe(0); // switched off
+    await set({ eveningSummary: true, eveningAt: 24 });
+    expect(await evening.tellAll()).toBe(0); // not yet
+    await set({ eveningSummary: true, eveningAt: hour });
+    expect(await evening.tellAll()).toBe(0); // nothing happened
+    expect(told).toEqual([]);
+    await repo(EveningSummary).createQueryBuilder().delete().execute();
+
+    const load = (n: number, x: object) => repo(Shipment).save({ tenantId: T, number: `SHP-${n}`, branchId: ikeja, sourceType: 'direct', ...x });
+    await load(1, { status: 'delivered', dispatchedAt: new Date(), deliveredAt: new Date() });
+    await load(2, { status: 'in_transit', dispatchedAt: new Date(), expectedDeliveryTo: today });
+    await load(3, { status: 'delivery_failed', dispatchedAt: new Date(Date.now() - 3 * 86_400_000) });
+    await load(4, { status: 'cancelled', dispatchedAt: new Date() });
+    await load(5, { status: 'in_transit', dispatchedAt: new Date(), tenantId: OTHER });
+    await total('flow.missing', 0, { quantity: 7 });
+    const lines = (await evening.lines(T)).map((l) => l.text);
+    expect(lines).toEqual(expect.arrayContaining(['2 loads left', '1 delivery done', '1 load is still on the road', '1 delivery due by today and not done', '1 failed delivery with the goods still on the vehicle', '7 units written down as missing']));
+    expect(await evening.tellAll()).toBe(1);
+    expect(await evening.tellAll()).toBe(0);
+    expect(told).toEqual([[T, [OWNER], expect.objectContaining({ title: 'Your day in short' })]]);
+    expect(mails).toHaveLength(1);
+    expect(mails[0][3]).toContain('<a href="https://atlas.example.com/shipments">2 loads left</a>');
+    await set({});
   });
 });

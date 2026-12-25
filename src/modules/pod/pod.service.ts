@@ -39,6 +39,7 @@ import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
+import { openSeal, openTheSeal } from '../trips/leave';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
@@ -160,6 +161,8 @@ export class PodService {
         return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
       }),
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
+      /** There is a seal on the doors: whoever receives the goods reads its number, without being told what it should be. */
+      sealed: !!(await openSeal(this.links.manager, shipment)),
       business: organisation.tradingName,
       /** Whom to call, and the country for its emergency number. */
       office: { phone: organisation.contactPhone, country: organisation.country },
@@ -302,6 +305,7 @@ export class PodService {
         }
       }
 
+      await openTheSeal(manager, shipment, dto);
       const actor: AuthUser = { tenantId: link.tenantId, userId: null as unknown as string, email: '' };
       await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id });
       const delivered = await manager.save(

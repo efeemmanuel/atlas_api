@@ -39,6 +39,8 @@ class FakeRepo {
   exists = async (o: any) => this.filter(o.where).length > 0;
   findAndCount = async (o: any) => { const r = this.filter(o.where); return [r, r.length]; };
   update = async (where: any, patch: any) => { const hits = this.filter(where); hits.forEach((r) => Object.assign(r, patch)); return { affected: hits.length }; };
+  /** The 30-day work beside each driver is plain SQL: nobody has any here. */
+  query = async () => [];
   private filter(where: any) {
     const ors = Array.isArray(where) ? where : [where];
     return this.rows.filter((r) => ors.some((w) => matches(r, w)));

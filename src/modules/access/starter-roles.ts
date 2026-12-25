@@ -29,7 +29,7 @@ export const STARTER_ROLES: { name: string; description: string; module: string 
     name: 'Dispatcher', module: 'shipments', description: 'Plans deliveries and routes, gives them to drivers and follows them.',
     permissions: [
       'dashboard.view', 'reports.view', 'partners.view', 'partners.create', 'orders.view', 'locations.view', 'shipments.view', 'shipments.manage', 'shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'pod.record', 'messages.send', 'road.handle', 'road.zones',
-      'drivers.view', 'drivers.manage', 'vehicles.view', 'costs.view', 'costs.record', 'alerts.view', 'alerts.acknowledge', 'warnings.view', 'private.customers', 'private.staff', 'files.upload', 'support.use',
+      'drivers.view', 'drivers.manage', 'vehicles.view', 'costs.view', 'costs.record', 'trips.money', 'alerts.view', 'alerts.acknowledge', 'warnings.view', 'private.customers', 'private.staff', 'files.upload', 'support.use',
     ],
   },
   {

@@ -177,6 +177,26 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'return_location_id', type: 'uuid', nullable: true })
   returnLocationId: string | null;
 
+  /** What the customer said when asked if somebody can receive it (delivery-updates), and the day or address they gave. */
+  @Column({ name: 'customer_answer', type: 'varchar', length: 14, nullable: true })
+  customerAnswer: 'yes' | 'another_day' | 'wrong_address' | null;
+
+  @Column({ name: 'customer_day', type: 'date', nullable: true })
+  customerDay: string | null;
+
+  @Column({ name: 'customer_note', type: 'varchar', length: 300, nullable: true })
+  customerNote: string | null;
+
+  @Column({ name: 'customer_answered_at', type: 'timestamptz', nullable: true })
+  customerAnsweredAt: Date | null;
+
+  /** What the customer pays for bringing it, and for waiting. Null = not written down; then no profit is worked out. */
+  @Column({ type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
+  charge: number | null;
+
+  @Column({ name: 'waiting_charge', type: 'numeric', precision: 14, scale: 2, nullable: true, transformer: quantity })
+  waitingCharge: number | null;
+
   @Column({ type: 'varchar', length: 1000, nullable: true })
   note: string | null;
 

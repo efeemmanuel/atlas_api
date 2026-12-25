@@ -5,6 +5,7 @@
  *
  * Every rule is one question to the database, $1 the business, $2 today (its own day), $3 its timezone.
  */
+import { TRIP_FUEL } from '../trips/fuel';
 import type { Area } from './warning.entity';
 
 export interface Hit {
@@ -150,6 +151,30 @@ export const RULES: Rule[] = [
             JOIN vehicles v ON v.id = x.vehicle_id AND v.tenant_id = $1 WHERE x.n1 >= 5 AND x.n2 >= 5 AND x.km1 >= 50 AND x.km2 >= 50 AND x.now >= x.was * 1.3`,
     hit: (r, { cash }) => ({
       key: `km:${r.id}`, tone: 'warn', branchId: r.branch, title: `${r.name} costs ${Math.round((r.now / r.was - 1) * 100)}% more a km than before.`, why: `${cash(r.now)} a km in the last 30 days, ${cash(r.was)} in the 90 days before.`, next: 'Check the fuel receipts and have the vehicle looked at.', href: `/vehicles/${r.id}`, needs: ['analytics.costs', 'costs.view', 'vehicles.view'],
+    }),
+  },
+  {
+    // More fuel than the distance needs, over several trips: one trip says little, a tank can simply be fuller.
+    module: 'costs',
+    sql: `SELECT v.id, v.registration_number AS name, v.branch_id AS branch, x.trips, x.litres, x.km / v.km_per_litre::float8 AS should FROM (SELECT f.vehicle_id, count(*)::int AS trips, sum(f.km)::float8 AS km, sum(f.litres)::float8 AS litres FROM (${TRIP_FUEL}) f WHERE f.at > $2::date - 30 AND $3::text IS NOT NULL GROUP BY 1) x
+            JOIN vehicles v ON v.id = x.vehicle_id AND v.tenant_id = $1 JOIN organisation_settings o ON o.tenant_id = $1
+           WHERE x.trips >= 3 AND v.km_per_litre > 0 AND x.litres > x.km / v.km_per_litre::float8 * (1 + coalesce((o.settings->>'fuelExtraPercent')::float8, 25) / 100)`,
+    hit: (r, { num }) => ({
+      key: `fuel:${r.id}`, tone: 'bad', branchId: r.branch, title: `${r.name} was given more fuel than its distance needs.`, why: `${num(Math.round(r.litres))} litres on ${r.trips} trips in the last 30 days; the distance needs about ${num(Math.round(r.should))}. It can also be the engine, traffic or a wrong reading.`,
+      next: 'Compare the receipts and the odometer with those trips, and have the vehicle looked at.', href: `/vehicles/${r.id}`, needs: ['vehicles.view', 'costs.view'],
+    }),
+  },
+  {
+    // Money for the road that nobody accounted for.
+    module: 'costs',
+    sql: `SELECT s.id, s.number, s.branch_id AS branch, x.open, x.waiting, ($2::date - coalesce(s.delivered_at, s.updated_at)::date)::int AS days FROM (
+             SELECT (array_agg(m.shipment_id ORDER BY m.created_at))[1] AS shipment, sum(CASE WHEN m.kind = 'given' THEN m.amount ELSE -m.amount END)::float8 AS open, count(*) FILTER (WHERE m.kind = 'spent' AND m.status = 'waiting')::int AS waiting
+               FROM trip_money m WHERE m.tenant_id = $1 AND m.status IN ('waiting','counted') AND $3::text IS NOT NULL GROUP BY coalesce(m.route_id, m.shipment_id)) x
+            JOIN shipments s ON s.id = x.shipment AND s.tenant_id = $1 WHERE s.status IN ('delivered','returned') AND coalesce(s.delivered_at, s.updated_at)::date < $2::date - 3 AND coalesce(s.delivered_at, s.updated_at)::date > $2::date - 60 AND (x.open > 0 OR x.waiting > 0)
+              AND NOT EXISTS (SELECT 1 FROM shipments o WHERE o.tenant_id = $1 AND o.route_id = s.route_id AND o.status IN ('assigned','ready','dispatched','in_transit')) ORDER BY x.open DESC LIMIT 10`,
+    hit: (r, { cash }) => ({
+      key: `trip-money:${r.id}`, tone: 'warn', branchId: r.branch, title: r.open > 0 ? `${cash(r.open)} of trip money for ${r.number} is still open.` : `Receipts for ${r.number} wait to be checked.`, why: `The trip ended ${r.days} days ago${r.open > 0 ? ', and there is no receipt or money back for that part yet' : ''}.`,
+      next: 'Ask the driver for the receipts or the money, and write it down on the shipment.', href: `/shipments/${r.id}`, needs: ['shipments.view', 'costs.view'],
     }),
   },
 ];

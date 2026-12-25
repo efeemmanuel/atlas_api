@@ -20,7 +20,7 @@ import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/posi
 import { TrackingService } from '../tracking/tracking.service';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { CustomerMessage, TrackingLink } from './delivery-update.entity';
-import { DeliveryUpdatesService } from './delivery-updates.service';
+import { DeliveryUpdatesService, dueNow } from './delivery-updates.service';
 import { windowOf } from './wording';
 
 jest.setTimeout(60_000);
@@ -247,5 +247,41 @@ describe('Customer updates (real database)', () => {
     const at = new Date('2026-12-24T14:00:00Z');
     expect(windowOf(at, 'traffic', now)).toEqual({ from: new Date('2026-12-24T13:50:00Z'), to: new Date('2026-12-24T14:10:00Z') });
     expect(windowOf(at, 'guess', now)).toEqual({ from: new Date('2026-12-24T13:40:00Z'), to: new Date('2026-12-24T14:20:00Z') });
+  });
+
+  describe('are you ready?', () => {
+    const day = (n: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date(Date.now() + n * 86_400_000));
+    const before = (extra: object = {}) => trip({ status: 'assigned', dispatchedAt: null, expectedDeliveryTo: day(1), ...extra }, null);
+    const open = () => db.query(`SELECT kind, note FROM road_events WHERE ended_at IS NULL AND kind = 'not_ready'`);
+    const token = async (s: Shipment) => (await updates.link({ tenantId: T } as any, s.id, 'all')).url.split('/').pop()!;
+
+    it('is asked the day before, by day, once, and not of somebody who answered', () => {
+      const x: any = { status: 'assigned', dueBy: day(1), today: day(0), hour: 10, answer: null, dispatchedAt: null, arrivesAt: null, seenAt: null, otherStops: 0, settings: {} };
+      expect(dueNow(x, [])).toBe('ready');
+      expect(dueNow({ ...x, hour: 22 }, [])).toBeNull();
+      expect(dueNow({ ...x, answer: 'yes' }, [])).toBeNull();
+      expect(dueNow({ ...x, dueBy: day(-1) }, [])).toBeNull();
+      expect(dueNow(x, [{ moment: 'ready', at: new Date(), toldArrivesAt: null }])).toBeNull();
+      expect(dueNow({ ...x, settings: { customerUpdatesWhen: ['on_the_way'] } }, [])).toBeNull();
+    });
+
+    it('goes out with the day in words, and the answer comes back on the page', async () => {
+      const s = await before(), t = await token(s);
+      await updates.sendNow({ tenantId: T, userId: BRANCH } as any, s.id, 'all');
+      expect((await messages(s))[0].text).toMatch(/^We plan to bring it on \w+day \d+ \w+\. Will somebody be there/);
+      expect((await updates.page(t)).ready).toMatchObject({ answer: null });
+      await expect(updates.ready(t, { answer: 'another_day' })).rejects.toMatchObject({ response: { code: 'DAY_NEEDED' } });
+      await expect(updates.ready(t, { answer: 'another_day', day: day(0) })).rejects.toMatchObject({ response: { code: 'DAY_NEEDED' } });
+      await expect(updates.ready(t, { answer: 'wrong_address' })).rejects.toMatchObject({ response: { code: 'ADDRESS_NEEDED' } });
+      expect((await updates.ready(t, { answer: 'another_day', day: day(3), note: 'We are at a wedding' })).ready).toMatchObject({ answer: 'another_day', day: day(3) });
+      await updates.ready(t, { answer: 'wrong_address', note: '4 Allen Avenue' });
+      expect(await open()).toEqual([{ kind: 'not_ready', note: 'They gave another address: "4 Allen Avenue"' }]);
+      // They changed their mind.
+      await updates.ready(t, { answer: 'yes' });
+      expect(await open()).toEqual([]);
+      await repo(Shipment).update(s.id, { status: 'dispatched', dispatchedAt: new Date() });
+      expect((await updates.page(t)).ready).toBeNull();
+      await expect(updates.ready(t, { answer: 'yes' })).rejects.toMatchObject({ response: { code: 'LEFT_ALREADY' } });
+    });
   });
 });

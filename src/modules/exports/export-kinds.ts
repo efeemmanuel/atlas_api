@@ -51,7 +51,7 @@ const place = (a: Row | null) => (a ? [a.line1, a.line2, a.city, a.state].filter
 /** Only those the person may see end up in the file. */
 const FIGURES = ([
   ['Orders', 'orders'], ['Cancelled orders', 'cancelled'], ['Units sold', 'units'], ['Order value', 'orderValue'], ['Discounts', 'discounts'], ['Invoiced', 'invoiced'], ['Paid', 'paid'], ['Cost of goods', 'goodsCost'], ['Profit on goods', 'profit'],
-  ['Delivered', 'delivered'], ['Late', 'late'], ['Failed deliveries', 'failed'], ['Delivery costs', 'deliveryCosts'], ['Vehicle service', 'service'],
+  ['Delivered', 'delivered'], ['Late', 'late'], ['Failed deliveries', 'failed'], ['Delivery costs', 'deliveryCosts'], ['Charged for deliveries', 'deliveryIncome'], ['Profit on deliveries', 'deliveryProfit'], ['Litres of fuel', 'fuel'], ['Hours waiting at customers', 'waitingHours'], ['Vehicle service', 'service'],
   ['Made', 'made'], ['Bought', 'bought'], ['Missing', 'missing'], ['Worth of missing', 'missingValue'], ['Lost, cost unknown', 'unvalued'], ['Damaged', 'damaged'], ['Worth of damaged', 'damagedValue'], ['Found', 'found'], ['Worth of found', 'foundValue'], ['Material above the recipe', 'extraMaterials'], ['Counts by two people', 'counts'], ['Counted differently', 'countsDiffered'],
 ] satisfies [string, MeasureKey][]).map(([heading, key]) => secret(heading, key));
 

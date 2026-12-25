@@ -16,9 +16,13 @@ export function clock(from: Date, to: Date, timeZone: string) {
   return `between ${f.format(from)} and ${f.format(to)}`;
 }
 
+export const dayWords = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day));
+
 /** One sentence. `when` is already in words, or empty when nobody knows. */
 export function sentence(moment: UpdateMoment, when: string) {
   switch (moment) {
+    case 'ready':
+      return `We plan to bring it${when && ` on ${when}`}. Will somebody be there to receive it? Please answer on the page.`;
     case 'on_the_way':
       return `It is on the way${when && `, expected ${when}`}.`;
     case 'delayed':

@@ -115,7 +115,7 @@ describe('Analytics (real database)', () => {
     expect([less.by, Object.keys(less.data[0])]).toEqual(['units', expect.not.arrayContaining(['orderValue', 'profit', 'invoiced'])]);
     expect((await a.rank(may('partners.view'), c, { of: 'customers' })).data).toEqual([]);
     expect((await a.rank(may('private.prices'), c, { of: 'products', sort: 'orderValue' })).by).toBe('units'); // can't be sorted by it either
-    expect(Object.keys((await overview({}, may('analytics.sales', 'private.costs'))).now).sort()).toEqual(MEASURE_KEYS.filter((k) => MEASURES[k].part !== 'sales' && !('needs' in MEASURES[k])).sort());
+    expect(Object.keys((await overview({}, may('analytics.sales', 'private.costs'))).now).sort()).toEqual(MEASURE_KEYS.filter((k) => MEASURES[k].part !== 'sales' && !(MEASURES[k] as { needs?: string[] }).needs?.includes('private.costs')).sort());
     expect((await overview({}, new Set(['analytics.view'])))).toMatchObject({ now: {}, rows: [], insights: [] });
   });
 

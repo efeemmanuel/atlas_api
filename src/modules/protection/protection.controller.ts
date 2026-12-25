@@ -16,7 +16,8 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { LossesService, MAX_PHOTO_BYTES } from './losses.service';
+import { MAX_PHOTO_BYTES } from '../../common/image-type';
+import { LossesService } from './losses.service';
 import { ConfirmLossDto, DecideLossDto, ListLossesQuery, LossSummaryQuery, ReportLossDto } from './protection.dto';
 import { ProtectionService } from './protection.service';
 

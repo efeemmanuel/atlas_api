@@ -4,7 +4,7 @@
  */
 import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { SectorPreset } from '../catalog';
 import { UPDATE_MOMENTS, UpdateMoment } from '../entities/organisation-settings.entity';
 import { SCENE_PACKS, THEMES } from '../extras';
@@ -22,6 +22,11 @@ export class AddressDto {
   @ApiPropertyOptional({ example: 'NG' }) @IsOptional() @IsISO31661Alpha2() @Transform(upper) country?: string;
 }
 
+class SafetyItemDto {
+  @ApiProperty({ example: 'Tyres' }) @IsString() @Length(2, 60) @Transform(trim) name: string;
+  @ApiProperty({ description: 'The vehicle may not leave when this is wrong' }) @IsBoolean() must: boolean;
+}
+
 export class OperationalSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allowNegativeStock?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allowBackorders?: boolean;
@@ -34,6 +39,15 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ example: 10, description: 'Minutes the driver has to say why, before the office hears' }) @IsOptional() @IsInt() @Min(0) @Max(120) askDriverMinutes?: number;
   @ApiPropertyOptional({ description: 'Tell the office when a load reaches its customer' }) @IsOptional() @IsBoolean() tellArrivals?: boolean;
   @ApiPropertyOptional({ example: 18, description: 'The last hour customers take deliveries' }) @IsOptional() @IsInt() @Min(1) @Max(24) deliveriesUntil?: number;
+  @ApiPropertyOptional({ description: 'A safety check before a vehicle leaves' }) @IsOptional() @IsBoolean() safetyCheck?: boolean;
+  @ApiPropertyOptional({ type: [SafetyItemDto] }) @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ArrayUnique((i: SafetyItemDto) => i.name?.toLowerCase(), { message: 'Each point needs its own name.' }) @ValidateNested({ each: true }) @Type(() => SafetyItemDto) safetyItems?: SafetyItemDto[];
+  @ApiPropertyOptional({ description: 'The doors are sealed when it leaves, and the number is read when they are opened' }) @IsOptional() @IsBoolean() sealTrucks?: boolean;
+  @ApiPropertyOptional({ example: 60 }) @IsOptional() @IsInt() @Min(0) @Max(1440) freeWaitMinutes?: number;
+  @ApiPropertyOptional({ example: 5000, description: 'What an hour of waiting at a customer costs them; 0 = not charged' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) waitPrice?: number;
+  @ApiPropertyOptional({ example: 25 }) @IsOptional() @IsInt() @Min(5) @Max(200) fuelExtraPercent?: number;
+  @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
+  @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;
+  @ApiPropertyOptional({ example: 50 }) @IsOptional() @IsInt() @Min(1) @Max(500) returnKm?: number;
   @ApiPropertyOptional({ description: 'Production receipts need a maker and a checker' }) @IsOptional() @IsBoolean() checkProduction?: boolean;
   @ApiPropertyOptional({ description: 'Transfer dispatch needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferDispatch?: boolean;
   @ApiPropertyOptional({ description: 'Transfer receipt needs a maker and a checker' }) @IsOptional() @IsBoolean() checkTransferReceive?: boolean;

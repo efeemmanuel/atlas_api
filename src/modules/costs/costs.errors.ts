@@ -8,4 +8,5 @@ export const CostErrors = {
   reasonRequired: () => new BadRequestException({ code: 'REVERSAL_REASON_REQUIRED', message: 'Give a reason for reversing this cost.' }),
   typeNotFound: () => new NotFoundException({ code: 'COST_TYPE_NOT_FOUND', message: 'Cost type not found.' }),
   shipmentCancelled: (number: string) => new ConflictException({ code: 'SHIPMENT_CANCELLED', message: `${number} was cancelled; costs can't be added to it.` }),
+  undoOnTrip: () => new ConflictException({ code: 'UNDO_ON_TRIP', message: 'This came from a receipt of trip money. Undo it there, under Trip.' }),
 };
