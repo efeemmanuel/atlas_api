@@ -15,7 +15,7 @@ type Say = { cash: (n: number) => string; num: (n: number) => string };
 interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
 
 /** Whose warning it is, by the feature its records come from. */
-export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', invoices: 'business' };
+export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 /** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved (a stock count, a loss report or a count of a process). */
@@ -132,6 +132,23 @@ export const RULES: Rule[] = [
                 AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.tenant_id = $1) GROUP BY o.id) x WHERE x.amount > 0 HAVING count(*) > 0`,
     hit: (r, { cash, num }) => ({
       key: 'forgotten', tone: 'bad', title: `${cash(r.amount)} was delivered and never charged for.`, why: `${num(r.n)} ${r.n === 1 ? 'order' : 'orders'} from more than 3 days ago with goods the customer has, and no invoice.`, next: 'Make the invoices: they are listed under Invoices, To invoice.', href: '/invoices', needs: ['invoices.view', 'private.prices'],
+    }),
+  },
+  {
+    module: 'hires',
+    sql: `SELECT count(DISTINCT h.id)::int AS n, sum(c.amount - c.paid)::float8 AS amount, $2::date - min(c.due_on) AS days FROM hire_charges c JOIN vehicle_hires h ON h.id = c.hire_id AND h.tenant_id = $1
+          WHERE c.tenant_id = $1 AND c.status = 'open' AND c.due_on < $2::date - 7 AND $3::text IS NOT NULL HAVING count(*) > 0`,
+    hit: (r, { cash }) => ({
+      key: 'hires-late', tone: 'warn', title: `${cash(r.amount)} for vehicles given out is more than a week late.`, why: `It is owed by ${r.n === 1 ? 'one driver or client' : `${r.n} drivers and clients`}, the oldest since ${r.days} days.`, next: 'Call them, or take the vehicle back.',
+      href: '/vehicles/given-out?show=late', needs: ['hires.view', 'private.prices'],
+    }),
+  },
+  {
+    module: 'hires',
+    sql: `SELECT count(*)::int AS n, $2::date - min(ends_on) AS days FROM vehicle_hires WHERE tenant_id = $1 AND status = 'running' AND ends_on < $2::date AND $3::text IS NOT NULL HAVING count(*) > 0`,
+    hit: (r) => ({
+      key: 'hires-back', tone: 'warn', title: r.n === 1 ? 'A vehicle given out should have come back.' : `${r.n} vehicles given out should have come back.`, why: `The day agreed was ${r.days === 1 ? 'yesterday' : `${r.days} days ago`}, and nobody pays for the days since.`, next: 'Take it back, or agree on a new day.',
+      href: '/vehicles/given-out?show=back', needs: ['hires.view', 'private.prices'],
     }),
   },
   {

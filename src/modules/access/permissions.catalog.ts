@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 18;
+export const PERMISSIONS_VERSION = 19;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -174,6 +174,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vehicles.retire', area: 'Vehicles', name: 'Retire vehicles', description: 'Take a vehicle out of use for good.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.import', area: 'Vehicles', name: 'Import vehicles', description: 'Add many vehicles at once from a spreadsheet.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.export', area: 'Vehicles', name: 'Save vehicles to a file', description: 'Download vehicles as an Excel or CSV file. Each download is recorded.', module: 'fleet', since: 3, needs: ['vehicles.view'] },
+
+  { key: 'hires.view', area: 'Vehicles given out', name: 'View vehicles given out', description: 'See which driver or client has which vehicle, what they owe, what they paid and who is late.', module: 'hires', since: 19, needs: ['private.prices'] },
+  { key: 'hires.manage', area: 'Vehicles given out', name: 'Give out vehicles and take them back', description: 'Give a vehicle to a paying driver or a client, change what they pay, and write down that it came back.', module: 'hires', since: 19, needs: ['hires.view', 'private.prices', 'vehicles.view'] },
+  { key: 'hires.pay', area: 'Vehicles given out', name: 'Record payments for vehicles given out', description: 'Write down money that drivers and clients paid for a vehicle.', module: 'hires', since: 19, needs: ['hires.view', 'private.prices'] },
+  { key: 'hires.forgive', area: 'Vehicles given out', name: 'Let off and take back payments', description: "Not ask for a payment day, or take back a payment recorded by mistake. The owners are told each time.", module: 'hires', since: 19, needs: ['hires.view', 'private.prices'] },
+  { key: 'hires.export', area: 'Vehicles given out', name: 'Save vehicles given out to a file', description: 'Download who has which vehicle and what they owe as an Excel or CSV file. Each download is recorded.', module: 'hires', since: 19, needs: ['hires.view'] },
 
   { key: 'drivers.view', area: 'Drivers', name: 'View drivers', description: 'See drivers, their licences and availability.', module: 'fleet' },
   { key: 'drivers.manage', area: 'Drivers', name: 'Add and edit drivers', description: 'Add drivers, change their details and mark them available or not.', module: 'fleet' },

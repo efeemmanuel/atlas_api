@@ -29,6 +29,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'suppliers', name: 'Suppliers', requires: [] },
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
+  { key: 'hires', name: 'Vehicles given out', requires: ['fleet'] },
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
   { key: 'routes', name: 'Routes', requires: ['shipments'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
@@ -69,7 +70,7 @@ export type PackKey = 'logistics' | 'supply_chain' | 'analytics';
 export const PACKS: { key: PackKey; name: string; description: string; art: string; color: string; features: string[] }[] = [
   {
     key: 'logistics', name: 'Logistics', description: 'Drivers, vehicles, deliveries and routes, followed live on the map.', art: 'truck', color: '#2563eb',
-    features: ['branches', 'customers', 'fleet', 'shipments', 'routes', 'costs', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'customers', 'fleet', 'hires', 'shipments', 'routes', 'costs', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
@@ -110,6 +111,7 @@ export const MODELS: BusinessModel[] = [
     always: ['fleet', 'shipments', 'customers'],
     features: [
       { key: 'reports', on: true, about: 'The figures of the day on the first screen, and reports.', without: 'There is no dashboard.' },
+      { key: 'hires', on: true, about: 'Vehicles given to a driver who pays for them, or to a client by the day, week or month: who has which one, and who is late.', without: 'What drivers and clients owe for a vehicle is not kept anywhere.' },
       { key: 'invoices', on: true, about: 'Bill clients and see who has paid.', without: 'What clients owe is not kept anywhere.' },
       { key: 'costs', on: true, about: 'Fuel, repairs and other costs of each trip.', without: 'What a trip or a vehicle really earned is not known.' },
       { key: 'alerts', on: true, about: 'Tells people about late deliveries and papers that run out.', without: 'Nobody is told when a delivery is late or a licence runs out.' },

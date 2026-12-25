@@ -98,9 +98,9 @@ describe('Platform admin', () => {
   it('starts a business with roles that fit its packs, and the usual units', async () => {
     const names = async (id: string) => (await db.getRepository(Role).find({ where: { tenantId: id }, order: { name: 'ASC' } })).map((x) => x.name);
     const both = await bringIn({ setup: { packIds: [(await pack('Supply chain')).id, (await pack('Logistics')).id] } } as any);
-    expect(await names(both.id)).toEqual(['Administrator', 'Dispatcher', 'Internal control', 'Office', 'Storekeeper', 'Supervisor']);
+    expect(await names(both.id)).toEqual(['Accounts', 'Administrator', 'Dispatcher', 'Internal control', 'Office', 'Storekeeper', 'Supervisor']);
     const logistics = await bringIn({ setup: { packIds: [(await pack('Logistics')).id] } } as any);
-    expect(await names(logistics.id)).toEqual(['Administrator', 'Dispatcher', 'Internal control']);
+    expect(await names(logistics.id)).toEqual(['Accounts', 'Administrator', 'Dispatcher', 'Internal control']);
     expect(await db.getRepository(Unit).countBy({ tenantId: both.id })).toBe(5);
   });
 
@@ -301,7 +301,7 @@ describe('Platform admin', () => {
 
     it('a business model gives its own features, and only what is ticked on top', async () => {
       const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
-      const start = ['alerts', 'costs', 'customers', 'fleet', 'invoices', 'reports', 'shipments', 'warnings'];
+      const start = ['alerts', 'costs', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
       const t = await bringIn({ setup: { packIds: [logistics], model: 'dispatch' } });
       expect(await on(t.id)).toEqual(start);
       expect(await tenants.get(t.id)).toMatchObject({ model: 'dispatch', setup: { model: 'dispatch' } });

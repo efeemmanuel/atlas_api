@@ -35,7 +35,8 @@ export class TripInsightsService {
 
   async vehicle(user: AuthUser, id: string, days: number, scope: BranchScope, sees: { prices: boolean; servicing: boolean }) {
     const v = await this.vehicles.get(user.tenantId, id, scope);
-    const [[m], [service], [fuel], ops, org] = await Promise.all([
+    const hired = sees.prices && (await this.settings.isModuleEnabled(user.tenantId, 'hires'));
+    const [[m], [service], [fuel], ops, org, [hire]] = await Promise.all([
       // The same trips on both sides: what left in this period, with all it earned and cost.
       this.db.query(
         `SELECT count(*)::int AS trips, sum(coalesce(s.charge, 0) + coalesce(s.waiting_charge, 0))::float8 AS earned, count(*) FILTER (WHERE s.charge IS NULL AND s.source_type <> 'transfer')::int AS unpriced, coalesce(sum(c.amount), 0)::float8 AS cost, count(s.charge)::int AS priced
@@ -44,11 +45,15 @@ export class TripInsightsService {
       this.db.query(`SELECT coalesce(sum(cost), 0)::float8 AS cost FROM vehicle_service_records WHERE tenant_id = $1 AND vehicle_id = $2 AND serviced_at > current_date - $3::int`, [user.tenantId, id, days]),
       this.db.query(`SELECT count(*)::int AS trips, sum(km)::float8 AS km, sum(litres)::float8 AS litres FROM (${TRIP_FUEL}) f WHERE f.vehicle_id = $2 AND f.at > now() - $3::int * interval '1 day'`, [user.tenantId, id, days]),
       this.settings.getOperational(user.tenantId), this.settings.getOrganisation(user.tenantId),
+      // What drivers and clients owe for having it, by payment day; what was let off isn't earned.
+      hired ? this.db.query(`SELECT count(*)::int AS n, coalesce(sum(CASE WHEN c.status = 'let_off' THEN c.paid ELSE c.amount END), 0)::float8 AS amount FROM hire_charges c JOIN vehicle_hires h ON h.id = c.hire_id
+          WHERE c.tenant_id = $1 AND h.vehicle_id = $2 AND c.due_on > current_date - $3::int AND c.due_on <= current_date`, [user.tenantId, id, days]) : [{ n: 0, amount: 0 }],
     ]);
     const earned = sees.prices && m.priced ? k2(m.earned) : null, servicing = sees.servicing ? k2(service.cost) : null;
+    const given = hire.n ? k2(hire.amount) : null, came = earned === null && given === null ? null : (earned ?? 0) + (given ?? 0);
     const perLitre = fuel.trips ? Math.round((fuel.km / fuel.litres) * 10) / 10 : null;
     return {
-      days, currency: org.currency, trips: m.trips, earned, unpriced: sees.prices ? m.unpriced : 0, cost: k2(m.cost), servicing, left: earned === null || servicing === null ? null : k2(earned - m.cost - servicing),
+      days, currency: org.currency, trips: m.trips, earned, given, unpriced: sees.prices ? m.unpriced : 0, cost: k2(m.cost), servicing, left: came === null || servicing === null ? null : k2(came - m.cost - servicing),
       fuel: { trips: fuel.trips, km: fuel.km, litres: fuel.litres, perLitre, should: v.kmPerLitre, high: !!v.kmPerLitre && !!perLitre && fuel.trips >= 3 && v.kmPerLitre / perLitre > 1 + ops.fuelExtraPercent / 100 },
     };
   }

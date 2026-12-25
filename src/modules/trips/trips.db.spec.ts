@@ -16,6 +16,7 @@ import { RULES } from '../warnings/rules';
 import { judgeFuel } from './fuel';
 import { assertMayLeave, openSeal, openTheSeal } from './leave';
 import { scoreOf, TripInsightsService } from './trip-insights.service';
+import { HIRE_ENTITIES, VehicleHire } from '../hires/hire.entity';
 import { TRIP_ENTITIES, TripMoney } from './trip.entity';
 import { TripsService } from './trips.service';
 
@@ -34,7 +35,7 @@ describe('Trips (real database)', () => {
   const told: { to: string[]; title: string; detail: string }[] = [];
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_trips', [...TRIP_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
+    db = await openTestDb('atlas_test_trips', [...TRIP_ENTITIES, ...ROAD_ENTITIES, ...HIRE_ENTITIES, Shipment, ShipmentLine, Route, DeliveryLink, DeliveryCost, CostType, TripFact, Vehicle, ServiceRecord]);
     await db.query(`DROP TABLE IF EXISTS users, roles, role_assignments, locations, drivers, products, orders, organisation_settings CASCADE`);
     await db.query(`CREATE TABLE users (id uuid, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean, permissions jsonb)`);
@@ -282,6 +283,14 @@ describe('Trips (real database)', () => {
     const v = await insights.vehicle(ada, truck.id, 30, 'all', { prices: true, servicing: true });
     expect(v).toMatchObject({ trips: 1, earned: 106_000, cost: 30_000, servicing: 0, left: 76_000 });
     expect(await insights.vehicle(ada, truck.id, 30, 'all', { prices: false, servicing: true })).toMatchObject({ earned: null, left: null, cost: 30_000 });
+    // Given out as well: what is owed for it counts, what was let off doesn't.
+    on.add('hires');
+    const h = await db.getRepository(VehicleHire).save({ tenantId: T, number: 'HIR-1', branchId: truck.branchId, vehicleId: truck.id, customerPartnerId: truck.id, every: 'week', amount: 25_000, currency: 'NGN', startsOn: '2020-01-01', firstDueOn: '2020-01-01', createdBy: ada.userId } as any);
+    const day = (n: number, more: object = {}) => db.query(`INSERT INTO hire_charges (tenant_id, hire_id, n, due_on, amount, paid, status) VALUES ($1, $2, $3, current_date - $4::int, 25000, 5000, $5)`, [T, h.id, n, 40 - n * 7, (more as any).status ?? 'open']);
+    for (const n of [0, 2, 3]) await day(n, n === 3 ? { status: 'let_off' } : {});
+    expect(await insights.vehicle(ada, truck.id, 30, 'all', { prices: true, servicing: true })).toMatchObject({ earned: 106_000, given: 30_000, left: 106_000 });
+    expect(await insights.vehicle(ada, truck.id, 30, 'all', { prices: false, servicing: true })).toMatchObject({ given: null, left: null });
+    on.delete('hires');
   });
 
   it('early warnings: fuel that keeps being too much, and trip money still open days after the trip', async () => {
