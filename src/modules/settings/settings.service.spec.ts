@@ -1,7 +1,7 @@
 /**
  * Unit tests for SettingsService, with small in-memory repositories instead of Postgres.
  */
-import { SAFETY_ITEMS } from './entities/organisation-settings.entity';
+import { SAFETY_ITEMS, BORDER_PAPERS } from './entities/organisation-settings.entity';
 import { HttpException } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -41,7 +41,7 @@ async function expectError(promise: Promise<unknown>, code: string) {
   expect((err as HttpException).getResponse()).toMatchObject({ code });
 }
 
-const TRIP_DEFAULTS = { safetyCheck: false, safetyItems: SAFETY_ITEMS, sealTrucks: false, freeWaitMinutes: 60, waitPrice: 0, fuelExtraPercent: 25, returnKm: 50, eveningSummary: false, eveningAt: 19 };
+const TRIP_DEFAULTS = { safetyCheck: false, safetyItems: SAFETY_ITEMS, sealTrucks: false, countTwice: false, borderPapers: BORDER_PAPERS, freeWaitMinutes: 60, waitPrice: 0, fuelExtraPercent: 25, returnKm: 50, eveningSummary: false, eveningAt: 19 };
 
 describe('SettingsService', () => {
   let org: FakeRepo;

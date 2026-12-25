@@ -37,6 +37,9 @@ export interface OperationalSettings {
   safetyItems: { name: string; must: boolean }[];
   /** The doors are sealed when it leaves, and whoever receives the goods reads the number. */
   sealTrucks: boolean;
+  /** Haulage: two people count what is loaded and what comes off, and the papers a load across the border needs. */
+  countTwice: boolean;
+  borderPapers: string[];
   /** Waiting at a customer: free for so many minutes, then this much an hour. 0 = not charged. */
   freeWaitMinutes: number;
   waitPrice: number;
@@ -70,6 +73,8 @@ export const SAFETY_ITEMS = [
   { name: 'Tyres', must: true }, { name: 'Brakes', must: true }, { name: 'Lights and indicators', must: true }, { name: 'Oil and water', must: true }, { name: 'Papers on board', must: true },
   { name: 'Goods tied and covered', must: false }, { name: 'Spare tyre, jack and triangle', must: false },
 ];
+/** No apostrophes: these words are also the default of a column. What such a load usually needs; each business has its own list. */
+export const BORDER_PAPERS = ['Commercial invoice', 'Packing list', 'Customs declaration', 'Certificate of origin', 'Vehicle papers and insurance for the other country', 'Passport or travel certificate of the driver'];
 export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
 export const UPDATE_WAYS = ['email', 'sms', 'whatsapp'] as const;
@@ -92,6 +97,8 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   safetyCheck: false,
   safetyItems: SAFETY_ITEMS.map((i) => ({ ...i })),
   sealTrucks: false,
+  countTwice: false,
+  borderPapers: [...BORDER_PAPERS],
   freeWaitMinutes: 60,
   waitPrice: 0,
   feeFrom: 'client',

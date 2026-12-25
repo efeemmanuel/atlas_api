@@ -39,7 +39,8 @@ import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
-import { openSeal, openTheSeal } from '../trips/leave';
+import { isTruck, openSeal, openTheSeal } from '../trips/leave';
+import { countsBlind } from '../waybills/leaving';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
@@ -158,6 +159,8 @@ export class PodService {
     const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
     const organisation = await this.settings.getOrganisation(link.tenantId);
+    const countTwice = !!ops.countTwice && isTruck(shipment) && (await this.settings.isModuleEnabled(link.tenantId, 'waybills'));
+    const blind = countTwice && link.role === LinkRole.DRIVER && (await countsBlind(this.links.manager, shipment));
     return {
       role: link.role,
       expiresAt: link.expiresAt,
@@ -169,9 +172,11 @@ export class PodService {
         expectedDeliveryFrom: shipment.expectedDeliveryFrom,
         expectedDeliveryTo: shipment.expectedDeliveryTo,
       },
+      /** Two people count: the driver first, without being told how many there should be. */
+      countTwice, blind,
       lines: shipment.lines.map((l) => {
         const p = products.find((x) => x.id === l.productId);
-        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: l.quantityPlanned, loaded: l.quantityLoaded };
+        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: blind ? null : l.quantityPlanned, loaded: blind ? null : l.quantityLoaded };
       }),
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
       /** There is a seal on the doors: whoever receives the goods reads its number, without being told what it should be. */

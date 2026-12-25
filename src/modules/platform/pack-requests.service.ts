@@ -51,7 +51,7 @@ export class PackRequestsService {
         key: p.key!, name: p.name, description: p.description, has: setup.packIds.includes(p.id), /** Has it with everything in it, so there is no other kind to ask for. */ whole: setup.packIds.includes(p.id) && !this.kindsIn(setup, p.key!).length,
         price: plan?.addOns[`pack:${p.key}`] ?? null,
         brings: brings(p.features),
-        models: MODELS.filter((m) => m.pack === p.key).map((m) => ({ key: m.key, name: m.name, description: m.description, on: setup.models.includes(m.key), brings: brings(modelFeatures(m)) })),
+        models: MODELS.filter((m) => m.pack === p.key).map((m) => ({ key: m.key, name: m.name, description: m.description, on: setup.models.includes(m.key), price: plan?.addOns[`kind:${m.key}`] ?? null, brings: brings(modelFeatures(m)) })),
         waiting: waiting.find((r) => r.pack === p.key)?.id ?? null,
       })),
     };
@@ -102,14 +102,14 @@ export class PackRequestsService {
       const more = before.packIds.includes(pack.id); // another kind of business in a pack it has
       if (more && (!r.model || before.models.includes(r.model))) throw PlatformErrors.hasAlready(findModel(r.model)?.name ?? pack.name);
       const plan = before.planId ? await m.findOneBy(Plan, { id: before.planId }) : null;
-      const key = `pack:${r.pack}`, listed = plan?.addOns[key];
-      const agreed = plan && !more ? (price ?? listed ?? 0) : null;
+      const key = more ? `kind:${r.model}` : `pack:${r.pack}`, listed = plan?.addOns[key];
+      const agreed = plan ? (price ?? listed ?? 0) : null;
       const { prices = {}, ...limits } = before.limits;
       const kept = Object.fromEntries(Object.entries(prices).filter(([k]) => k !== key));
       if (agreed !== null && agreed !== listed) kept[key] = agreed;
       const after = m.create(TenantSetup, {
         ...before, packIds: more ? before.packIds : [...before.packIds, pack.id], models: [...before.models, ...(r.model ? [r.model] : [])],
-        limits: more ? before.limits : { ...limits, extras: [...new Set([...(limits.extras ?? []), key])], ...(Object.keys(kept).length && { prices: kept }) },
+        limits: { ...limits, extras: [...new Set([...(limits.extras ?? []), key])], ...(Object.keys(kept).length && { prices: kept }) },
       });
       const had = (await m.findBy(TenantModule, { tenantId: r.tenantId, enabled: true })).map((x) => x.moduleKey);
       await this.catalog.saveSetup(m, after, user.userId);
@@ -163,7 +163,7 @@ export class PackRequestsService {
     const rows: (PackRequest & { tenant: string; askedByName: string | null; listed: number | null; currency: string | null; period: string | null })[] = await this.db.query(
       `SELECT r.id, r.tenant_id AS "tenantId", t.name AS tenant, r.pack, r.model, r.note, r.status, r.answer, r.price::float8 AS price, r.created_at AS "createdAt", r.decided_at AS "decidedAt",
               coalesce((SELECT full_name FROM users WHERE id = r.asked_by), (SELECT full_name FROM platform_admins WHERE id = r.asked_by)) AS "askedByName",
-              (l.add_ons->>('pack:' || r.pack))::float8 AS listed, l.currency, l.period
+              (l.add_ons->>CASE WHEN r.model IS NOT NULL AND EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key = r.pack) THEN 'kind:' || r.model ELSE 'pack:' || r.pack END)::float8 AS listed, l.currency, l.period
          FROM pack_requests r JOIN tenants t ON t.id = r.tenant_id LEFT JOIN tenant_setups s ON s.tenant_id = r.tenant_id LEFT JOIN plans l ON l.id = s.plan_id
         WHERE ${where} ORDER BY r.created_at DESC LIMIT 100`, params);
     return rows.map((r) => ({ ...r, packName: packName(r.pack), modelName: findModel(r.model)?.name ?? null }));

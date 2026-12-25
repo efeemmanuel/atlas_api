@@ -1,4 +1,5 @@
 /** Routes against a real Postgres database (atlas_test_routes). */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
@@ -48,7 +49,7 @@ describe('Routes (real database)', () => {
   const drops = (p: any) => p.stops.map((s: any) => s.shipmentId);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_routes', [Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Location, Product, OrganisationSettings, TenantSequence, RoadSpeed, TripFact, DeliveryCost, CostType]);
+    db = await openTestDb('atlas_test_routes', [...WAYBILL_ENTITIES, Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Location, Product, OrganisationSettings, TenantSequence, RoadSpeed, TripFact, DeliveryCost, CostType]);
     [T, OTHER] = (await repo(Tenant).save(['Bello Foods', 'Okoro Foods'].map((name) => ({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' })))).map((t: any) => t.id);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Bello Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     user = { userId: '00000000-0000-4000-8000-0000000000a1', tenantId: T, email: 'ada@bellofoods.com' };
@@ -61,7 +62,7 @@ describe('Routes (real database)', () => {
     today = todayIn('Africa/Lagos');
     tomorrow = addDays(today, 1);
     const locations = { assertActiveLocation: async (t: string, id: string) => { const l = await repo(Location).findOneBy({ id, tenantId: t }); if (!l) throw Object.assign(new Error(), code('LOCATION_NOT_FOUND')); return l; } };
-    const settings = { getOperational: async () => ({}) };
+    const settings = { isModuleEnabled: async () => false, getOperational: async () => ({}) };
     const nothing: any = {};
     const sequences = new SequencesService(db), audit: any = { record: jest.fn() };
     shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), nothing, crew(Driver) as any, crew(Vehicle) as any, nothing, nothing, settings as any, sequences, audit, { tell: async () => undefined } as any);

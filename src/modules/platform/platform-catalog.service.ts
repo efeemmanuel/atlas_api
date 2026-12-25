@@ -53,12 +53,13 @@ export class PlatformCatalogService implements OnModuleInit {
   async choice(m: EntityManager, { packIds, models, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'models' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
-    const paid = extrasOf(limits.extras, 'pack');
+    const paid = extrasOf(limits.extras, 'pack'), paidKinds = extrasOf(limits.extras, 'kind');
     const featuresOf = (p: SectorPack) => {
       const kinds = models.map(findModel).filter((x) => x?.pack === p.key);
       return kinds.length ? [...new Set(kinds.flatMap((x) => modelFeatures(x!)))] : p.features;
     };
-    return { packs: packs.map(featuresOf), paid: packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
+    const kinds = models.filter((k) => paidKinds.includes(k) && packs.some((p) => p.key === findModel(k)?.pack)).map((k) => modelFeatures(findModel(k)!));
+    return { packs: packs.map(featuresOf), paid: [...packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), ...kinds], plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
   /** Writes a business's setup, and the features that come out of it. */

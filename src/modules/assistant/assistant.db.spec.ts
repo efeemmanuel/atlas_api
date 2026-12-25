@@ -1,4 +1,5 @@
 /** Ask Atlas against a real Postgres database (atlas_test_assistant), with an AI that answers what the test tells it to. */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
@@ -39,7 +40,7 @@ describe('Ask Atlas (real database)', () => {
   const run = async (name: string, args: object = {}, branchId?: string) => lookups.run(await lookups.asker(user(), branchId), name, args as any);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_assistant', [Tenant, OrganisationSettings, Branch, DayTotal, TripFact, RoadSpeed, StockBalance, Location, Partner, Product, Driver, Vehicle, Shipment, SalesInvoice, AssistantQuestion, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
+    db = await openTestDb('atlas_test_assistant', [...WAYBILL_ENTITIES, Tenant, OrganisationSettings, Branch, DayTotal, TripFact, RoadSpeed, StockBalance, Location, Partner, Product, Driver, Vehicle, Shipment, SalesInvoice, AssistantQuestion, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
     const t = await repo(Tenant).save({ name: 'Eze Foods', slug: 'eze-foods', country: 'NG' });
     T = t.id;
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Eze Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });

@@ -3,6 +3,7 @@
  * emptied on every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
  * Orders and stock are the real services; drivers and vehicles are small stand-ins.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -47,7 +48,7 @@ describe('Shipments (real database)', () => {
   const availability: Record<string, string> = { [MUSA]: 'available', [EMEKA]: 'available', [TRUCK]: 'available', [VAN]: 'available' };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_shipments', [
+    db = await openTestDb('atlas_test_shipments', [...WAYBILL_ENTITIES, 
       DeliveryLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, 
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);

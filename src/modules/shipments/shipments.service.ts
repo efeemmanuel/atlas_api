@@ -32,7 +32,8 @@ import { AddressCopy, OrderLine, OrderStatus } from '../orders/order.entity';
 import { NoticesService } from '../notices/notices.service';
 import { OrdersService } from '../orders/orders.service';
 import { Product } from '../products/entities/product.entity';
-import { assertMayLeave } from '../trips/leave';
+import { assertMayLeave, isTruck, roadNews } from '../trips/leave';
+import { readyToLeave, unloaded } from '../waybills/leaving';
 import { SettingsService } from '../settings/settings.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import {
@@ -463,9 +464,12 @@ export class ShipmentsService {
         await this.drivers.assertAssignable(user.tenantId, s.driverId!);
         await this.vehicles.assertAssignable(user.tenantId, s.vehicleId!);
       }
-      if (!handedOver) await assertMayLeave(manager, s, await this.settings.getOperational(user.tenantId));
+      const ops = await this.settings.getOperational(user.tenantId);
+      if (!handedOver) await assertMayLeave(manager, s, ops);
+      // Haulage: the papers are on board, and what two people counted is what was loaded.
+      const counted = !handedOver && isTruck(s) && (await this.settings.isModuleEnabled(user.tenantId, 'waybills')) ? await readyToLeave(manager, s, ops.countTwice, this.sequences) : null;
       const lines = await this.linesOf(manager, user.tenantId, id);
-      const loaded = quantities(lines, loadedGiven, (l) => l.quantityPlanned);
+      const loaded = quantities(lines, counted ?? loadedGiven, (l) => l.quantityPlanned);
       for (const line of lines) {
         if (loaded.get(line.id)! > line.quantityPlanned) throw ShipmentErrors.loadedExceedsPlanned(line.lineNumber, loaded.get(line.id)!, line.quantityPlanned);
       }
@@ -540,6 +544,10 @@ export class ShipmentsService {
       for (const line of lines) {
         if (got.get(line.id)! > (line.quantityLoaded ?? 0)) throw ShipmentErrors.deliveredExceedsLoaded(line.lineNumber, got.get(line.id)!, line.quantityLoaded ?? 0);
         line.quantityDelivered = got.get(line.id)!;
+      }
+      if (isTruck(s) && (await this.settings.getOperational(user.tenantId)).countTwice && (await this.settings.isModuleEnabled(user.tenantId, 'waybills'))) {
+        const off = await unloaded(manager, s, user.userId, got, !!opts.via);
+        if (off) await roadNews(manager, s, 'count_diff', off);
       }
       await manager.save(lines);
       await collectAtDoor(manager, s, opts.paid, opts.via ? null : user.userId);

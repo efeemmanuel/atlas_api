@@ -1,4 +1,5 @@
 /** Goods of a process against a real Postgres database (atlas_test_goods). Receipts, production, transfers, orders, shipments and adjustments are the real services. */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -64,7 +65,7 @@ describe('Goods of a process (real database)', () => {
   const audit = { record: jest.fn() } as unknown as AuditService;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_goods', [
+    db = await openTestDb('atlas_test_goods', [...WAYBILL_ENTITIES, 
       Role, RoleAssignment, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, Branch, Vehicle, Process, ProcessVersion, ProcessRun, ProcessRunStep, ProcessRunLink, ProcessRunEvent, ProcessCount, ProcessGoods,
       User, Driver, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,

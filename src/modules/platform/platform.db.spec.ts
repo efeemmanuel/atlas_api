@@ -396,16 +396,19 @@ describe('Platform admin', () => {
       expect(await code(requests.approve(efe, r.id))).toBe('REQUEST_DECIDED');
       expect(told.at(-1)).toMatchObject({ tenantId: t.id });
 
-      // Another kind of business in a pack it has: no second price for the pack.
+      // Another kind of business in a pack it has: a price of its own, and its plan doesn't hold it back either.
       expect(await code(requests.ask(amaka, { pack: 'supply_chain', model: 'small_business' }))).toBe('HAS_ALREADY');
       const [more] = (await requests.ask(amaka, { pack: 'supply_chain', model: 'own_production' })).data;
-      await requests.approve(efe, more.id);
-      expect((await tenants.get(t.id)).setup).toMatchObject({ models: ['small_business', 'haulage', 'own_production'], limits: { extras: ['pack:logistics'] } });
+      expect(more.listed).toBeNull();
+      await requests.approve(efe, more.id, 2000);
+      expect(await on(t.id)).toContain('production');
+      expect((await tenants.get(t.id)).extraPrices).toEqual({ 'kind:own_production': 2000 });
+      expect((await tenants.get(t.id)).setup).toMatchObject({ models: ['small_business', 'haulage', 'own_production'], limits: { extras: ['pack:logistics', 'kind:own_production'] } });
 
       // Another price than the plan's is kept; a no changes nothing.
       const [a] = (await requests.ask(amaka, { pack: 'analytics' })).data;
       await requests.approve(efe, a.id, 1500);
-      expect((await tenants.get(t.id)).extraPrices).toEqual({ 'pack:analytics': 1500 });
+      expect((await tenants.get(t.id)).extraPrices).toEqual({ 'kind:own_production': 2000, 'pack:analytics': 1500 });
       const other = await bringIn({ setup: { packIds: [supply] } });
       const [no] = (await requests.ask({ ...amaka, tenantId: other.id }, { pack: 'logistics' })).data;
       await requests.refuse(efe, no.id, 'Let us talk about it first');

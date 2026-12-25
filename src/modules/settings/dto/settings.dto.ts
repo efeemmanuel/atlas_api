@@ -4,7 +4,7 @@
  */
 import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, MinLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
 import { UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
 import { APPROVAL_CHOICES, ApprovalChoice, TEAM_SIZES, TeamSize } from '../../access/approvals';
 import { SCENE_PACKS, THEMES } from '../extras';
@@ -42,6 +42,8 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'A safety check before a vehicle leaves' }) @IsOptional() @IsBoolean() safetyCheck?: boolean;
   @ApiPropertyOptional({ type: [SafetyItemDto] }) @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ArrayUnique((i: SafetyItemDto) => i.name?.toLowerCase(), { message: 'Each point needs its own name.' }) @ValidateNested({ each: true }) @Type(() => SafetyItemDto) safetyItems?: SafetyItemDto[];
   @ApiPropertyOptional({ description: 'The doors are sealed when it leaves, and the number is read when they are opened' }) @IsOptional() @IsBoolean() sealTrucks?: boolean;
+  @ApiPropertyOptional({ description: 'Two people count what is loaded, and what comes off the vehicle' }) @IsOptional() @IsBoolean() countTwice?: boolean;
+  @ApiPropertyOptional({ type: [String], description: 'What a load across the border must have on board' }) @IsOptional() @IsArray() @ArrayMaxSize(20) @ArrayUnique((n: string) => n?.toLowerCase?.(), { message: 'Each paper needs its own name.' }) @IsString({ each: true }) @MinLength(2, { each: true }) @MaxLength(80, { each: true }) borderPapers?: string[];
   @ApiPropertyOptional({ example: 60 }) @IsOptional() @IsInt() @Min(0) @Max(1440) freeWaitMinutes?: number;
   @ApiPropertyOptional({ example: 5000, description: 'What an hour of waiting at a customer costs them; 0 = not charged' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) waitPrice?: number;
   @ApiPropertyOptional({ enum: ['receiver', 'goods', 'client', 'paid'], description: 'Who usually pays for a delivery' }) @IsOptional() @IsIn(['receiver', 'goods', 'client', 'paid']) feeFrom?: 'receiver' | 'goods' | 'client' | 'paid';

@@ -3,6 +3,7 @@
  * emptied on every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
  * Production, transfers, shipments, orders and stock are the real services.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
@@ -46,7 +47,7 @@ describe('Chain of custody (real database)', () => {
   let indomie: Product, lagos: Location, abuja: Location, customer: Partner;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_custody', [
+    db = await openTestDb('atlas_test_custody', [...WAYBILL_ENTITIES, 
       ChainLink, CustodyRecord, GoodsReceipt, StockAdjustment, ProductionReceipt, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);

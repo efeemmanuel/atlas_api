@@ -1,4 +1,5 @@
 /** Money collected at the door, from the delivery to the client, against a real Postgres database (atlas_test_cash). */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
@@ -45,7 +46,7 @@ describe('Cash on delivery (real database)', () => {
   const repo = (e: any) => db.getRepository<any>(e);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_cash', [SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantModule, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
+    db = await openTestDb('atlas_test_cash', [...WAYBILL_ENTITIES, SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantModule, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: { approvals: 'all' } as any });
     [IKEJA, LEKKI] = (await repo(Branch).save([{ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' }, { tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' }])).map((b: any) => b.id);
     const d = async (fullName: string) => (await repo(Driver).save({ tenantId: T, branchId: IKEJA, code: `D${++n}`, fullName, phone: '0803', licenceNumber: `L${n}`, licenceExpiresAt: '2032-01-01', employmentType: 'employee' })).id;

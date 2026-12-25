@@ -36,7 +36,7 @@ const MOST_PHOTOS = 60;
 const FUEL = /fuel|diesel|petrol|gas/i;
 const isFuel = (name: string) => FUEL.test(name);
 const k2 = (n: number) => Math.round(n * 100) / 100;
-const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || !!s?.includes(branchId);
+export const covers = (s: BranchScope | undefined, branchId: string) => s === 'all' || !!s?.includes(branchId);
 const cash = (n: number, currency: string) => new Intl.NumberFormat('en-NG', { style: 'currency', currency, maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(n);
 /** Null: the driver, on their link. */
 type By = string | null;

@@ -246,7 +246,8 @@ export class DeliveryUpdatesService {
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
                   coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
-                  a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff", c.updates_by AS "updatesBy",
+                  a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
+                  (SELECT coalesce(json_agg(json_build_object('name', g.name, 'at', g.passed_at) ORDER BY g.passed_at), '[]') FROM checkpoints g WHERE g.shipment_id = s.id AND g.tenant_id = s.tenant_id AND g.passed_at IS NOT NULL) AS passed, c.updates_by AS "updatesBy",
                   (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
@@ -283,6 +284,8 @@ export class DeliveryUpdatesService {
       arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, otherStops: x.otherStops } : null,
       position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
+      /** Only what is behind it: where it will come by is nobody else's business. */
+      passed: x.passed,
       route: onRoad && x.lat != null && x.otherStops === 0 ? x.route : null,
       /** They hear every so many minutes where it is, and may stop that here. */
       regular: onRoad && ops.customerUpdates && ops.customerUpdatesEvery && x.updatesBy !== 'none' ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null,

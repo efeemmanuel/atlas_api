@@ -209,14 +209,14 @@ export class LookupsService {
       help: () => 'Deliveries that are not finished, right now: which are late, where they go, and who drives.',
       run: async (a) => {
         const rows: any[] = await this.db.query(
-          `SELECT s.number, s.status::text AS status, coalesce(s.receiver_name, t.name, '') AS receiver, coalesce(s.destination_address->>'city', '') AS city, s.expected_delivery_to::text AS due, d.full_name AS driver, s.expected_delivery_to < $3::date AS late, count(*) OVER ()::int AS total, count(*) FILTER (WHERE s.expected_delivery_to < $3::date) OVER ()::int AS "lateTotal"
+          `SELECT s.number, s.status::text AS status, coalesce(s.receiver_name, t.name, '') AS receiver, coalesce(s.destination_address->>'city', '') AS city, s.expected_delivery_to::text AS due, d.full_name AS driver, (SELECT g.name FROM checkpoints g WHERE g.tenant_id = $1 AND g.shipment_id = s.id AND g.passed_at IS NOT NULL ORDER BY g.passed_at DESC LIMIT 1) AS passed, s.expected_delivery_to < $3::date AS late, count(*) OVER ()::int AS total, count(*) FILTER (WHERE s.expected_delivery_to < $3::date) OVER ()::int AS "lateTotal"
              FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 LEFT JOIN locations t ON t.id = s.destination_location_id AND t.tenant_id = $1
             WHERE s.tenant_id = $1 AND s.status::text NOT IN ('delivered', 'returned', 'cancelled') AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) ORDER BY late DESC NULLS LAST, s.expected_delivery_to NULLS LAST, s.number LIMIT 20`,
           [a.user.tenantId, this.within(a, 'shipments.view'), a.c.today]);
         const drivers = a.held.has('drivers.view');
         const WORDS: Record<string, string> = { draft: 'not given to a driver', assigned: 'given to a driver', ready: 'ready to leave', dispatched: 'on the road', in_transit: 'on the road', delivery_failed: 'delivery failed' };
         return {
-          name: 'on_the_road', title: 'Deliveries that are not finished', headers: ['Shipment', 'For', 'City', 'Due', 'Late', 'Where it is', ...(drivers ? ['Driver'] : [])], href: '/shipments', rows: rows.map((r) => [r.number, r.receiver, r.city, r.due ? this.day(r.due) : 'no date', r.late ? 'yes' : 'no', WORDS[r.status] ?? r.status, ...(drivers ? [r.driver ?? 'none'] : [])]),
+          name: 'on_the_road', title: 'Deliveries that are not finished', headers: ['Shipment', 'For', 'City', 'Due', 'Late', 'Where it is', ...(drivers ? ['Driver'] : [])], href: '/shipments', rows: rows.map((r) => [r.number, r.receiver, r.city, r.due ? this.day(r.due) : 'no date', r.late ? 'yes' : 'no', `${WORDS[r.status] ?? r.status}${r.passed && WORDS[r.status] === 'on the road' ? `, passed ${r.passed}` : ''}`, ...(drivers ? [r.driver ?? 'none'] : [])]),
           note: rows.length ? `${rows[0].total} in all, ${rows[0].lateTotal} late.` : 'Nothing is waiting or on the road.',
         };
       },

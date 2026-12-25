@@ -2,6 +2,7 @@
  * Goods matching against a real Postgres database (atlas_test_matching). Production, receipts, transfers, orders, shipments and adjustments are the real services,
  * with losses planted at every place goods can go missing.
  */
+import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -50,7 +51,7 @@ describe('Goods matching (real database)', () => {
   const audit = { record: jest.fn() } as unknown as AuditService;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_matching', [
+    db = await openTestDb('atlas_test_matching', [...WAYBILL_ENTITIES, 
       User, Driver, CustodyRecord, ProductionReceipt, Recipe, GoodsReceipt, GoodsReceiptLine, StockAdjustment, StockAdjustmentLine, AdjustmentReason, Transfer, TransferLine, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason,
       Order, OrderLine, OrderStatusHistory, Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
