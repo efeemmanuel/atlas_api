@@ -66,6 +66,11 @@ export class AnalyticsService {
     return { since: since as string | null, comparable: !!since && since <= before.from, tenantId, currency: s.currency as string, timezone: s.timezone as string, today: s.today as string, period: { from, to }, before, by, branches };
   }
 
+  /** Everything recorded before this moment is in the figures; the store takes in what is new every ten minutes. */
+  async upTo(): Promise<Date | null> {
+    return (await this.db.query(`SELECT min(until) AS until FROM fact_progress WHERE source <> 'roads'`))[0].until;
+  }
+
   // ================================================================ figures
 
   /** Totals now and before, and a row per day, week, month or quarter. */

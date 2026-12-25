@@ -20,6 +20,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
+import { AgreeDto } from '../consent/consent.dto';
 import { RequireModule } from '../settings/require-module.decorator';
 import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { PodService } from './pod.service';
@@ -74,6 +75,13 @@ export class DeliveryLinksController {
   @ApiOperation({ summary: 'Driver confirms loaded quantities' })
   confirmLoading(@Param('token') token: string, @Body() dto: ConfirmLoadingDto) {
     return this.pod.confirmLoading(token, dto);
+  }
+
+  @Post('agree')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'The driver agrees to share their position' })
+  agree(@Param('token') token: string, @Body() dto: AgreeDto) {
+    return this.pod.agree(token, dto.version);
   }
 
   /** Sent every half minute. The limit is per internet address, which many phones on one network share. */

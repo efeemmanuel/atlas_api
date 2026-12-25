@@ -34,7 +34,7 @@ export class AnalyticsController {
   async overview(@CurrentUser() user: AuthUser, @Query() q: AnalyticsQuery) {
     const { access, c } = await this.asked(user, q);
     const figures = await this.analytics.figures(access, c);
-    return { ...figures, lists: this.analytics.dimensions(access), insights: await this.insights.of(access, c, figures.now, figures.before) };
+    return { ...figures, lists: this.analytics.dimensions(access), insights: await this.insights.of(access, c, figures.now, figures.before), upTo: await this.analytics.upTo() };
   }
 
   @Get('rank')

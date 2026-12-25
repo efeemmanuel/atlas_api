@@ -12,6 +12,7 @@ import { DataSource, In } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
 import { ownersOf } from '../access/holders';
+import { assertAgreed } from '../consent/consent';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { Shipment } from '../shipments/shipment.entity';
@@ -60,6 +61,7 @@ export class FollowersService {
   async position(user: AuthUser, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }) {
     const loads = await this.db.getRepository(Shipment).findBy({ tenantId: user.tenantId, followedBy: user.userId, status: In(ON_ROAD) });
     if (!loads.length) throw new ConflictException({ code: 'NOTHING_ON_THE_ROAD', message: 'Nothing you go along with is on the road right now.' });
+    await assertAgreed(this.db, { tenantId: user.tenantId, userId: user.userId }, 'location');
     for (const s of loads) {
       await this.db.transaction(async (m) => {
         const before = await m.findOneBy(ShipmentWatch, { shipmentId: s.id });

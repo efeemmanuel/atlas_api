@@ -48,6 +48,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
   `mail(db, tenantId, kind, values)` or `text(...)` from `mail.ts`. Used: the business's template, else the Atlas team's (tenant `ATLAS`, the standard), else `kinds.ts`. Values are escaped; only fields of type `html` hold HTML our code made.
   HTML people write goes through `clean.ts` (an allow-list). A link, a code and the bank account can't be left out. When words to customers change, the owners hear it. WhatsApp keeps the template Meta approved.
   Own messages (kind `free`) go out by hand or on a day (`sends.service.ts`), one job per person, never to customers who chose no messages.
+- `modules/consent`: what people say yes to with a tick box (`terms`, `location`, `ai`). The Atlas team writes the words; a version is never changed, a new one is asked again, and `consents` keeps who, which version and when.
+  Terms are asked of nobody until the team puts them in use. No position is taken (`assertAgreed`) and no AI key saved before the yes. Customers get news only with `partners.news_agreed_at`; updates about their own deliveries don't need it.
+  Anything new that sends or keeps somebody's data for a new purpose adds its kind to `consent.words.ts`, and those words must stay true to what the code does.
 - `modules/notices` tells one person something, in the app and (if asked) by email: `NoticesService.tell(tenantId, userIds, {...})`. The Atlas team is the "tenant" `ATLAS`.
 - `modules/staff` (module `staff`): departments, teams, line managers, leave, out of office. One abstract controller serves `/staff` and `/platform/staff`; `@StaffCan(key?)` names the permission for both,
   and without one the service shows a person only what is theirs or their people's. Nobody decides about their own leave. Whoever takes over gets the open tasks (`tasks.passed_from_id`), never

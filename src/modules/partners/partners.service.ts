@@ -144,6 +144,7 @@ export class PartnersService {
           phone,
           taxId: dto.taxId || null,
           updatesBy: dto.updatesBy ?? null,
+          newsAgreedAt: dto.isCustomer && dto.newsAgreed ? new Date() : null,
           branchId: dto.branchId ?? null,
           notes: dto.notes || null,
           createdBy: user.userId,
@@ -159,7 +160,7 @@ export class PartnersService {
 
   async update(user: AuthUser, id: string, dto: UpdatePartnerDto): Promise<Partner> {
     const partner = await this.get(user.tenantId, id);
-    const { confirmDuplicate, ...changes } = withoutUndefined(dto);
+    const { confirmDuplicate, newsAgreed, ...changes } = withoutUndefined(dto);
 
     const isCustomer = changes.isCustomer ?? partner.isCustomer;
     const isSupplier = changes.isSupplier ?? partner.isSupplier;
@@ -175,8 +176,11 @@ export class PartnersService {
 
     if (changes.phone !== undefined) await this.phones.changed(user, id, partner.phone, changes.phone ?? null);
     Object.assign(partner, changes);
+    // The first yes keeps its day; a no takes it away.
+    const news = newsAgreed !== undefined && newsAgreed !== !!partner.newsAgreedAt;
+    if (news) partner.newsAgreedAt = newsAgreed ? new Date() : null;
     const saved = await this.partners.save(partner);
-    await this.record(user, 'partner.updated', id, { fields: Object.keys(changes) });
+    await this.record(user, 'partner.updated', id, { fields: [...Object.keys(changes), ...(news ? ['newsAgreed'] : [])], ...(news && { newsAgreed }) });
     return saved;
   }
 

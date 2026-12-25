@@ -114,6 +114,9 @@ export class CreatePartnerDto {
   @IsOptional() @IsIn([...UPDATES_BY, 'none'], { message: 'Choose email, SMS, WhatsApp or no messages.' })
   updatesBy?: UpdatesBy | 'none' | null;
 
+  @ApiPropertyOptional({ description: 'The customer agreed to get news and offers by email' }) @IsOptional() @IsBoolean()
+  newsAgreed?: boolean;
+
   @ApiPropertyOptional({ description: 'Home branch (for filtering)' }) @IsOptional() @IsUUID()
   branchId?: string;
 

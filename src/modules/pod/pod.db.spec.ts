@@ -28,6 +28,7 @@ import { ChainService } from '../custody/chain.service';
 import { ChainLink } from '../custody/handover.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
 import { TrackingService } from '../tracking/tracking.service';
+import { Consent, CONSENT_ENTITIES } from '../consent/consent.entity';
 import { CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
 import { PodService } from './pod.service';
 
@@ -54,9 +55,10 @@ describe('Proof of delivery (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_pod', [
-      VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+      ...CONSENT_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
+    await db.query('CREATE TABLE IF NOT EXISTS drivers (id uuid, tenant_id uuid, full_name text)');
     // The dev log line is how the code reaches the tests (no SMS yet).
     jest.spyOn(Logger.prototype, 'warn').mockImplementation((msg: any) => {
       const m = /: (\d{6})$/.exec(String(msg));
@@ -79,7 +81,7 @@ describe('Proof of delivery (real database)', () => {
     const settings = {
       getOperational: async () => ops,
       isModuleEnabled: async () => true,
-      getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }),
+      getOrganisation: async () => ({ country: 'NG', currency: 'NGN', tradingName: 'Chi Foods' }),
       normalisePhone: SettingsService.prototype.normalisePhone,
     };
     const crew = { assertAssignable: async () => undefined, get: async () => ({ fullName: 'Musa Bello', registrationNumber: 'LND-482-XA' }), markOnTrip: async () => undefined, markAvailable: async () => undefined };
@@ -215,6 +217,17 @@ describe('Proof of delivery (real database)', () => {
     const receiver = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
     await expectError(pod.position(receiver.token, { latitude: 6.5, longitude: 3.4 }), 'DRIVER_LINK_ONLY');
     await expectError(pod.position('not-a-real-token', { latitude: 6.5, longitude: 3.4 }), 'LINK_INVALID');
+    // Nothing is taken before the driver ticked the box, and each link asks for itself.
+    expect((await pod.open(receiver.token)).consent).toBeNull();
+    const { consent } = await pod.open(driver.token);
+    expect(consent).toMatchObject({ kind: 'location', version: 0 });
+    await expectError(pod.position(driver.token, { latitude: 6.5, longitude: 3.4 }), 'CONSENT_NEEDED');
+    await expectError(pod.agree(receiver.token, 0), 'DRIVER_LINK_ONLY');
+    await expectError(pod.agree(driver.token, 7), 'CONSENT_CHANGED');
+    await pod.agree(driver.token, consent!.version);
+    await pod.agree(driver.token, consent!.version);
+    expect((await pod.open(driver.token)).consent).toBeNull();
+    expect(await db.getRepository(Consent).findBy({ linkId: driver.linkId })).toEqual([expect.objectContaining({ tenantId: T, kind: 'location', version: 0, userId: null })]);
     await pod.position(driver.token, { latitude: 6.5, longitude: 3.4, accuracy: 11.6 });
     await pod.position(driver.token, { latitude: 6.6, longitude: 3.5 });
     const rows = await db.getRepository(VehiclePosition).findBy({ shipmentId: shipment.id });

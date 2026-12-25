@@ -77,6 +77,10 @@ export class Partner extends TenantBaseEntity {
   @Column({ name: 'updates_by', type: 'varchar', length: 10, nullable: true })
   updatesBy: UpdatesBy | 'none' | null;
 
+  /** When this customer agreed to get news and offers, as the business says; null = never asked, or said no. News about their own deliveries doesn't need it. */
+  @Column({ name: 'news_agreed_at', type: 'timestamptz', nullable: true })
+  newsAgreedAt: Date | null;
+
   @Column({ name: 'branch_id', type: 'uuid', nullable: true })
   branchId: string | null;
 

@@ -30,7 +30,7 @@ import { PartnersService } from '../partners.service';
 
 export const PARTNER_COLUMNS = [
   'name', 'is_customer', 'is_supplier', 'type', 'tier', 'contact_person', 'email', 'phone', 'tax_id', 'branch', 'notes',
-  'delivery_line1', 'delivery_city', 'delivery_state', 'delivery_contact_name', 'delivery_contact_phone', 'allow_duplicate',
+  'delivery_line1', 'delivery_city', 'delivery_state', 'delivery_contact_name', 'delivery_contact_phone', 'agreed_to_news', 'allow_duplicate',
 ];
 const REQUIRED_COLUMNS = ['name'];
 const TYPE = 'partners';
@@ -40,12 +40,12 @@ const EXAMPLES: SheetRow[] = [
     name: 'Mama Ngozi Stores', is_customer: 'yes', is_supplier: 'no', type: 'business', tier: 'retailer', contact_person: 'Ngozi Eze',
     email: 'orders@mamangozi.example', phone: '0803 123 4567', tax_id: '', branch: 'LAG', notes: '',
     delivery_line1: '14 Allen Avenue', delivery_city: 'Ikeja', delivery_state: 'Lagos', delivery_contact_name: 'Ngozi Eze',
-    delivery_contact_phone: '0803 123 4567', allow_duplicate: 'no',
+    delivery_contact_phone: '0803 123 4567', agreed_to_news: 'no', allow_duplicate: 'no',
   },
   {
     name: 'Golden Grains Ltd', is_customer: 'no', is_supplier: 'yes', type: 'business', tier: 'manufacturer', contact_person: '',
     email: '', phone: '', tax_id: '', branch: '', notes: '', delivery_line1: '', delivery_city: '', delivery_state: '',
-    delivery_contact_name: '', delivery_contact_phone: '', allow_duplicate: 'no',
+    delivery_contact_name: '', delivery_contact_phone: '', agreed_to_news: '', allow_duplicate: 'no',
   },
 ];
 
@@ -99,7 +99,7 @@ export class BulkPartnersService implements OnModuleInit {
     d: SheetRow,
     ctx: { kinds: { customers: boolean; suppliers: boolean }; branchIds: Map<string, string>; country: string; seen: Set<string> },
   ): Promise<Problem> {
-    for (const col of ['is_customer', 'is_supplier', 'allow_duplicate']) {
+    for (const col of ['is_customer', 'is_supplier', 'agreed_to_news', 'allow_duplicate']) {
       if (![...YES, ...NO].includes(d[col].toLowerCase())) return { code: 'ROW_YES_NO_INVALID', message: `${col} must be yes or no.` };
     }
     const dto = plainToInstance(CreatePartnerDto, toDto(d, undefined));
@@ -201,6 +201,7 @@ function toDto(d: SheetRow, branchId: string | undefined) {
     taxId: d.tax_id || undefined,
     branchId,
     notes: d.notes || undefined,
+    newsAgreed: yes(d.agreed_to_news),
     addresses: address,
     confirmDuplicate: yes(d.allow_duplicate),
   };

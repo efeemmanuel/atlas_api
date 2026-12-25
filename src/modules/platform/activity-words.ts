@@ -86,6 +86,8 @@ const DID: Record<string, string> = {
   'loss_report.approved': 'approved {it}',
   'loss_report.rejected': 'refused {it}',
   'loss_report.cancelled': 'took back {it}',
+  'consent.published': 'put new words in use for {it}',
+  'consent.exported': 'saved who agreed to what to a file',
   'template.made': 'made the message template {it}',
   'template.changed': 'changed the message template {it}',
   'template.used': 'chose the message template {it} to go out',
