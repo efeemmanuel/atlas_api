@@ -12,7 +12,7 @@ import { Candidate, match } from '../ai-orders/matcher';
 import { AnalyticsService, Context, Dimension, Figures, Unit } from '../analytics/analytics.service';
 import { InsightsService } from '../analytics/insights.service';
 import { MeasureKey, MEASURE_KEYS, maySee } from '../analytics/measures';
-import { AccessMap } from '../analytics/rights';
+import { AccessMap, withFeatures } from '../analytics/rights';
 import { daysBetween } from '../billing/days';
 import { InvoicesService } from '../invoices/invoices.service';
 import { MatchingService } from '../matching/matching.service';
@@ -53,7 +53,7 @@ export class LookupsService {
   async asker(user: AuthUser, branchId?: string): Promise<Asker> {
     const [access, modules] = await Promise.all([this.rights.getAccess(user.tenantId, user.userId), this.settings.enabledModules(user.tenantId)]);
     // A part the business has switched off is not looked up either.
-    const held: AccessMap = { has: (key) => access.has(key) && (!findPermission(key)?.module || modules.has(findPermission(key)!.module!)) };
+    const held: AccessMap = withFeatures(access, modules, (k) => findPermission(k)?.module);
     const c = await this.analytics.context(user.tenantId, access.get('analytics.view') ?? [], { branchId });
     return { user, access, held, modules, branchId, c };
   }

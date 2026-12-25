@@ -20,7 +20,9 @@ import { MEASURE_KEYS, MEASURES } from './measures';
 jest.setTimeout(60_000);
 const [LAGOS, KANO, YETUNDE, BUS] = Array.from({ length: 4 }, () => randomUUID());
 const ALL = ['analytics.view', 'analytics.sales', 'analytics.deliveries', 'analytics.costs', 'analytics.stock', 'private.prices', 'private.costs', 'products.view', 'partners.view', 'locations.view', 'drivers.view', 'vehicles.view', 'inventory.view'];
-const may = (...not: string[]) => new Set(ALL.filter((k) => !not.includes(k)));
+/** Every feature on, as in a business with all packs. */
+const FEATURES = [...new Set(Object.values(MEASURES).map((m) => `feature:${m.feature}`))];
+const may = (...not: string[]) => new Set([...ALL, ...FEATURES].filter((k) => !not.includes(k)));
 
 describe('Analytics (real database)', () => {
   let db: DataSource, a: AnalyticsService, insights: InsightsService, T: string, OTHER: string, rice: string, salt: string, ngozi: string, bola: string, ikeja: string, today: string;

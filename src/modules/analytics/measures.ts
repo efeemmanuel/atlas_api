@@ -6,7 +6,8 @@ import { AccessMap } from './rights';
 
 export const PARTS = ['sales', 'deliveries', 'costs', 'stock'] as const;
 export type Part = (typeof PARTS)[number];
-interface Measure { sum: string; part: Part; needs?: string[] }
+/** `feature`: the feature it comes from; off = the figure is not there. */
+interface Measure { sum: string; part: Part; feature: string; needs?: string[] }
 
 const PRICES = 'private.prices', COSTS = 'private.costs';
 const of = (column: 'count' | 'quantity' | 'amount', ...kinds: string[]) => `coalesce(sum(t.${column}) FILTER (WHERE t.kind IN (${kinds.map((k) => `'${k}'`).join(',')})), 0)::float8`;
@@ -15,48 +16,49 @@ const worth = (...kinds: string[]) => `coalesce(sum(t.quantity * p.cost_price) F
 
 const all = <T extends Record<string, Measure>>(m: T) => m;
 export const MEASURES = all({
-  orders: { sum: of('count', 'orders'), part: 'sales' },
-  cancelled: { sum: of('count', 'orders.cancelled'), part: 'sales' },
-  units: { sum: of('quantity', 'sales'), part: 'sales' },
+  orders: { sum: of('count', 'orders'), part: 'sales', feature: 'orders' },
+  cancelled: { sum: of('count', 'orders.cancelled'), part: 'sales', feature: 'orders' },
+  units: { sum: of('quantity', 'sales'), part: 'sales', feature: 'orders' },
   /** By line, so it can be split by product; together it is what the orders come to. */
-  orderValue: { sum: of('amount', 'sales'), part: 'sales', needs: [PRICES] },
-  discounts: { sum: of('amount', 'discount'), part: 'sales', needs: [PRICES] },
-  invoiced: { sum: of('amount', 'invoiced'), part: 'sales', needs: [PRICES] },
-  paid: { sum: of('amount', 'paid'), part: 'sales', needs: [PRICES] },
-  goodsCost: { sum: of('amount', 'invoiced.cost'), part: 'sales', needs: [PRICES, COSTS] },
+  orderValue: { sum: of('amount', 'sales'), part: 'sales', feature: 'orders', needs: [PRICES] },
+  discounts: { sum: of('amount', 'discount'), part: 'sales', feature: 'orders', needs: [PRICES] },
+  invoiced: { sum: of('amount', 'invoiced'), part: 'sales', feature: 'invoices', needs: [PRICES] },
+  paid: { sum: of('amount', 'paid'), part: 'sales', feature: 'invoices', needs: [PRICES] },
+  goodsCost: { sum: of('amount', 'invoiced.cost'), part: 'sales', feature: 'invoices', needs: [PRICES, COSTS] },
   /** Charged for goods whose cost isn't known: left out of the profit. */
-  unknownCost: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced' AND t.product_id IS NOT NULL), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.known'), 0))::float8`, part: 'sales', needs: [PRICES, COSTS] },
+  unknownCost: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced' AND t.product_id IS NOT NULL), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.known'), 0))::float8`, part: 'sales', feature: 'invoices', needs: [PRICES, COSTS] },
   /** What was charged, less what those goods had cost. A service has no goods. */
-  profit: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.known' OR (t.kind = 'invoiced' AND t.product_id IS NULL)), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.cost'), 0))::float8`, part: 'sales', needs: [PRICES, COSTS] },
+  profit: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.known' OR (t.kind = 'invoiced' AND t.product_id IS NULL)), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'invoiced.cost'), 0))::float8`, part: 'sales', feature: 'invoices', needs: [PRICES, COSTS] },
 
-  delivered: { sum: of('count', 'trips', 'trips.late'), part: 'deliveries' },
-  late: { sum: of('count', 'trips.late'), part: 'deliveries' },
-  failed: { sum: of('count', 'trips.failed'), part: 'deliveries' },
+  delivered: { sum: of('count', 'trips', 'trips.late'), part: 'deliveries', feature: 'shipments' },
+  late: { sum: of('count', 'trips.late'), part: 'deliveries', feature: 'shipments' },
+  failed: { sum: of('count', 'trips.failed'), part: 'deliveries', feature: 'shipments' },
 
-  deliveryCosts: { sum: of('amount', 'cost'), part: 'costs' },
-  service: { sum: of('amount', 'vehicle_service'), part: 'costs' },
+  deliveryCosts: { sum: of('amount', 'cost'), part: 'costs', feature: 'costs' },
+  service: { sum: of('amount', 'vehicle_service'), part: 'costs', feature: 'fleet' },
 
-  made: { sum: of('quantity', 'flow.made'), part: 'stock' },
-  bought: { sum: of('quantity', 'flow.bought'), part: 'stock' },
-  missing: { sum: of('quantity', 'flow.missing', 'goods.short'), part: 'stock' },
-  damaged: { sum: of('quantity', 'flow.damaged', 'goods.written_off'), part: 'stock' },
-  found: { sum: of('quantity', 'flow.found'), part: 'stock' },
-  missingValue: { sum: worth('flow.missing', 'goods.short'), part: 'stock', needs: [COSTS] },
-  damagedValue: { sum: worth('flow.damaged', 'goods.written_off'), part: 'stock', needs: [COSTS] },
-  foundValue: { sum: worth('flow.found'), part: 'stock', needs: [COSTS] },
+  made: { sum: of('quantity', 'flow.made'), part: 'stock', feature: 'production' },
+  bought: { sum: of('quantity', 'flow.bought'), part: 'stock', feature: 'inventory' },
+  missing: { sum: of('quantity', 'flow.missing', 'goods.short'), part: 'stock', feature: 'inventory' },
+  damaged: { sum: of('quantity', 'flow.damaged', 'goods.written_off'), part: 'stock', feature: 'inventory' },
+  found: { sum: of('quantity', 'flow.found'), part: 'stock', feature: 'inventory' },
+  missingValue: { sum: worth('flow.missing', 'goods.short'), part: 'stock', feature: 'inventory', needs: [COSTS] },
+  damagedValue: { sum: worth('flow.damaged', 'goods.written_off'), part: 'stock', feature: 'inventory', needs: [COSTS] },
+  foundValue: { sum: worth('flow.found'), part: 'stock', feature: 'inventory', needs: [COSTS] },
   /** Units missing or damaged whose cost isn't known: the money above leaves them out. */
-  unvalued: { sum: `coalesce(sum(t.quantity) FILTER (WHERE t.kind IN ('flow.missing', 'goods.short', 'flow.damaged', 'goods.written_off') AND p.cost_price IS NULL), 0)::float8`, part: 'stock', needs: [COSTS] },
+  unvalued: { sum: `coalesce(sum(t.quantity) FILTER (WHERE t.kind IN ('flow.missing', 'goods.short', 'flow.damaged', 'goods.written_off') AND p.cost_price IS NULL), 0)::float8`, part: 'stock', feature: 'inventory', needs: [COSTS] },
   /** More material used than the recipes say; below zero is less. */
-  extraMaterials: { sum: worth('material.difference'), part: 'stock', needs: [COSTS] },
-  counts: { sum: of('count', 'handover', 'handover.recounted', 'handover.settled'), part: 'stock' },
+  extraMaterials: { sum: worth('material.difference'), part: 'stock', feature: 'production', needs: [COSTS] },
+  counts: { sum: of('count', 'handover', 'handover.recounted', 'handover.settled'), part: 'stock', feature: 'inventory' },
   /** Two people counted differently at first. */
-  countsDiffered: { sum: of('count', 'handover.recounted', 'handover.settled'), part: 'stock' },
+  countsDiffered: { sum: of('count', 'handover.recounted', 'handover.settled'), part: 'stock', feature: 'inventory' },
 });
 export type MeasureKey = keyof typeof MEASURES;
 export const MEASURE_KEYS = Object.keys(MEASURES) as MeasureKey[];
 
-export const partsOf = (access: AccessMap): Part[] => PARTS.filter((p) => access.has(`analytics.${p}`));
+/** A part shows when somebody may see it and one of its figures is there. */
+export const partsOf = (access: AccessMap): Part[] => PARTS.filter((p) => access.has(`analytics.${p}`) && MEASURE_KEYS.some((k) => MEASURES[k].part === p && maySee(access, k)));
 export const maySee = (access: AccessMap, key: MeasureKey) => {
   const m: Measure = MEASURES[key];
-  return access.has(`analytics.${m.part}`) && (m.needs ?? []).every((n) => access.has(n));
+  return access.has(`analytics.${m.part}`) && access.has(`feature:${m.feature}`) && (m.needs ?? []).every((n) => access.has(n));
 };

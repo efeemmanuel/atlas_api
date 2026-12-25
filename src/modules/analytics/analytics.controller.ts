@@ -1,3 +1,6 @@
+import { withFeatures } from './rights';
+import { findPermission } from '../access/permissions.catalog';
+import { SettingsService } from '../settings/settings.service';
 /**
  * Analytics (signed in, module "reports", analytics.view). Which figures come back depends on the person's own rights; one they may not see is left out.
  *
@@ -27,6 +30,7 @@ export class AnalyticsController {
     private readonly analytics: AnalyticsService,
     private readonly insights: InsightsService,
     private readonly access: AccessService,
+    private readonly settings: SettingsService,
   ) {}
 
   @Get()
@@ -66,7 +70,9 @@ export class AnalyticsController {
   }
 
   private async asked(user: AuthUser, q: AnalyticsQuery) {
-    const [access, scope] = await Promise.all([this.access.getAccess(user.tenantId, user.userId), this.access.requireScope(user, 'analytics.view')]);
+    const [held, scope, on] = await Promise.all([this.access.getAccess(user.tenantId, user.userId), this.access.requireScope(user, 'analytics.view'), this.settings.enabledModules(user.tenantId)]);
+    // Only figures of the features the business has on.
+    const access = withFeatures(held, new Set(on), (k) => findPermission(k)?.module);
     return { access, c: await this.analytics.context(user.tenantId, scope, q) };
   }
 }
