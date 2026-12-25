@@ -181,6 +181,10 @@ export class OrganisationSettings {
   @Column({ default: true })
   animations: boolean;
 
+  /** Appearance: sign-in, password and invitation pages show this business's look too (off = Atlas's own page). */
+  @Column({ name: 'themed_sign_in', default: false })
+  themedSignIn: boolean;
+
   @Column({ length: 5, default: 'en' })
   language: string;
 
