@@ -292,7 +292,6 @@ export class PlatformTenantsService {
     for (const model of models) {
       const pack = PACKS.find((p) => p.key === model.pack)!.name;
       if (!packs.some((p) => p.key === model.pack)) throw PlatformErrors.modelNeedsPack(model.name, pack);
-      if (models.some((x) => x !== model && x.pack === model.pack)) throw PlatformErrors.oneModel(pack);
       const missing = model.always.find((k) => dto.features?.[k] === false);
       if (missing) throw PlatformErrors.modelNeeds(model.name, findModule(missing)!.name);
     }

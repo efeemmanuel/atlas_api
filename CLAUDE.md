@@ -105,7 +105,7 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services
   constructed by hand.
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
-- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.models`, one for each pack at most): a kind of business inside a pack, e.g. Dispatch or Small business owner. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
+- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.models`, as many in a pack as fit; their features add up): a kind of business inside a pack, e.g. Dispatch or Small business owner. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
   ticks are kept in `tenant_setups.features`. A pack without a model comes whole. A new kind of business is a new entry there, never a special case in a service.
 - `platform/pack-requests.service.ts`: a business asks for another pack, the Atlas team approves with a price or refuses. An approved pack is an extra (`pack:logistics` in `limits.extras`): billed while the business has the pack, and not held back by its plan.
   Its starter roles are added, existing ones aren't touched.

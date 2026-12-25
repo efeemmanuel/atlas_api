@@ -27,7 +27,7 @@ export class TenantSetup {
   @Column({ name: 'pack_ids', type: 'uuid', array: true, default: '{}' })
   packIds: string[];
 
-  /** What kind of business it is, one for each pack at most (MODELS in settings/catalog.ts). A pack without one comes whole. */
+  /** What kinds of business it is, as many as fit (MODELS in settings/catalog.ts). A pack without one comes whole. */
   @Column({ type: 'varchar', length: 30, array: true, default: '{}' })
   models: string[];
 

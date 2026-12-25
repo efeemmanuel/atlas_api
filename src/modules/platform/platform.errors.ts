@@ -36,7 +36,6 @@ export const PlatformErrors = {
   packNotFound: () => new NotFoundException({ code: 'PACK_NOT_FOUND', message: 'Sector pack not found.' }),
   modelNeedsPack: (model: string, pack: string) => new BadRequestException({ code: 'MODEL_NEEDS_PACK', message: `${model} is a kind of ${pack} business. Choose the ${pack} pack with it.` }),
   modelNeeds: (model: string, feature: string) => new BadRequestException({ code: 'MODEL_NEEDS', message: `A ${model} business can't work without ${feature}.` }),
-  oneModel: (pack: string) => new BadRequestException({ code: 'ONE_MODEL', message: `Choose one kind of business for ${pack}.` }),
   requestNotFound: () => new NotFoundException({ code: 'REQUEST_NOT_FOUND', message: 'Request not found.' }),
   requestDecided: () => new ConflictException({ code: 'REQUEST_DECIDED', message: 'This request was already answered or taken back.' }),
   requestWaiting: (what: string) => new ConflictException({ code: 'REQUEST_WAITING', message: `You already asked for ${what}. Atlas will answer soon.` }),

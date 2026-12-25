@@ -55,8 +55,8 @@ export class PlatformCatalogService implements OnModuleInit {
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
     const paid = extrasOf(limits.extras, 'pack');
     const featuresOf = (p: SectorPack) => {
-      const model = models.map(findModel).find((x) => x && x.pack === p.key);
-      return model ? modelFeatures(model) : p.features;
+      const kinds = models.map(findModel).filter((x) => x?.pack === p.key);
+      return kinds.length ? [...new Set(kinds.flatMap((x) => modelFeatures(x!)))] : p.features;
     };
     return { packs: packs.map(featuresOf), paid: packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
@@ -72,7 +72,7 @@ export class PlatformCatalogService implements OnModuleInit {
   async listPacks() {
     const packs = await this.packs.find({ order: { position: 'ASC', name: 'ASC' } });
     const used = await this.usedBy('unnest(pack_ids)');
-    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0 }));
+    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features }));
   }
 
   async updatePack(user: AuthUser, id: string, { applyTo, ...dto }: UpdatePackDto) {

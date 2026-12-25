@@ -58,7 +58,7 @@ export type PackKey = 'logistics' | 'supply_chain' | 'analytics';
 export const PACKS: { key: PackKey; name: string; description: string; art: string; color: string; features: string[] }[] = [
   {
     key: 'logistics', name: 'Logistics', description: 'Drivers, vehicles, deliveries and routes, followed live on the map.', art: 'truck', color: '#2563eb',
-    features: ['branches', 'customers', 'fleet', 'hires', 'shipments', 'cash', 'routes', 'costs', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'customers', 'fleet', 'hires', 'shipments', 'cash', 'invoices', 'routes', 'costs', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
@@ -71,7 +71,7 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
 ];
 
 /**
- * Business models: what kind of business it is, inside its pack, one for each pack a business has. A model's features take the place of its pack's; the Atlas team ticks and unticks the rest for each business.
+ * Business models: what kind of business it is, inside its pack. A business can be several in one pack, and gets the features of all of them. A model's features take the place of its pack's; the Atlas team ticks and unticks the rest for each business.
  * They are the same for everybody, so they live here and not in a table. A business without one gets everything in its pack, as before.
  */
 export interface ModelFeature {

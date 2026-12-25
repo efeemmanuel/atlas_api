@@ -326,7 +326,7 @@ describe('Platform admin', () => {
       expect(await code(bringIn({ setup: { packIds: [logistics], models: ['dispatch'], features: { shipments: false } } }))).toBe('MODEL_NEEDS');
     });
 
-    it('one kind of business for each pack, side by side; each works without the other', async () => {
+    it('kinds of business side by side, in two packs or in one; each works without the other', async () => {
       const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
       const seller = ['alerts', 'customers', 'reports', 'shipments', 'warnings'], shop = ['alerts', 'customers', 'inventory', 'invoices', 'locations', 'orders', 'products', 'reports', 'warnings'];
       expect(await on((await bringIn({ setup: { packIds: [logistics], models: ['goods_owner'] } })).id)).toEqual(seller); // no vehicles or drivers
@@ -335,7 +335,12 @@ describe('Platform admin', () => {
       await tenants.changeSetup(efe, t.id, { packIds: [supply, logistics], models: ['small_business', 'goods_owner'] });
       expect(await on(t.id)).toEqual([...new Set([...shop, ...seller])].sort());
       expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Small business owner', 'Business that sends goods'] });
-      expect(await code(tenants.changeSetup(efe, t.id, { packIds: [supply, logistics], models: ['dispatch', 'goods_owner'] }))).toBe('ONE_MODEL');
+      // Two in the same pack: the features of both, and what the second one always needs can't be unticked.
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['goods_owner', 'dispatch'] });
+      const both = await on(t.id);
+      expect(both).toEqual(expect.arrayContaining([...seller, 'fleet', 'hires', 'cash', 'invoices']));
+      expect(both).not.toContain('orders');
+      expect(await code(tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['goods_owner', 'dispatch'], features: { fleet: false } }))).toBe('MODEL_NEEDS');
     });
 
     it('a business with one kind, from before there could be more, keeps it', async () => {

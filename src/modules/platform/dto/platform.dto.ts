@@ -174,7 +174,7 @@ export class SetupDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true })
   packIds: string[];
 
-  @ApiPropertyOptional({ enum: MODEL_KEYS, isArray: true, description: 'What kind of business it is, one for each pack at most. A pack without one comes whole' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODEL_KEYS, { each: true, message: 'Choose one of the business models.' })
+  @ApiPropertyOptional({ enum: MODEL_KEYS, isArray: true, description: 'What kinds of business it is. A pack without one comes whole; one with several gets the features of all of them' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODEL_KEYS, { each: true, message: 'Choose one of the business models.' })
   models?: string[];
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsUUID()
