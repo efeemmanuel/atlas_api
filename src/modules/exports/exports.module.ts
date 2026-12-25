@@ -11,6 +11,7 @@ import { EmployeesModule } from '../employees/employees.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { ProcessesModule } from '../processes/processes.module';
 import { RoutesModule } from '../routes/routes.module';
+import { CashModule } from '../cash/cash.module';
 import { HiresModule } from '../hires/hires.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -43,7 +44,7 @@ export class ExportsController {
 }
 
 @Module({
-  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, HiresModule, InvoicesModule, ProcessesModule, RoutesModule],
+  imports: [AccessModule, SettingsModule, ProductsModule, PartnersModule, LocationsModule, OrdersModule, ShipmentsModule, TransfersModule, InventoryModule, DriversModule, VehiclesModule, EmployeesModule, CostsModule, AnalyticsModule, CashModule, HiresModule, InvoicesModule, ProcessesModule, RoutesModule],
   controllers: [ExportsController],
   providers: [ExportsService],
   exports: [ExportsService],

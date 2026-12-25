@@ -44,6 +44,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'The doors are sealed when it leaves, and the number is read when they are opened' }) @IsOptional() @IsBoolean() sealTrucks?: boolean;
   @ApiPropertyOptional({ example: 60 }) @IsOptional() @IsInt() @Min(0) @Max(1440) freeWaitMinutes?: number;
   @ApiPropertyOptional({ example: 5000, description: 'What an hour of waiting at a customer costs them; 0 = not charged' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000_000) waitPrice?: number;
+  @ApiPropertyOptional({ enum: ['receiver', 'goods', 'client', 'paid'], description: 'Who usually pays for a delivery' }) @IsOptional() @IsIn(['receiver', 'goods', 'client', 'paid']) feeFrom?: 'receiver' | 'goods' | 'client' | 'paid';
   @ApiPropertyOptional({ example: 25 }) @IsOptional() @IsInt() @Min(5) @Max(200) fuelExtraPercent?: number;
   @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
   @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;

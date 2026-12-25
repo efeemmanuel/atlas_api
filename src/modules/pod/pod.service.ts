@@ -43,6 +43,7 @@ import { openSeal, openTheSeal } from '../trips/leave';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
+import { toCollect } from '../cash/collect';
 import { PodErrors } from './pod.errors';
 import { agree, assertAgreed, toAgree } from '../consent/consent';
 import { text } from '../templates/mail';
@@ -163,6 +164,8 @@ export class PodService {
       proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
       /** There is a seal on the doors: whoever receives the goods reads its number, without being told what it should be. */
       sealed: !!(await openSeal(this.links.manager, shipment)),
+      /** What the receiver still has to pay here. */
+      collect: toCollect(shipment) && (await this.settings.isModuleEnabled(link.tenantId, 'cash')) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
       business: organisation.tradingName,
       /** Whom to call, and the country for its emergency number. */
       office: { phone: organisation.contactPhone, country: organisation.country },
@@ -307,7 +310,7 @@ export class PodService {
 
       await openTheSeal(manager, shipment, dto);
       const actor: AuthUser = { tenantId: link.tenantId, userId: null as unknown as string, email: '' };
-      await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id });
+      await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id, paid: dto.paid });
       const delivered = await manager.save(
         manager.create(CustodyRecord, {
           ...this.base(link, shipment),

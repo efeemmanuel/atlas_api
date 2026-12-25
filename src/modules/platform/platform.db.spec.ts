@@ -301,7 +301,7 @@ describe('Platform admin', () => {
 
     it('a business model gives its own features, and only what is ticked on top', async () => {
       const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
-      const start = ['alerts', 'costs', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
+      const start = ['alerts', 'cash', 'costs', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
       const t = await bringIn({ setup: { packIds: [logistics], model: 'dispatch' } });
       expect(await on(t.id)).toEqual(start);
       expect(await tenants.get(t.id)).toMatchObject({ model: 'dispatch', setup: { model: 'dispatch' } });

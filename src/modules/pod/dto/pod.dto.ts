@@ -2,6 +2,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -53,6 +54,9 @@ export class ReceiveDto extends WhereDto {
 
   @ApiPropertyOptional({ description: 'The seal was broken or gone' }) @IsOptional() @IsBoolean()
   sealBroken?: boolean;
+
+  @ApiPropertyOptional({ type: PaidDto, description: 'What was paid at the door, when there was something to collect' }) @IsOptional() @ValidateNested() @Type(() => PaidDto)
+  paid?: PaidDto;
 
   @ApiPropertyOptional({ example: '482913' }) @IsOptional() @IsString() @Length(6, 6) @Matches(/^\d{6}$/, { message: 'The code is 6 digits.' })
   code?: string;

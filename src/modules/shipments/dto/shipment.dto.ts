@@ -7,6 +7,9 @@ import {
 } from 'class-validator';
 import { Provision, ReasonKind, ShipmentStatus } from '../shipment.entity';
 
+import { FEE_FROM, FeeFrom } from '../../cash/cash.entity';
+import { PaidDto } from '../../cash/cash.dto';
+
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const date = { strict: true };
 
@@ -102,6 +105,15 @@ export class CreateDeliveryDto {
 
   @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
   deliverOn?: string;
+
+  @ApiPropertyOptional({ example: 3000, description: 'What the delivery costs' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
+  charge?: number;
+
+  @ApiPropertyOptional({ enum: FEE_FROM, description: 'Who pays it: the receiver on top of the goods, out of the money for the goods, the client later, or it is paid already' }) @IsOptional() @IsIn(FEE_FROM)
+  feeFrom?: FeeFrom;
+
+  @ApiPropertyOptional({ example: 20000, description: 'Collected from the receiver for the goods; owed to the customer' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
+  collectGoods?: number;
 
   @ApiPropertyOptional({ description: 'With vehicleId: gives it to this driver straight away (needs shipments.assign)' }) @IsOptional() @IsUUID()
   driverId?: string;
@@ -225,6 +237,9 @@ export class DeliverShipmentDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
   delayNote?: string;
+
+  @ApiPropertyOptional({ type: PaidDto, description: 'What the receiver paid, when there was something to collect' }) @IsOptional() @ValidateNested() @Type(() => PaidDto)
+  paid?: PaidDto;
 }
 
 export class DeliverWithoutCodeDto extends DeliverShipmentDto {

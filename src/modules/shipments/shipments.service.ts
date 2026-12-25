@@ -50,6 +50,8 @@ import {
   UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentSource, ShipmentStatus } from './shipment.entity';
+import { CashErrors } from '../cash/cash.errors';
+import { checkTerms, collectAtDoor, Paid, toCollect } from '../cash/collect';
 import { ShipmentErrors } from './shipments.errors';
 
 const S = ShipmentStatus;
@@ -232,23 +234,33 @@ export class ShipmentsService {
   }
 
   /** What the form says, as the shipment keeps it. */
-  private async directFacts({ tenantId, hidden }: AuthUser, dto: UpdateDeliveryDto) {
+  private async directFacts({ tenantId, hidden }: AuthUser, dto: UpdateDeliveryDto, before?: Shipment | null) {
     const [customer] = dto.customerId ? await this.dataSource.query(`SELECT phone, email FROM partners WHERE id = $1 AND tenant_id = $2 AND is_customer`, [dto.customerId, tenantId]) : [];
     if (dto.customerId && !customer) throw ShipmentErrors.customerNotFound();
     const { country } = await this.settings.getOrganisation(tenantId);
+    const money = await this.doorMoney(tenantId, dto, hidden?.includes('prices') ? before : null);
     // Someone who only saw dots couldn't type these: the customer's own are used.
     const blind = hidden?.includes('customers');
     const place = (p: PlaceDto): AddressCopy => ({ label: null, line1: p.line1, line2: null, city: p.city || null, state: p.state || null, country, postalCode: null, latitude: p.latitude ?? null, longitude: p.longitude ?? null });
     return {
       customerPartnerId: dto.customerId ?? null, pickupAddress: dto.pickup ? place(dto.pickup) : null, destinationAddress: place(dto.address),
       receiverName: dto.receiverName, receiverPhone: dto.receiverPhone ? this.settings.normalisePhone(dto.receiverPhone, country) : (blind && customer?.phone) || null, receiverEmail: dto.receiverEmail?.toLowerCase() ?? ((blind && customer?.email) || null),
-      expectedDeliveryFrom: dto.deliverOn ?? null, expectedDeliveryTo: dto.deliverOn ?? null, note: dto.note || null,
+      expectedDeliveryFrom: dto.deliverOn ?? null, expectedDeliveryTo: dto.deliverOn ?? null, note: dto.note || null, ...money,
     };
+  }
+
+  /** The price of the delivery, who pays it, and what is collected for the goods. Whoever doesn't see prices leaves them as they are. */
+  private async doorMoney(tenantId: string, dto: UpdateDeliveryDto, keep?: Shipment | null) {
+    if (keep) return { charge: keep.charge, collectGoods: keep.collectGoods, feeFrom: keep.feeFrom };
+    const money = { charge: dto.charge || null, collectGoods: dto.collectGoods || null, feeFrom: dto.feeFrom ?? null };
+    if (toCollect(money) && !(await this.settings.isModuleEnabled(tenantId, 'cash'))) throw CashErrors.off();
+    checkTerms({ ...money, customerPartnerId: dto.customerId ?? null });
+    return money;
   }
 
   /** Until it leaves, everything on a direct delivery can still be put right. */
   async updateDirect(user: AuthUser, id: string, dto: UpdateDeliveryDto, scope: BranchScope = 'all') {
-    const facts = await this.directFacts(user, dto);
+    const facts = await this.directFacts(user, dto, await this.find(this.shipments.manager, user.tenantId, id, scope));
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       if (user.hidden?.includes('customers') && s.customerPartnerId === facts.customerPartnerId) Object.assign(facts, { receiverPhone: dto.receiverPhone ? facts.receiverPhone : s.receiverPhone, receiverEmail: dto.receiverEmail ? facts.receiverEmail : s.receiverEmail });
@@ -487,7 +499,7 @@ export class ShipmentsService {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       // Between a business's own warehouses there is no customer to give a code.
       if (!withoutCode && ops.codeToCustomer && s.sourceType !== ShipmentSource.TRANSFER) throw ShipmentErrors.proofRequired();
-      await this.deliverIn(manager, user, s, dto.lines, { delay, delayNote: dto.delayNote, requireDelayReason: true, note: withoutCode && `Without the code: ${withoutCode}` });
+      await this.deliverIn(manager, user, s, dto.lines, { delay, delayNote: dto.delayNote, requireDelayReason: true, note: withoutCode && `Without the code: ${withoutCode}`, paid: dto.paid });
     });
     await this.record(user, withoutCode ? 'shipment.delivered_without_code' : 'shipment.delivered', id, withoutCode ? { reason: withoutCode } : undefined);
     return this.get(user.tenantId, id);
@@ -503,7 +515,7 @@ export class ShipmentsService {
     user: AuthUser,
     s: Shipment,
     given: { lineId: string; quantity: number }[] | undefined,
-    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string; note?: string },
+    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string; note?: string; paid?: Paid },
   ) {
     const delay = opts.delay ?? null;
     {
@@ -518,6 +530,7 @@ export class ShipmentsService {
         line.quantityDelivered = got.get(line.id)!;
       }
       await manager.save(lines);
+      await collectAtDoor(manager, s, opts.paid, opts.via ? null : user.userId);
       if (s.orderId) await this.orders.recordDelivered(manager, user, s.orderId, lines.map((l) => ({ lineId: l.orderLineId!, quantity: l.quantityDelivered! })));
 
       await this.freeCrew(manager, user.tenantId, s);

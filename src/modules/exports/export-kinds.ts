@@ -14,10 +14,11 @@ import { ListShipmentsQuery } from '../shipments/dto/shipment.dto';
 import { ListTransfersQuery } from '../transfers/dto/transfer.dto';
 import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { MeasureKey } from '../analytics/measures';
+import { ListCollectionsQuery } from '../cash/cash.dto';
 import { ListHiresQuery } from '../hires/hires.dto';
 import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'transfers', 'stock', 'goods-receipts', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'cash', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -75,6 +76,11 @@ export const KINDS: Record<ExportName, ExportKind> = {
   orders: {
     title: 'Orders', area: 'orders', module: 'orders', query: ListOrdersQuery, names: { partners: ['customerPartnerId'], branches: ['branchId'] },
     columns: [text('Number', 'number'), day('Ordered', 'orderDate'), text('Customer', (r, n) => n('partners', r.customerPartnerId)), text('Their reference', 'customerReference'), text('Branch', (r, n) => n('branches', r.branchId)), status(), secret('Total', 'total'), text('Currency', 'currency'), text('Deliver to', (r) => place(r.deliveryAddress)), text('Contact', 'deliveryContactName'), text('Contact phone', 'deliveryContactPhone'), day('Deliver from', 'expectedDeliveryFrom'), day('Deliver by', 'expectedDeliveryTo'), text('Note', 'note')],
+  },
+  cash: {
+    title: 'Cash on delivery', area: 'cash', module: 'cash', query: ListCollectionsQuery, names: { branches: ['branchId'] },
+    columns: [text('Delivery', 'shipment'), text('Receiver', 'receiver'), text('Branch', (r, n) => n('branches', r.branchId)), text('Driver', 'who'), text('Client', 'client'), day('Collected on', 'at'), number('To collect', 'expected'), number('Collected', 'collected'), status('How', 'method'), text('Note', 'note'),
+      number('Kept for the delivery', 'feeKept'), number('For the client', 'forClient'), status('With', 'status'), text('Given in as', 'handover'), text('Paid to the client as', 'payout')],
   },
   hires: {
     title: 'Vehicles given out', area: 'hires', module: 'hires', query: ListHiresQuery, names: { branches: ['branchId'] },
