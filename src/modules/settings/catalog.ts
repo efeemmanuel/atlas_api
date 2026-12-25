@@ -2,6 +2,7 @@
  * Product catalogue kept in code (it only changes when the product changes):
  *  - MODULES: every feature a business can switch on or off, and what it needs first
  *  - PACKS: the three sector packs and the modules in each
+ *  - MODELS: the kinds of business inside a pack, and which modules each starts with
  *  - COUNTRIES: defaults filled in when a business registers
  */
 
@@ -29,6 +30,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
+  { key: 'routes', name: 'Routes', requires: ['shipments'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
   { key: 'plans', name: 'Processes', requires: [] },
   { key: 'reports', name: 'Dashboard and reports', requires: [] },
@@ -67,7 +69,7 @@ export type PackKey = 'logistics' | 'supply_chain' | 'analytics';
 export const PACKS: { key: PackKey; name: string; description: string; art: string; color: string; features: string[] }[] = [
   {
     key: 'logistics', name: 'Logistics', description: 'Drivers, vehicles, deliveries and routes, followed live on the map.', art: 'truck', color: '#2563eb',
-    features: ['branches', 'customers', 'fleet', 'shipments', 'costs', 'reports', 'alerts', 'warnings'],
+    features: ['branches', 'customers', 'fleet', 'shipments', 'routes', 'costs', 'reports', 'alerts', 'warnings'],
   },
   {
     key: 'supply_chain', name: 'Supply chain', description: 'Goods from the day they come in, through your warehouses, to the customer.', art: 'warehouse', color: '#0f766e',
@@ -78,6 +80,50 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
     features: ['reports', 'analytics', 'assistant'],
   },
 ];
+
+/**
+ * Business models: what kind of business it is, inside its pack. A model's features take the place of its pack's; the Atlas team ticks and unticks the rest for each business.
+ * They are the same for everybody, so they live here and not in a table. A business without one gets everything in its pack, as before.
+ */
+export interface ModelFeature {
+  key: string;
+  /** Ticked when the model is chosen. */
+  on: boolean;
+  /** What it is for in this kind of business. */
+  about: string;
+  /** What the business does without when it is off. */
+  without?: string;
+}
+export interface BusinessModel {
+  key: string;
+  pack: PackKey;
+  name: string;
+  description: string;
+  /** It can't work without these. */
+  always: string[];
+  features: ModelFeature[];
+}
+export const MODELS: BusinessModel[] = [
+  {
+    key: 'dispatch', pack: 'logistics', name: 'Dispatch',
+    description: 'Has its own vehicles and moves things for other businesses and people, by the delivery or by the month.',
+    always: ['fleet', 'shipments', 'customers'],
+    features: [
+      { key: 'reports', on: true, about: 'The figures of the day on the first screen, and reports.', without: 'There is no dashboard.' },
+      { key: 'invoices', on: true, about: 'Bill clients and see who has paid.', without: 'What clients owe is not kept anywhere.' },
+      { key: 'costs', on: true, about: 'Fuel, repairs and other costs of each trip.', without: 'What a trip or a vehicle really earned is not known.' },
+      { key: 'alerts', on: true, about: 'Tells people about late deliveries and papers that run out.', without: 'Nobody is told when a delivery is late or a licence runs out.' },
+      { key: 'warnings', on: true, about: 'Points out what is going wrong before it costs money.' },
+      { key: 'routes', on: false, about: 'The best order of stops, when one driver carries several deliveries.' },
+      { key: 'branches', on: false, about: 'For a business that works from more than one office.' },
+      { key: 'staff', on: false, about: 'Departments, leave and who stands in for whom.' },
+    ],
+  },
+];
+export const MODEL_KEYS = MODELS.map((m) => m.key);
+export const findModel = (key: string | null | undefined) => MODELS.find((m) => m.key === key);
+/** What a model starts with. */
+export const modelFeatures = (m: BusinessModel) => [...m.always, ...m.features.filter((f) => f.on).map((f) => f.key)];
 
 /**
  * There are only these three. Packs from before (these four, and any the Atlas team made) are taken away at the next start; this is what a business that had one of the four gets.

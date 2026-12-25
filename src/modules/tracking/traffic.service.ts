@@ -29,7 +29,7 @@ export class TrafficService {
     if (this.used.day !== day) this.used = { day, count: 0 };
     if (!key || Date.now() < this.restUntil || this.used.count >= DAILY) return null;
     this.used.count++;
-    const mode = vehicleType === 'motorbike' ? 'motorcycle' : vehicleType === 'truck' || vehicleType === 'tanker' ? 'truck' : 'car';
+    const mode = vehicleType === 'motorbike' ? 'motorcycle' : ['truck', 'tanker', 'trailer'].includes(vehicleType ?? '') ? 'truck' : 'car';
     const later: Record<string, string> = leaveAt && leaveAt.getTime() > Date.now() + 60_000 ? { departAt: leaveAt.toISOString().replace(/\.\d+Z$/, 'Z') } : {};
     const url = `https://api.tomtom.com/routing/1/calculateRoute/${places.map((p) => p.map((x) => Number(x.toFixed(6))).join(',')).join(':')}/json?${new URLSearchParams({ key, traffic: 'true', travelMode: mode, ...later })}`;
     try {

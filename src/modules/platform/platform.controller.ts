@@ -100,6 +100,11 @@ export class PlatformController {
   features() {
     return this.catalog.features();
   }
+  @PlatformCan('businesses.view', 'packs.view') @Get('models')
+  @ApiOperation({ summary: 'The kinds of business inside a pack, and the features each can tick' })
+  models() {
+    return this.catalog.models();
+  }
   @PlatformCan('businesses.setup', 'businesses.create') @Post('preview') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'The features a choice of packs, plan and changes would give, before saving' })
   preview(@Body() dto: SetupDto) {

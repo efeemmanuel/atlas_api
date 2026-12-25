@@ -8,6 +8,8 @@ import { TenantBaseEntity } from '../../../common/entities/base.entity';
 export enum EmploymentType {
   EMPLOYEE = 'employee',
   CONTRACTOR = 'contractor',
+  PAYS_FOR_VEHICLE = 'pays_for_vehicle', // finds their own jobs and pays the business for the vehicle
+  CLIENT = 'client', // works for a client who has the vehicle
 }
 
 export enum DriverAvailability {

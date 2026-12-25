@@ -29,6 +29,7 @@
 import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
@@ -49,6 +50,7 @@ import {
   UpdateVehicleDto,
 } from './dto/vehicle.dto';
 import { MaintenanceService } from './maintenance.service';
+import { withNow } from './on-the-road';
 import { VehiclesService } from './vehicles.service';
 
 const VIEW = 'vehicles.view';
@@ -70,7 +72,13 @@ export class VehiclesController {
     private readonly vehicles: VehiclesService,
     private readonly maintenance: MaintenanceService,
     private readonly access: AccessService,
+    private readonly db: DataSource,
   ) {}
+
+  /** With who is out right now, as far as this person may see. */
+  private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
+    return withNow(this.db, user.tenantId, 'vehicle', rows, await this.access.getAccess(user.tenantId, user.userId));
+  }
 
   private scope(user: AuthUser, permission: string) {
     return this.access.requireScope(user, permission);
@@ -94,7 +102,8 @@ export class VehiclesController {
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'List vehicles in your branches' })
   async list(@CurrentUser() user: AuthUser, @Query() query: ListVehiclesQuery) {
-    return this.vehicles.list(user.tenantId, query, await this.scope(user, VIEW));
+    const found = await this.vehicles.list(user.tenantId, query, await this.scope(user, VIEW));
+    return { ...found, data: await this.now(user, found.data) };
   }
 
   @Get('vehicles/assignable')
@@ -122,8 +131,8 @@ export class VehiclesController {
   @Get('vehicles/:id')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One vehicle' })
-  get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.vehicle(user, id, VIEW);
+  async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return (await this.now(user, [await this.vehicle(user, id, VIEW)]))[0];
   }
 
   @Patch('vehicles/:id')

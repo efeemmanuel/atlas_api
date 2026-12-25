@@ -13,11 +13,13 @@
 import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, SetAvailabilityDto, SuspendDriverDto, UpdateDriverDto } from './dto/driver.dto';
+import { withNow } from '../vehicles/on-the-road';
 import { DriversService } from './drivers.service';
 
 
@@ -35,7 +37,13 @@ export class DriversController {
   constructor(
     private readonly drivers: DriversService,
     private readonly access: AccessService,
+    private readonly db: DataSource,
   ) {}
+
+  /** With who is out right now, as far as this person may see. */
+  private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
+    return withNow(this.db, user.tenantId, 'driver', rows, await this.access.getAccess(user.tenantId, user.userId));
+  }
 
   private scope(user: AuthUser, permission: string) {
     return this.access.requireScope(user, permission);
@@ -52,7 +60,8 @@ export class DriversController {
   @RequirePermission('drivers.view')
   @ApiOperation({ summary: 'List drivers in your branches' })
   async list(@CurrentUser() user: AuthUser, @Query() query: ListDriversQuery) {
-    return this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
+    const found = await this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
+    return { ...found, data: await this.now(user, found.data) };
   }
 
   @Get('licence-classes')
@@ -83,7 +92,7 @@ export class DriversController {
   @ApiOperation({ summary: 'One driver' })
   @ApiNotFoundResponse({ description: 'DRIVER_NOT_FOUND' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.drivers.get(user.tenantId, id, await this.scope(user, 'drivers.view'));
+    return (await this.now(user, [await this.drivers.get(user.tenantId, id, await this.scope(user, 'drivers.view'))]))[0];
   }
 
   @Patch(':id')

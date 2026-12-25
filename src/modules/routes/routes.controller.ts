@@ -17,7 +17,7 @@ import { RoutesService, Sees } from './routes.service';
 
 @ApiTags('Routes')
 @ApiBearerAuth()
-@RequireModule('shipments')
+@RequireModule('routes')
 @Controller('routes')
 export class RoutesController {
   constructor(private readonly routes: RoutesService, private readonly access: AccessService) {}

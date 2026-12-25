@@ -299,6 +299,46 @@ describe('Platform admin', () => {
       expect(await on(t.id)).toEqual(expect.arrayContaining(['analytics', 'assistant', 'fleet']));
     });
 
+    it('a business model gives its own features, and only what is ticked on top', async () => {
+      const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
+      const start = ['alerts', 'costs', 'customers', 'fleet', 'invoices', 'reports', 'shipments', 'warnings'];
+      const t = await bringIn({ setup: { packIds: [logistics], model: 'dispatch' } });
+      expect(await on(t.id)).toEqual(start);
+      expect(await tenants.get(t.id)).toMatchObject({ model: 'dispatch', setup: { model: 'dispatch' } });
+      expect(await settings.getPlan(t.id)).toMatchObject({ model: 'Dispatch', packs: ['Logistics'] });
+
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics], model: 'dispatch', features: { routes: true, invoices: false } });
+      expect(await on(t.id)).toEqual([...start.filter((k) => k !== 'invoices'), 'routes'].sort());
+      // Both kinds of work: the other pack comes whole beside the model.
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics, supply], model: 'dispatch' });
+      expect(await on(t.id)).toEqual([...new Set([...start, ...PACKS[1].features])].sort());
+      await tenants.changeSetup(efe, t.id, { packIds: [logistics] });
+      expect(await on(t.id)).toEqual([...PACKS[0].features].sort());
+      expect((await activity.list({ page: 1, limit: 1, tenantId: t.id })).data[0]).toMatchObject({ changes: expect.arrayContaining([{ label: 'Business model', from: 'Dispatch', to: 'None' }]) });
+
+      expect(await code(bringIn({ setup: { packIds: [supply], model: 'dispatch' } }))).toBe('MODEL_NEEDS_PACK');
+      expect(await code(bringIn({ setup: { packIds: [logistics], model: 'dispatch', features: { shipments: false } } }))).toBe('MODEL_NEEDS');
+    });
+
+    it('routes became a feature of its own: whoever had shipments keeps them, once', async () => {
+      const [had, never] = [await bringIn({ setup: { packIds: [(await pack('Logistics')).id] } }), await bringIn()];
+      const own = await bringIn({ setup: { packIds: [], features: { shipments: true } } });
+      const plan = await catalog.createPlan(efe, { name: 'Before routes', price: 1, features: ['fleet', 'shipments'] });
+      const rows = () => db.query(`SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = 'routes' AND enabled`).then((r) => r[0].n);
+      await db.query(`DELETE FROM tenant_modules WHERE module_key = 'routes'`);
+      await db.query(`UPDATE sector_packs SET features = array_remove(features, 'routes')`);
+      await catalog.onModuleInit();
+      expect([(await on(had.id)).includes('routes'), (await on(own.id)).includes('routes'), (await on(never.id)).includes('routes')]).toEqual([true, true, false]);
+      expect((await tenants.get(own.id)).setup.features).toEqual({ shipments: true, routes: true }); // and still after the next change
+      expect((await catalog.listPlans()).find((p) => p.id === plan.id)!.features).toEqual(['fleet', 'shipments', 'routes']);
+      expect((await pack('Logistics')).features).toContain('routes');
+      const n = await rows();
+      await db.query(`UPDATE sector_packs SET features = array_remove(features, 'routes')`); // the Atlas team takes it out later
+      await catalog.onModuleInit();
+      expect([await rows(), (await pack('Logistics')).features.includes('routes')]).toEqual([n, false]);
+      await db.query(`UPDATE sector_packs SET features = array_append(features, 'routes') WHERE key = 'logistics'`);
+    });
+
     it('every other pack goes, and its businesses move to the three', async () => {
       const save = (name: string, features: string[]) => db.getRepository(SectorPack).save({ name, features });
       const [transport, cold, odd] = [await save('Transport company', ['fleet', 'invoices']), await save('Frozen goods', ['products', 'inventory', 'fleet', 'reports']), await save('Only customers', ['customers'])];

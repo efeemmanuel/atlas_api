@@ -21,7 +21,7 @@ import { BranchErrors } from '../branches/branches.errors';
 import { BranchesService } from '../branches/branches.service';
 import { BranchStatus } from '../branches/entities/branch.entity';
 import { AssignableVehiclesQuery, CreateVehicleDto, DueQuery, ListVehiclesQuery, UpdateVehicleDto } from './dto/vehicle.dto';
-import { Vehicle, VehicleAvailability, VehicleStatus } from './entities/vehicle.entity';
+import { Vehicle, VehicleAvailability, VehicleStatus, VehicleType } from './entities/vehicle.entity';
 import { DocumentProblem, MaintenanceService, isoDay } from './maintenance.service';
 import { VehicleErrors } from './vehicles.errors';
 
@@ -80,7 +80,7 @@ export class VehiclesService {
       where: searchWhere({ tenantId, ...branchWhere(scope, query.branchId), status: VehicleStatus.ACTIVE, availability: query.onTripToo === 'true' ? In([VehicleAvailability.AVAILABLE, VehicleAvailability.ON_TRIP]) : VehicleAvailability.AVAILABLE }, query.q),
       order: { registrationNumber: 'ASC' },
     });
-    const problems = await this.maintenance.documentProblems(tenantId, candidates.map((v) => v.id), query.date);
+    const problems = await this.maintenance.documentProblems(tenantId, candidates.filter(needsPapers).map((v) => v.id), query.date);
     return candidates.filter((v) => !problems.get(v.id)).slice(0, query.limit);
   }
 
@@ -91,7 +91,7 @@ export class VehiclesService {
     if (v.status === VehicleStatus.IN_MAINTENANCE) throw VehicleErrors.inMaintenance(v.registrationNumber);
     if (v.availability === VehicleAvailability.ON_TRIP && !later) throw VehicleErrors.onTrip(v.registrationNumber);
     if (v.availability === VehicleAvailability.UNAVAILABLE) throw VehicleErrors.unavailable(v.registrationNumber);
-    throwDocumentProblem(v, (await this.maintenance.documentProblems(tenantId, [v.id], date)).get(v.id) ?? null);
+    if (needsPapers(v)) throwDocumentProblem(v, (await this.maintenance.documentProblems(tenantId, [v.id], date)).get(v.id) ?? null);
     return v;
   }
 
@@ -223,6 +223,9 @@ export class VehiclesService {
     return this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action, entityType: 'vehicle', entityId: id, details });
   }
 }
+
+/** A bicycle has no number plate, so no papers either. */
+const needsPapers = (v: Vehicle) => v.type !== VehicleType.BICYCLE;
 
 function throwDocumentProblem(v: Vehicle, problem: DocumentProblem) {
   if (problem?.kind === 'missing') throw VehicleErrors.documentMissing(v.registrationNumber, problem.typeName);

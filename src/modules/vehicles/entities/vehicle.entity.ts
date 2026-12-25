@@ -20,6 +20,10 @@ export enum VehicleType {
   BUS = 'bus',
   TANKER = 'tanker',
   MOTORBIKE = 'motorbike',
+  TRICYCLE = 'tricycle',
+  BICYCLE = 'bicycle',
+  PICKUP = 'pickup',
+  TRAILER = 'trailer',
   CAR = 'car',
   OTHER = 'other',
 }

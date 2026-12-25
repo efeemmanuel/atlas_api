@@ -105,6 +105,9 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services
   constructed by hand.
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
+- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.model`): a kind of business inside a pack, e.g. Dispatch. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
+  ticks are kept in `tenant_setups.features`. The other packs come whole beside it, and a business without a model gets everything in its packs. A new kind of business is a new entry there, never a special case in a service.
+- `vehicles/on-the-road.ts` (`withNow`) says who is out now with which vehicle and for whom, from the shipments on the road; never stored.
 - Three sector packs (`PACKS` in `settings/catalog.ts`): Logistics, Supply chain, and Analytics on top of either (never alone). A new feature gets its module key, goes in the pack it belongs to, and never leans on a
   module of another pack without checking that it is on. Production, stock counts, separate transfers, separate stock records and staff are in no pack: the Atlas team can still give them to one business.
 - `modules/assistant` (Ask Atlas, module `assistant`, Analytics pack): the AI chooses lookups (`lookups.service.ts`) and words the answer; every number in it must be in what was looked up (`numbers.ts`), else only the tables are

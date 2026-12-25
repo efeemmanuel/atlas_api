@@ -27,10 +27,14 @@ export class TenantSetup {
   @Column({ name: 'pack_ids', type: 'uuid', array: true, default: '{}' })
   packIds: string[];
 
+  /** What kind of business it is (MODELS in settings/catalog.ts). Null: everything in its packs. */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  model: string | null;
+
   @Column({ name: 'plan_id', type: 'uuid', nullable: true })
   planId: string | null;
 
-  /** Features switched on or off for this tenant only: { fleet: true, costs: false }. */
+  /** Features ticked or unticked for this tenant only: { fleet: true, costs: false }. */
   @Column({ type: 'jsonb', default: {} })
   features: Record<string, boolean>;
 

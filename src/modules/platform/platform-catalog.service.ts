@@ -10,7 +10,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { MODULES, OLD_PACKS, PackKey, PACKS } from '../settings/catalog';
+import { findModel, modelFeatures, MODELS, MODULES, OLD_PACKS, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
 import { SettingsService } from '../settings/settings.service';
@@ -40,15 +40,21 @@ export class PlatformCatalogService implements OnModuleInit {
     return MODULES.map(({ key, name, requires }) => ({ key, name, requires }));
   }
 
-  /** What a business would end up with, before anything is saved. */
-  async preview(dto: SetupDto) {
-    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
+  /** The kinds of business, with what each can tick. For the setup form. */
+  models() {
+    return MODELS;
   }
 
-  async choice(m: EntityManager, { packIds, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
+  /** What a business would end up with, before anything is saved. */
+  async preview(dto: SetupDto) {
+    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, model: dto.model ?? null, planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
+  }
+
+  async choice(m: EntityManager, { packIds, model: kind, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'model' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
-    return { packs: packs.map((p) => p.features), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
+    const model = findModel(kind);
+    return { packs: packs.map((p) => (model && p.key === model.pack ? modelFeatures(model) : p.features)), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
   /** Writes a business's setup, and the features that come out of it. */
@@ -183,8 +189,21 @@ export class PlatformCatalogService implements OnModuleInit {
     });
   }
 
+  /** Routes were part of Shipments until a business could do without them: once, everybody with shipments keeps them, and so do packs and plans. */
+  private async routesApart() {
+    const [{ n }] = await this.db.query(`SELECT count(*)::int AS n FROM tenant_modules WHERE module_key = 'routes'`);
+    if (n) return;
+    await this.db.transaction(async (m) => {
+      await m.query(`UPDATE plans SET features = array_append(features, 'routes') WHERE 'shipments' = ANY(features) AND NOT 'routes' = ANY(features)`);
+      await m.query(`UPDATE sector_packs SET features = array_append(features, 'routes') WHERE 'shipments' = ANY(features) AND NOT 'routes' = ANY(features)`);
+      await m.query(`UPDATE tenant_setups SET features = features || '{"routes": true}' WHERE features->>'shipments' = 'true'`);
+      await m.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) SELECT tenant_id, 'routes', true FROM tenant_modules WHERE module_key = 'shipments' AND enabled ON CONFLICT (tenant_id, module_key) DO NOTHING`);
+    });
+  }
+
   async onModuleInit() {
     await this.forget('purchasing');
+    await this.routesApart();
     await this.threePacks();
     // Businesses from before packs existed: a setup that keeps what they have.
     const old: { tenantId: string; preset: string | null; on: string[] }[] = await this.db.query(
@@ -196,7 +215,7 @@ export class PlatformCatalogService implements OnModuleInit {
     for (const { tenantId, preset, on } of old) {
       const packs = await this.packs.findBy({ key: In(OLD_PACKS.find((p) => p.preset === preset)?.now ?? []) });
       const features = keepOn(on, { packs: packs.map((p) => p.features), plan: null, own: {} });
-      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), planId: null, features, limits: {} });
+      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), model: null, planId: null, features, limits: {} });
     }
     if (old.length) this.logger.log(`Gave ${old.length} existing businesses a setup.`);
   }

@@ -34,6 +34,8 @@ export const PlatformErrors = {
 
   analyticsAlone: () => new BadRequestException({ code: 'ANALYTICS_ALONE', message: 'Analytics needs records to work on. Choose Logistics or Supply chain with it.' }),
   packNotFound: () => new NotFoundException({ code: 'PACK_NOT_FOUND', message: 'Sector pack not found.' }),
+  modelNeedsPack: (model: string, pack: string) => new BadRequestException({ code: 'MODEL_NEEDS_PACK', message: `${model} is a kind of ${pack} business. Choose the ${pack} pack with it.` }),
+  modelNeeds: (model: string, feature: string) => new BadRequestException({ code: 'MODEL_NEEDS', message: `A ${model} business can't work without ${feature}.` }),
   planNotFound: () => new NotFoundException({ code: 'PLAN_NOT_FOUND', message: 'Plan not found.' }),
   retired: (name: string) => new ConflictException({ code: 'RETIRED', message: `${name} is retired, so it can't be given to a business.` }),
   themeNotInPlan: () => new ConflictException({ code: 'THEME_NOT_IN_PLAN', message: 'That theme is not in the plan you chose. Choose another, or add it for this business.' }),
