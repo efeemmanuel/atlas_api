@@ -70,6 +70,9 @@ class OrganisationFields {
   @ApiPropertyOptional({ description: 'Animations (trucks, routes, transitions)' }) @IsOptional() @IsBoolean()
   animations?: boolean;
 
+  @ApiPropertyOptional({ description: 'Show this look on sign-in, password and invitation pages too' }) @IsOptional() @IsBoolean()
+  themedSignIn?: boolean;
+
   @ApiPropertyOptional({ example: '#0F766E', description: 'Brand colour; null = Atlas default' })
   @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #0F766E.' })
   brandColor?: string | null;
@@ -126,7 +129,7 @@ class OrganisationFields {
   settings?: OperationalSettingsDto;
 }
 
-const LOOK = ['theme', 'scenePack', 'show3d', 'animations', 'brandColor', 'logoUrl'] as const;
+const LOOK = ['theme', 'scenePack', 'show3d', 'animations', 'themedSignIn', 'brandColor', 'logoUrl'] as const;
 export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
 /** How the app looks; it has its own permission. */
 export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}
