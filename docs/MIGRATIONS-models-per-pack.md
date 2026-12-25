@@ -59,7 +59,7 @@ Each also has `id`, `created_at` and `updated_at`.
 - The features `purchasing`, `counts`, `stock_records`, `transfers`, `ai_orders` and `ai_paperwork` leave businesses, packs, plans and setups.
 - Whoever has vehicles gets `hires`, whoever has deliveries gets `routes` and `cash`, once.
 - Every stored pack loses the features of other packs, and so do its businesses. Written in the activity of each business that lost something. Its records stay.
-- Roles move from permissions version 20 to 22 when they are next read.
+- Roles move from permissions version 20 to 22, keeping what they could do.
 
 ## 5. Tables nothing uses any more
 The start leaves them alone, with everything in them. Drop them only after a backup and when the owner says so:
