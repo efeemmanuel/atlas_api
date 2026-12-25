@@ -1,7 +1,7 @@
 /** Request DTOs for drivers. */
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString } from 'class-validator';
+import { ArrayMaxSize, IsIn, IsDateString, IsEmail, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, IsBooleanString } from 'class-validator';
 import { DriverAvailability, DriverStatus, EmploymentType } from '../entities/driver.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -67,6 +67,12 @@ export class SuspendDriverDto {
   reason?: string;
 }
 
+/** Status and availability in one list, as the screen shows them. */
+export const STATES = ['available', 'on_trip', 'off_duty', 'suspended', 'inactive'] as const;
+export const ACTIVITY = ['week', 'month', 'idle', 'never'] as const;
+/** 'a,b' or ['a','b'] → ['a','b']. */
+const list = ({ value }: { value: unknown }) => (Array.isArray(value) ? value : String(value ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+
 export class ListDriversQuery {
   @ApiPropertyOptional({ enum: ['name', 'newest', 'licence'] }) @IsOptional() @IsIn(['name', 'newest', 'licence'])
   sort?: string;
@@ -87,6 +93,49 @@ export class ListDriversQuery {
   @ApiPropertyOptional({ description: 'Matches name, code, phone or licence number' })
   @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;
+
+  // ---- more filters; lists are comma separated, and any one of a list matches
+
+  @ApiPropertyOptional({ description: 'Several branches, e.g. id,id' }) @IsOptional() @Transform(list) @IsUUID('all', { each: true }) @ArrayMaxSize(50)
+  branchIds?: string[];
+
+  @ApiPropertyOptional({ description: 'available, on_trip, off_duty (active drivers), suspended, inactive' }) @IsOptional() @Transform(list) @IsIn(STATES, { each: true })
+  states?: string[];
+
+  @ApiPropertyOptional({ enum: EmploymentType, isArray: true }) @IsOptional() @Transform(list) @IsEnum(EmploymentType, { each: true })
+  employment?: EmploymentType[];
+
+  @ApiPropertyOptional({ description: 'Licence classes, e.g. B,C,E' }) @IsOptional() @Transform(list) @IsString({ each: true }) @MaxLength(20, { each: true }) @ArrayMaxSize(20)
+  licenceClasses?: string[];
+
+  @ApiPropertyOptional({ example: '2027-01-01', description: 'Licence expires on or after' }) @IsOptional() @IsDateString(date)
+  licenceFrom?: string;
+
+  @ApiPropertyOptional({ example: '2027-06-30', description: 'Licence expires on or before' }) @IsOptional() @IsDateString(date)
+  licenceTo?: string;
+
+  @ApiPropertyOptional({ example: '2026-01-01', description: 'Added on or after' }) @IsOptional() @IsDateString(date)
+  addedFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Added on or before' }) @IsOptional() @IsDateString(date)
+  addedTo?: string;
+
+  @ApiPropertyOptional({ enum: ACTIVITY, description: 'week: drove in the last 7 days; month: in the last 30; idle: not in 30 days, but before; never: no trip yet' })
+  @IsOptional() @IsIn(ACTIVITY)
+  activity?: (typeof ACTIVITY)[number];
+
+  @ApiPropertyOptional({ description: 'At least this many deliveries in the last 30 days' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000)
+  minTrips?: number;
+
+  @ApiPropertyOptional({ description: 'At most this many deliveries in the last 30 days' }) @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000)
+  maxTrips?: number;
+
+  @ApiPropertyOptional({ description: 'On time less than this share (%) of deliveries in the last 30 days; drivers with none are left out' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
+  onTimeBelow?: number;
+
+  @ApiPropertyOptional({ description: 'At least this many failed or returned deliveries in the last 30 days' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000)
+  minFailed?: number;
 
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   page: number = 1;
