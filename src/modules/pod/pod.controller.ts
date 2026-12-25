@@ -40,7 +40,7 @@ export class PodStaffController {
   @RequirePermission('pod.record')
   @ApiOperation({ summary: 'A delivery link for the driver or receiver (closes any earlier open link of that role)' })
   async issue(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: IssueLinkDto) {
-    return this.pod.issueLink(user, id, dto.role, await this.access.requireScope(user, 'pod.record'));
+    return this.pod.issueLink(user, id, dto.role, await this.access.requireScope(user, 'pod.record'), dto.send);
   }
 
   @Get('proof')

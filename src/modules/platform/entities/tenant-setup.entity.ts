@@ -27,9 +27,13 @@ export class TenantSetup {
   @Column({ name: 'pack_ids', type: 'uuid', array: true, default: '{}' })
   packIds: string[];
 
-  /** What kind of business it is (MODELS in settings/catalog.ts). Null: everything in its packs. */
-  @Column({ type: 'varchar', length: 30, nullable: true })
-  model: string | null;
+  /** What kind of business it is, one for each pack at most (MODELS in settings/catalog.ts). A pack without one comes whole. */
+  @Column({ type: 'varchar', length: 30, array: true, default: '{}' })
+  models: string[];
+
+  /** From when a business had one model only. Moved to `models` at the next start. */
+  @Column({ type: 'varchar', length: 30, nullable: true, select: false })
+  model?: string | null;
 
   @Column({ name: 'plan_id', type: 'uuid', nullable: true })
   planId: string | null;

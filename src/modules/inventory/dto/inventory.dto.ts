@@ -129,6 +129,17 @@ export class AdjustmentLineDto {
   countedQuantity?: number;
 }
 
+/** One product at one warehouse, for a business that keeps no separate stock records. */
+export class PutRightDto extends AdjustmentLineDto {
+  @ApiProperty() @IsUUID()
+  locationId: string;
+
+  @ApiProperty({ enum: [AdjustmentType.COUNT, AdjustmentType.DAMAGE, AdjustmentType.LOSS] }) @IsIn([AdjustmentType.COUNT, AdjustmentType.DAMAGE, AdjustmentType.LOSS], { message: 'type must be count, damage or loss.' })
+  type: AdjustmentType;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
+  note?: string;
+}
 export class CreateAdjustmentDto {
   @ApiProperty() @IsUUID()
   locationId: string;

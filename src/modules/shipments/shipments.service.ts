@@ -39,7 +39,7 @@ import { TransfersService } from '../transfers/transfers.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import {
   AssignShipmentDto, ChangeTruckDto, TruckDto,
-  CreateDeliveryDto,
+  SendOrderDto, CreateDeliveryDto,
   CreateShipmentDto,
   CreateShipmentReasonDto,
   DeliverShipmentDto,
@@ -201,7 +201,7 @@ export class ShipmentsService {
   }
 
   /** For a business without Logistics: goods of an order are handed over at the gate, and that is where Atlas stops. Inside the caller's transaction. */
-  async handOver(manager: EntityManager, user: AuthUser, orderId: string, lines: ShipmentLineDto[], carrier: string): Promise<Shipment> {
+  async handOver(manager: EntityManager, user: AuthUser, orderId: string, lines: ShipmentLineDto[] | undefined, carrier: string): Promise<Shipment> {
     const s = await this.createIn(manager, user, { orderId, lines }, 'all');
     await this.assignIn(manager, user, s, { provision: Provision.EXTERNAL, providerName: carrier });
     await this.dispatchIn(manager, user, s.id, undefined, 'all', true);
@@ -211,9 +211,31 @@ export class ShipmentsService {
   }
 
   /** A delivery on its own: no order, no stock. With a driver and vehicle it is given to them at once; all or nothing. */
+  /** The whole order, or what is left of it, with somebody who doesn't work here. One step: no vehicle and no driver to write down first. */
+  async sendOrder(user: AuthUser, orderId: string, { deliverOn, note, ...rider }: SendOrderDto, scope: BranchScope = 'all') {
+    const id = await this.dataSource.transaction(async (m) => {
+      const s = await this.createIn(m, user, { orderId, ...(deliverOn && { expectedDeliveryFrom: deliverOn, expectedDeliveryTo: deliverOn }), ...(note && { note }) }, scope);
+      await this.assignIn(m, user, s, { provision: Provision.EXTERNAL, ...rider });
+      return s.id;
+    });
+    const result = await this.get(user.tenantId, id);
+    await this.record(user, 'shipment.created', id, { number: result.number, orderId, outside: true });
+    return result;
+  }
+
+  /** The customer took the order themselves. Goods of a process are counted out there, so this is only for a business without them. */
+  async collected(user: AuthUser, orderId: string, scope: BranchScope = 'all') {
+    if (await this.settings.isModuleEnabled(user.tenantId, 'plans')) throw ShipmentErrors.throughProcess();
+    const [order] = await this.dataSource.query('SELECT branch_id AS "branchId" FROM orders WHERE id = $1 AND tenant_id = $2', [orderId, user.tenantId]);
+    if (!order || (scope !== 'all' && !scope.includes(order.branchId))) throw ShipmentErrors.orderNotFound();
+    const s = await this.dataSource.transaction((m) => this.handOver(m, user, orderId, undefined, 'Collected by the customer'));
+    await this.record(user, 'order.handed_over', s.id, { number: s.number, orderId });
+    return { orderId, shipmentId: s.id, number: s.number };
+  }
+
   async createDirect(user: AuthUser, dto: CreateDeliveryDto, scope: BranchScope = 'all') {
     const t = user.tenantId;
-    if (!!dto.driverId !== !!dto.vehicleId) throw ShipmentErrors.assignmentIncomplete();
+    if (!!dto.driverId !== !!dto.vehicleId || (dto.rider && dto.driverId)) throw ShipmentErrors.assignmentIncomplete();
     const [branch] = await this.dataSource.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [dto.branchId, t]);
     if (!branch || (scope !== 'all' && !scope.includes(dto.branchId))) throw ShipmentErrors.branchNotAllowed();
     const facts = await this.directFacts(user, dto);
@@ -225,7 +247,8 @@ export class ShipmentsService {
       );
       await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, productId: null, description: x.description, quantityPlanned: x.quantity, batches: [] })));
       await this.addEvent(manager, user, s.id, null, S.DRAFT);
-      if (dto.driverId) await this.assignIn(manager, user, s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId });
+      if (dto.rider) await this.assignIn(manager, user, s, { provision: Provision.EXTERNAL, ...dto.rider });
+      else if (dto.driverId) await this.assignIn(manager, user, s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId });
       return s.id;
     });
     const result = await this.get(t, id);
@@ -338,7 +361,7 @@ export class ShipmentsService {
       await this.assignIn(manager, user, s, dto);
       return { followedBy };
     });
-    await this.record(user, 'shipment.assigned', id, { ...dto, truckDriverPhone: undefined });
+    await this.record(user, 'shipment.assigned', id, { ...dto, truckDriverPhone: undefined, truckDriverEmail: undefined });
     const now = await this.get(user.tenantId, id);
     await this.tellFollower(user, now, before.followedBy);
     return now;
@@ -360,7 +383,7 @@ export class ShipmentsService {
         await this.drivers.assertAssignable(user.tenantId, dto.driverId, from, later);
         await this.vehicles.assertAssignable(user.tenantId, dto.vehicleId, from, later);
       }
-      Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null, truckPlate: null, truckType: null, truckDriver: null, truckDriverPhone: null });
+      Object.assign(s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId, providerName: null, providerContact: null, providerReference: null, truckPlate: null, truckType: null, truckDriver: null, truckDriverPhone: null, truckDriverEmail: null });
     } else {
       await this.setTruck(manager, s, dto);
       const providerName = dto.providerName || s.truckDriver; // hired from the driver himself
@@ -404,6 +427,8 @@ export class ShipmentsService {
     if (dto.truckDriverPhone !== undefined) s.truckDriverPhone = dto.truckDriverPhone ? this.settings.normalisePhone(dto.truckDriverPhone, (await this.settings.getOrganisation(s.tenantId)).country) : null;
     // Whoever may not see the number can't send it back: another driver never keeps the first one's number.
     else if (s.truckDriver !== was.driver) s.truckDriverPhone = null;
+    if (dto.truckDriverEmail !== undefined) s.truckDriverEmail = dto.truckDriverEmail || null;
+    else if (s.truckDriver !== was.driver) s.truckDriverEmail = null;
     // The link of the first driver is no use to them any more.
     if ((was.driver || was.phone) && (s.truckDriver !== was.driver || s.truckDriverPhone !== was.phone)) await manager.query(`UPDATE delivery_links SET used_at = now() WHERE tenant_id = $1 AND shipment_id = $2 AND role = 'driver' AND used_at IS NULL`, [s.tenantId, s.id]);
   }

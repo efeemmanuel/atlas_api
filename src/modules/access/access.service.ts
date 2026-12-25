@@ -117,7 +117,10 @@ export class AccessService implements OnModuleInit {
   /** For GET /auth/me/permissions: lets the frontend show or hide buttons. */
   async myPermissions(user: AuthUser) {
     const access = await this.getAccess(user.tenantId, user.userId);
-    return [...access].map(([key, branches]) => ({ key, branches }));
+    const on = new Set((await this.settings.listModules(user.tenantId)).filter((m) => m.enabled).map((m) => m.key));
+    // What belongs to a feature this business doesn't have is left out, so every screen works without it.
+    const off = new Set(PERMISSIONS.filter((p) => p.module && !on.has(p.module)).map((p) => p.key));
+    return [...access].filter(([key]) => !off.has(key)).map(([key, branches]) => ({ key, branches }));
   }
 
   /** The branches this person works in, by name: everyone needs them to fill in a form, also without seeing the details of branches. */
@@ -291,9 +294,12 @@ export class AccessService implements OnModuleInit {
   }
 
   /** For a new business: the ready-made roles that fit what it has. */
-  async createStarterRoles(manager: EntityManager, tenantId: string, modules: string[]): Promise<void> {
+  /** `had`: for a business that got more features later, which it had until then. Only roles for the new ones are added. */
+  async createStarterRoles(manager: EntityManager, tenantId: string, modules: string[], had?: string[]): Promise<void> {
+    const names = had ? (await manager.getRepository(Role).findBy({ tenantId })).map((r) => r.name.toLowerCase()) : [];
+    const fits = (r: (typeof STARTER_ROLES)[number]) => (r.module ? modules.includes(r.module) && !had?.includes(r.module) : !had) && !(r.without && modules.includes(r.without));
     await manager.getRepository(Role).save(
-      STARTER_ROLES.filter((r) => !r.module || modules.includes(r.module)).map(({ name, description, permissions }) => manager.getRepository(Role).create({ tenantId, name, description, permissions, permissionsVersion: PERMISSIONS_VERSION })),
+      STARTER_ROLES.filter((r) => fits(r) && !names.includes(r.name.toLowerCase())).map(({ name, description, permissions }) => manager.getRepository(Role).create({ tenantId, name, description, permissions, permissionsVersion: PERMISSIONS_VERSION })),
     );
   }
 

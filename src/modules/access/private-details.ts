@@ -27,7 +27,7 @@ export function maskText(v: string) {
 const FIELDS: Record<string, Secret | 'contact'> = {
   phone: 'contact', email: 'contact',
   receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
-  sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff',
+  sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff', truckdriveremail: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
   oldphone: 'customers', newphone: 'customers',
   unitcost: 'costs', costprice: 'costs',

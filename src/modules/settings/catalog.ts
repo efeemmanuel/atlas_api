@@ -30,8 +30,9 @@ export const MODULES: ModuleDef[] = [
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'hires', name: 'Vehicles given out', requires: ['fleet'] },
-  { key: 'shipments', name: 'Shipments', requires: ['fleet'] },
-  { key: 'routes', name: 'Routes', requires: ['shipments'] },
+  // Works without vehicles or drivers of its own: anybody can carry a delivery.
+  { key: 'shipments', name: 'Shipments', requires: [] },
+  { key: 'routes', name: 'Routes', requires: ['shipments', 'fleet'] },
   { key: 'cash', name: 'Cash on delivery', requires: ['shipments'] },
   { key: 'costs', name: 'Delivery costs', requires: ['shipments'] },
   { key: 'plans', name: 'Processes', requires: [] },
@@ -84,7 +85,7 @@ export const PACKS: { key: PackKey; name: string; description: string; art: stri
 ];
 
 /**
- * Business models: what kind of business it is, inside its pack. A model's features take the place of its pack's; the Atlas team ticks and unticks the rest for each business.
+ * Business models: what kind of business it is, inside its pack, one for each pack a business has. A model's features take the place of its pack's; the Atlas team ticks and unticks the rest for each business.
  * They are the same for everybody, so they live here and not in a table. A business without one gets everything in its pack, as before.
  */
 export interface ModelFeature {
@@ -123,9 +124,55 @@ export const MODELS: BusinessModel[] = [
       { key: 'staff', on: false, about: 'Departments, leave and who stands in for whom.' },
     ],
   },
+  {
+    key: 'transport', pack: 'logistics', name: 'Transport company',
+    description: 'Has trucks, vans or buses and carries loads for other companies, mostly from town to town.',
+    always: ['fleet', 'shipments', 'customers'],
+    features: [
+      { key: 'reports', on: true, about: 'The figures of the day on the first screen, and reports.', without: 'There is no dashboard.' },
+      { key: 'costs', on: true, about: 'Fuel, tolls, trip money and what each trip earned.', without: 'What a trip or a vehicle really earned is not known.' },
+      { key: 'invoices', on: true, about: 'Bill clients and see who has paid.', without: 'What clients owe is not kept anywhere.' },
+      { key: 'alerts', on: true, about: 'Tells people about late loads and papers that run out.', without: 'Nobody is told when a load is late or a licence runs out.' },
+      { key: 'warnings', on: true, about: 'Points out what is going wrong before it costs money.' },
+      { key: 'routes', on: false, about: 'The best order of stops, when one vehicle carries several loads.' },
+      { key: 'hires', on: false, about: 'Vehicles given to a driver who pays for them, or to a client by the day, week or month.' },
+      { key: 'cash', on: false, about: 'Money collected at the door, who holds it and whose it is.' },
+      { key: 'branches', on: false, about: 'For a business that works from more than one office.' },
+      { key: 'staff', on: false, about: 'Departments, leave and who stands in for whom.' },
+    ],
+  },
+  {
+    key: 'goods_owner', pack: 'logistics', name: 'Business that sends goods',
+    description: 'Sells goods and sends them with any rider or driver. Follows each delivery on the map, and so can the customer. Needs no vehicles or drivers of its own.',
+    always: ['shipments', 'customers'],
+    features: [
+      { key: 'reports', on: true, about: 'The figures of the day on the first screen, and reports.', without: 'There is no dashboard.' },
+      { key: 'alerts', on: true, about: 'Tells people about late deliveries.', without: 'Nobody is told when a delivery is late.' },
+      { key: 'warnings', on: true, about: 'Points out what is going wrong before it costs money.' },
+      { key: 'fleet', on: false, about: 'Vehicles and drivers of its own, when some deliveries go with them.' },
+      { key: 'costs', on: false, about: 'What each delivery cost to send.' },
+      { key: 'branches', on: false, about: 'For a business that works from more than one place.' },
+    ],
+  },
+  {
+    key: 'small_business', pack: 'supply_chain', name: 'Small business owner',
+    description: 'Sells goods, online or from a shop. Keeps the stock, fills in orders and sees who has paid. One person can do it all.',
+    always: ['products', 'locations', 'inventory', 'customers', 'orders'],
+    features: [
+      { key: 'reports', on: true, about: 'The figures of the day on the first screen, and reports.', without: 'There is no dashboard.' },
+      { key: 'invoices', on: true, about: 'Bill customers and see who has paid.', without: 'What customers owe is not kept anywhere.' },
+      { key: 'alerts', on: true, about: 'Tells people when stock runs low.', without: 'Nobody is told when something runs out.' },
+      { key: 'warnings', on: true, about: 'Points out what is going wrong before it costs money.' },
+      { key: 'suppliers', on: false, about: 'Who the goods are bought from.' },
+      { key: 'plans', on: false, about: 'Goods counted by one person and approved by another. For a business with staff in a warehouse.' },
+      { key: 'branches', on: false, about: 'For a business with more than one shop.' },
+    ],
+  },
 ];
 export const MODEL_KEYS = MODELS.map((m) => m.key);
 export const findModel = (key: string | null | undefined) => MODELS.find((m) => m.key === key);
+/** The names of a business's models, as people call them. */
+export const modelNames = (keys: string[] | null | undefined) => (keys ?? []).flatMap((k) => findModel(k)?.name ?? []);
 /** What a model starts with. */
 export const modelFeatures = (m: BusinessModel) => [...m.always, ...m.features.filter((f) => f.on).map((f) => f.key)];
 

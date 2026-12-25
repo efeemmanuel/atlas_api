@@ -6,7 +6,7 @@ import {
   IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
-import { MODEL_KEYS, MODULE_KEYS } from '../../settings/catalog';
+import { MODEL_KEYS, MODULE_KEYS, PackKey, PACKS } from '../../settings/catalog';
 import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
 import { CatalogStatus } from '../entities/sector-pack.entity';
 
@@ -173,8 +173,8 @@ export class SetupDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true })
   packIds: string[];
 
-  @ApiPropertyOptional({ enum: MODEL_KEYS, nullable: true, description: 'What kind of business it is. Null = everything in its packs' }) @IsOptional() @IsIn(MODEL_KEYS, { message: 'Choose one of the business models.' })
-  model?: string | null;
+  @ApiPropertyOptional({ enum: MODEL_KEYS, isArray: true, description: 'What kind of business it is, one for each pack at most. A pack without one comes whole' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODEL_KEYS, { each: true, message: 'Choose one of the business models.' })
+  models?: string[];
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsUUID()
   planId?: string | null;
@@ -223,6 +223,32 @@ export class CreateTenantDto {
 
   @ApiPropertyOptional({ type: BrandingDto }) @IsOptional() @ValidateNested() @Type(() => BrandingDto)
   branding?: BrandingDto;
+}
+
+export class AskForPackDto {
+  @ApiProperty({ enum: PACKS.map((p) => p.key) }) @IsIn(PACKS.map((p) => p.key), { message: 'Choose a sector pack.' })
+  pack: PackKey;
+
+  @ApiPropertyOptional({ enum: MODEL_KEYS, description: 'What kind of business it is there. Left out, the pack comes whole' }) @IsOptional() @IsIn(MODEL_KEYS, { message: 'Choose one of the business models.' })
+  model?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
+  note?: string;
+}
+
+export class ApprovePackDto {
+  @ApiPropertyOptional({ example: 10000, description: "In the currency and period of its plan. Default: the plan's price for this pack" }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
+  price?: number;
+}
+
+export class RefusePackDto {
+  @ApiProperty() @IsString() @Transform(trim) @Length(3, 500, { message: 'Say why, in a few words.' })
+  reason: string;
+}
+
+export class WaitingRequestsQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  tenantId?: string;
 }
 
 export class SuspendDto {

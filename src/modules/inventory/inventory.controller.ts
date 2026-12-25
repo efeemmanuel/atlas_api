@@ -8,6 +8,8 @@
  *   GET  /stock/movements?productId=&locationId=&batchId=&type=&from=&to= inventory.view   the ledger
  *   GET  /stock/suggest-batch?productId=&locationId=&quantity=           inventory.view   first expiry first out
  *   POST /stock/opening-balances                                         inventory.adjust (once per location)
+ *   POST /stock/came-in                                                  inventory.receive  goods in, at once
+ *   POST /stock/put-right                                                inventory.adjust   a count, damage or loss, at once
  *   GET  /stock/verify?locationId=                                       inventory.adjust, all branches
  * Batches
  *   GET  /batches?productId=&expiringBefore=                             inventory.view
@@ -42,6 +44,7 @@ import {
   ListReceiptsQuery,
   MovementsQuery,
   OpeningBalancesDto,
+  PutRightDto,
   RecallDto,
   StockOverviewQuery, StockQuery,
   SuggestBatchQuery,
@@ -128,6 +131,23 @@ export class InventoryController {
   @ApiConflictResponse({ description: 'OPENING_BALANCE_EXISTS' })
   async opening(@CurrentUser() user: AuthUser, @Body() dto: OpeningBalancesDto) {
     return this.adjustments.opening(user, dto, await this.scope(user, 'inventory.opening'));
+  }
+
+  @Post('stock/came-in')
+  @RequirePermission(RECEIVE)
+  @ApiOperation({ summary: 'Goods came in: in stock at once. For a business without processes or separate stock records.' })
+  async cameIn(@CurrentUser() user: AuthUser, @Body() dto: CreateReceiptDto) {
+    await this.settings.assertPlainStock(user.tenantId);
+    return this.receipts.cameIn(user, dto, await this.scope(user, RECEIVE));
+  }
+
+  @Post('stock/put-right')
+  @RequirePermission(ADJUST)
+  @ApiOperation({ summary: 'How many there really are, or how many were damaged or lost. For a business without processes or separate stock records.' })
+  async putRight(@CurrentUser() user: AuthUser, @Body() { locationId, type, note, ...line }: PutRightDto) {
+    await this.settings.assertPlainStock(user.tenantId);
+    await this.settings.assertMayAdjustAlone(user.tenantId, type);
+    return this.adjustments.create(user, { locationId, type, note, reasonId: await this.adjustments.usualReason(user.tenantId, type), lines: [line] }, await this.scope(user, ADJUST));
   }
 
   @Get('stock/verify')

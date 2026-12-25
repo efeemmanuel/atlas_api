@@ -11,6 +11,7 @@ const DID: Record<string, string> = {
   'platform.refresh_token_reused': 'was signed out for safety: an old session was used again',
   'platform.tenant_created': 'brought in {biz}',
   'platform.setup_changed': 'changed what {biz} has',
+  'platform.request_refused': 'said no when {biz} asked for {it}',
   'platform.tenant_suspended': 'suspended {biz}',
   'platform.tenant_reactivated': 'reactivated {biz}',
   'platform.entered': 'went into {biz}',

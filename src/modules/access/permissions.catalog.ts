@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 20;
+export const PERMISSIONS_VERSION = 21;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -101,6 +101,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'orders.edit', area: 'Orders', name: 'Edit orders', description: 'Change an order before it is confirmed.', module: 'orders', from: ['orders.create'], needs: ['private.prices'] },
   { key: 'orders.confirm', area: 'Orders', name: 'Confirm orders', description: 'Approve a draft order so it can be shipped.', module: 'orders', from: ['orders.create'] },
   { key: 'orders.discount', area: 'Orders', name: 'Approve discounts', description: 'Decide about orders that sell below the price. Never about an order you priced yourself.', module: 'orders', since: 8, needs: ['orders.view', 'private.prices'] },
+  { key: 'orders.hand_over', area: 'Orders', name: 'Hand over orders', description: 'Write down that a customer got their order, without a delivery. It takes the goods out of stock.', module: 'orders', since: 21, from: ['orders.confirm'], needs: ['orders.view'] },
   { key: 'orders.cancel', area: 'Orders', name: 'Cancel orders', description: 'Stop an order that is no longer wanted.', module: 'orders' },
   { key: 'orders.hear', area: 'Orders', name: 'Hear about every sale', description: 'A notification each time an order is confirmed in their branches. The people who run the business get it without this.', module: 'orders', since: 14, needs: ['orders.view'] },
   { key: 'orders.export', area: 'Orders', name: 'Save orders to a file', description: 'Download orders as an Excel or CSV file. Each download is recorded.', module: 'orders', since: 3, needs: ['orders.view'] },
@@ -138,9 +139,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'transfers.export', area: 'Transfers', name: 'Save transfers to a file', description: 'Download transfers as an Excel or CSV file. Each download is recorded.', module: 'transfers', since: 3, needs: ['transfers.view'] },
 
   { key: 'inventory.view', area: 'Inventory', name: 'View stock', description: 'See stock levels, batches, goods receipts and the stock ledger.', module: 'inventory' },
-  { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'stock_records' },
+  { key: 'inventory.receive', area: 'Inventory', name: 'Receive goods', description: 'Record goods coming in and add them to stock.', module: 'inventory' },
   { key: 'inventory.void', area: 'Inventory', name: 'Void goods receipts', description: 'Undo a goods receipt that was entered by mistake.', module: 'stock_records', from: ['inventory.receive'] },
-  { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'stock_records' },
+  { key: 'inventory.adjust', area: 'Inventory', name: 'Adjust stock', description: 'Correct stock for damage, loss or a recount.', module: 'inventory' },
   { key: 'losses.confirm', area: 'Inventory', name: 'Confirm damage and losses', description: 'Look at the goods somebody else reported as damaged, missing or found, and say whether it is true.', module: 'stock_records', since: 8, from: ['inventory.adjust'] },
   { key: 'losses.approve', area: 'Inventory', name: 'Approve damage and losses', description: 'Decide whether reported damage, losses and finds change the stock. Never about your own report. Can be limited to people from outside the branch.', module: 'stock_records', since: 8, needs: ['inventory.view'] },
   { key: 'inventory.opening', area: 'Inventory', name: 'Set opening balances', description: 'Enter the stock you had when you started using Atlas.', module: 'inventory', from: ['inventory.adjust'] },

@@ -9,6 +9,7 @@ export const SettingsErrors = {
 
   scenePackNotInPlan: () => new ForbiddenException({ code: 'SCENE_PACK_NOT_IN_PLAN', message: 'This 3D pack is not in your plan. Ask Atlas support to add it.' }),
 
+  notPlainStock: () => new ConflictException({ code: 'NOT_PLAIN_STOCK', message: 'Here goods come in and are counted through processes, so that somebody else approves it.' }),
   moduleDisabled: (module: string) =>
     new ForbiddenException({ code: 'MODULE_DISABLED', message: `The ${module} module is switched off for this business.` }),
 

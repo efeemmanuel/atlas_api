@@ -47,14 +47,18 @@ export class PlatformCatalogService implements OnModuleInit {
 
   /** What a business would end up with, before anything is saved. */
   async preview(dto: SetupDto) {
-    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, model: dto.model ?? null, planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
+    return resolveFeatures(await this.choice(this.db.manager, { packIds: dto.packIds, models: dto.models ?? [], planId: dto.planId ?? null, features: dto.features ?? {}, limits: dto.limits ?? {} }));
   }
 
-  async choice(m: EntityManager, { packIds, model: kind, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'model' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
+  async choice(m: EntityManager, { packIds, models, planId, features: own, limits }: Pick<TenantSetup, 'packIds' | 'models' | 'planId' | 'features' | 'limits'>): Promise<FeatureChoice> {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
-    const model = findModel(kind);
-    return { packs: packs.map((p) => (model && p.key === model.pack ? modelFeatures(model) : p.features)), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
+    const paid = extrasOf(limits.extras, 'pack');
+    const featuresOf = (p: SectorPack) => {
+      const model = models.map(findModel).find((x) => x && x.pack === p.key);
+      return model ? modelFeatures(model) : p.features;
+    };
+    return { packs: packs.map(featuresOf), paid: packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
   /** Writes a business's setup, and the features that come out of it. */
@@ -201,6 +205,7 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 
   async onModuleInit() {
+    await this.db.query(`UPDATE tenant_setups SET models = ARRAY[model], model = NULL WHERE model IS NOT NULL`);
     await this.forget('purchasing');
     await this.cameLater('routes', 'shipments');
     await this.cameLater('hires', 'fleet');
@@ -216,7 +221,7 @@ export class PlatformCatalogService implements OnModuleInit {
     for (const { tenantId, preset, on } of old) {
       const packs = await this.packs.findBy({ key: In(OLD_PACKS.find((p) => p.preset === preset)?.now ?? []) });
       const features = keepOn(on, { packs: packs.map((p) => p.features), plan: null, own: {} });
-      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), model: null, planId: null, features, limits: {} });
+      await this.db.getRepository(TenantSetup).save({ tenantId, packIds: packs.map((p) => p.id), models: [], planId: null, features, limits: {} });
     }
     if (old.length) this.logger.log(`Gave ${old.length} existing businesses a setup.`);
   }

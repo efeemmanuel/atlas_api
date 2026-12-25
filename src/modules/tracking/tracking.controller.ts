@@ -1,6 +1,6 @@
 /**
- * Command centre (signed in, under /api/v1). Needs the "Fleet and drivers" module on.
- *   GET /fleet-map?branchId=   vehicles.view   every vehicle in your branches, where it was last seen and what it carries
+ * Command centre (signed in, under /api/v1). Needs "Fleet and drivers" or "Shipments" on. A business without vehicles of its own sees who carries its deliveries now.
+ *   GET /fleet-map?branchId=   vehicles.view, or shipments.view without a fleet   every vehicle in your branches, where it was last seen and what it carries
  *   GET /fleet-map/trips/:shipmentId   shipments.view   the goods on a picked vehicle, and the road it takes
  *   GET /fleet-map/trail?day=&branchId=   vehicles.view   where they went on one day (kept for 30 days)
  * Shipment and driver details are left out for people who can't see shipments or drivers.
@@ -27,7 +27,7 @@ export class TrailQuery extends FleetMapQuery {
 
 @ApiTags('Command centre')
 @ApiBearerAuth()
-@RequireModule('fleet')
+@RequireModule('fleet', 'shipments')
 @Controller('fleet-map')
 export class TrackingController {
   constructor(
@@ -37,14 +37,14 @@ export class TrackingController {
   ) {}
 
   @Get()
-  @RequirePermission('vehicles.view')
   @ApiOperation({ summary: 'Every vehicle, where it was last seen, and what it carries' })
   async map(@CurrentUser() user: AuthUser, @Query() query: FleetMapQuery) {
-    const [vehicles, all, shipmentsOn] = await Promise.all([
-      this.access.requireScope(user, 'vehicles.view'),
+    const [all, shipmentsOn, fleetOn] = await Promise.all([
       this.access.getAccess(user.tenantId, user.userId),
       this.settings.isModuleEnabled(user.tenantId, 'shipments'),
+      this.settings.isModuleEnabled(user.tenantId, 'fleet'),
     ]);
+    const vehicles = fleetOn ? await this.access.requireScope(user, 'vehicles.view') : (await this.access.requireScope(user, 'shipments.view'), []);
     return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null }, query.branchId);
   }
 
@@ -59,6 +59,7 @@ export class TrackingController {
   }
 
   @Get('trail')
+  @RequireModule('fleet')
   @RequirePermission('vehicles.view')
   @ApiOperation({ summary: 'Where the vehicles went on one day, for the replay' })
   async trail(@CurrentUser() user: AuthUser, @Query() query: TrailQuery) {

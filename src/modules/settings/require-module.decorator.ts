@@ -6,4 +6,4 @@
 import { SetMetadata } from '@nestjs/common';
 
 export const REQUIRED_MODULE_KEY = 'requiredModule';
-export const RequireModule = (moduleKey: string) => SetMetadata(REQUIRED_MODULE_KEY, moduleKey);
+export const RequireModule = (...moduleKeys: string[]) => SetMetadata(REQUIRED_MODULE_KEY, moduleKeys);

@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
-import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry, findModel } from './catalog';
+import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, SectorPreset, dependentsOf, findCountry, modelNames } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { extrasOf, SCENE_PACKS, THEMES } from './extras';
@@ -123,7 +123,7 @@ export class SettingsService {
   async getPlan(tenantId: string) {
     const [row] = await this.dataSource.query(
       `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
-              l.name AS plan, s.model,
+              l.name AS plan, s.models,
               CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' ELSE to_jsonb(l.themes) END AS themes,
               CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' ELSE to_jsonb(l.scene_packs) END AS "scenePacks",
               coalesce(s.limits->'extras', '[]') AS extras,
@@ -139,7 +139,7 @@ export class SettingsService {
     const extras: string[] = row?.extras ?? [];
     // jsonb null (no limit) and an extra on top of a list.
     const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
-    return { packs: (row?.packs ?? []) as string[], model: findModel(row?.model)?.name ?? null, plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { packs: (row?.packs ?? []) as string[], models: modelNames(row?.models), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** The themes this business can choose from. */
@@ -191,6 +191,11 @@ export class SettingsService {
   /** Used by ModuleGuard on routes marked @RequireModule(). */
   async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
     return (await this.enabledModules(tenantId)).has(key);
+  }
+
+  /** Stock changed in one step is only for a business that has no processes and no separate stock records: there others count and approve. */
+  async assertPlainStock(tenantId: string) {
+    for (const key of ['plans', 'stock_records']) if (await this.isModuleEnabled(tenantId, key)) throw SettingsErrors.notPlainStock();
   }
 
   /** Where one person alone may not change stock: counts go through Stock counts (when on), and with loss reports on everything else is reported first. */

@@ -105,8 +105,12 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services
   constructed by hand.
 - Businesses are configurable (modules on/off, settings, branding, themes). Never hard-code one business.
-- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.model`): a kind of business inside a pack, e.g. Dispatch. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
-  ticks are kept in `tenant_setups.features`. The other packs come whole beside it, and a business without a model gets everything in its packs. A new kind of business is a new entry there, never a special case in a service.
+- Business models (`MODELS` in `settings/catalog.ts`, `tenant_setups.models`, one for each pack at most): a kind of business inside a pack, e.g. Dispatch or Small business owner. It says what is always on, what can be ticked, what is ticked at first and what is missed without it;
+  ticks are kept in `tenant_setups.features`. A pack without a model comes whole. A new kind of business is a new entry there, never a special case in a service.
+- `platform/pack-requests.service.ts`: a business asks for another pack, the Atlas team approves with a price or refuses. An approved pack is an extra (`pack:logistics` in `limits.extras`): billed while the business has the pack, and not held back by its plan.
+  Its starter roles are added, existing ones aren't touched.
+- Every module works alone. `shipments` needs no `fleet`: `POST /orders/:id/send` and `rider` on `POST /deliveries` take whoever carries it as a name with a phone or email. `@RequireModule('a', 'b')` means either is enough, and `/auth/me/permissions` leaves out those of modules that are off.
+- Stock changed by one person in one step (`/stock/came-in`, `/stock/put-right`, `/orders/:id/hand-over`) is refused where processes or separate stock records are on: there one counts and another approves.
 - A vehicle is assigned to one driver, and a driver has one vehicle (`vehicles.assigned_driver_id`, `POST /vehicles/:id/driver`, read with `withAssigned`). That is the standing arrangement; a trip can still go to anybody.
 - `modules/hires` (module `hires`) is a vehicle given out for money, to a paying driver or a client. `hire_charges` holds one row per payment day, written when it comes (`tick`) or when somebody pays ahead; money is owed from that day on. The oldest is paid first; a payment is only
   taken back and a day only let off (`hires.forgive`), and the owners are told. `vehicles/given-out.ts` keeps others from retiring the vehicle, letting the driver go or giving it to another driver meanwhile. This money is not in invoices or the facts store: don't count it twice when it gets there.

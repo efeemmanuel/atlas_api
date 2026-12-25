@@ -75,6 +75,18 @@ export class ReceiptsService {
   }
 
   /** The draft itself, inside the caller's transaction. */
+  /** Written down and in stock in one go. */
+  async cameIn(user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all') {
+    const id = await this.dataSource.transaction(async (m) => {
+      const id = await this.createIn(m, user, dto, scope);
+      await this.postIn(m, user, id, scope);
+      return id;
+    });
+    const result = await this.get(user.tenantId, id);
+    await this.record(user, 'goods_receipt.posted', id, { number: result.number });
+    return result;
+  }
+
   async createIn(manager: EntityManager, user: AuthUser, dto: CreateReceiptDto, scope: BranchScope = 'all'): Promise<string> {
     const location = await this.locations.assertActiveLocation(user.tenantId, dto.locationId, scope);
     if (dto.supplierPartnerId) await this.partners.assertActiveSupplier(user.tenantId, dto.supplierPartnerId);

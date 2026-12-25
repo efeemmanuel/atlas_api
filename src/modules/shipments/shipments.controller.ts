@@ -22,7 +22,7 @@ import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
 import {
-  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, SendOrderDto, CreateDeliveryDto, CreateShipmentDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, ReturnShipmentDto, UpdateDeliveryDto, UpdateShipmentDto,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
@@ -75,7 +75,7 @@ export class ShipmentsController {
   @RequirePermission(MANAGE)
   @ApiOperation({ summary: 'A delivery on its own, without an order or stock' })
   async createDirect(@CurrentUser() user: AuthUser, @Body() dto: CreateDeliveryDto) {
-    if (dto.driverId || dto.vehicleId) {
+    if (dto.driverId || dto.vehicleId || dto.rider) {
       const assign = await this.scope(user, 'shipments.assign');
       if (assign !== 'all' && !assign.includes(dto.branchId)) throw ShipmentErrors.branchNotAllowed();
     }
@@ -87,6 +87,23 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Put a direct delivery right, until it leaves' })
   async updateDirect(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDeliveryDto) {
     return this.shipments.updateDirect(user, id, dto, await this.scope(user));
+  }
+
+  @Post('orders/:id/send')
+  @RequirePermission(MANAGE, 'shipments.assign')
+  @ApiOperation({ summary: 'Send an order with any rider or driver: their name, and a phone or email for their link. No vehicle or driver record is needed.' })
+  async sendOrder(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SendOrderDto) {
+    const [manage, assign] = [await this.scope(user), await this.scope(user, 'shipments.assign')];
+    return this.shipments.sendOrder(user, id, dto, manage === 'all' ? assign : assign === 'all' ? manage : manage.filter((b) => assign.includes(b)));
+  }
+
+  @Post('orders/:id/hand-over')
+  @HttpCode(HttpStatus.OK)
+  @RequireModule('orders')
+  @RequirePermission('orders.hand_over')
+  @ApiOperation({ summary: 'The customer took the order themselves: it leaves the stock and is fulfilled. Works without Shipments.' })
+  async handOver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.shipments.collected(user, id, await this.scope(user, 'orders.hand_over'));
   }
 
   @Get('deliveries/riders')

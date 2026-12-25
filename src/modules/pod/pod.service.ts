@@ -46,7 +46,7 @@ import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from 
 import { toCollect } from '../cash/collect';
 import { PodErrors } from './pod.errors';
 import { agree, assertAgreed, toAgree } from '../consent/consent';
-import { text } from '../templates/mail';
+import { mail, text } from '../templates/mail';
 
 const S = ShipmentStatus;
 const CODE_MINUTES = 15;
@@ -80,7 +80,7 @@ export class PodService {
   // ================================================================== staff
 
   /** Returns the token once. Earlier open links of the same role for this shipment are closed. */
-  async issueLink(user: AuthUser, shipmentId: string, role: LinkRole, scope: BranchScope = 'all') {
+  async issueLink(user: AuthUser, shipmentId: string, role: LinkRole, scope: BranchScope = 'all', send?: 'email' | 'sms') {
     const shipment = await this.shipments.get(user.tenantId, shipmentId, scope);
     const open = role === LinkRole.DRIVER ? [...LOADING_OPEN, S.IN_TRANSIT] : RECEIVING_OPEN;
     if (!open.includes(shipment.status)) throw ShipmentErrors.invalidStatus(shipment.number, shipment.status, `given a ${role} link`);
@@ -94,7 +94,19 @@ export class PodService {
     });
     await this.record(user.tenantId, user.userId, 'delivery_link.issued', shipmentId, { role, linkId: link.id });
     const base = this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001';
-    return { linkId: link.id, role, token, url: `${base}/d/${token}`, expiresAt: link.expiresAt };
+    const url = `${base}/d/${token}`;
+    return { linkId: link.id, role, token, url, expiresAt: link.expiresAt, sent: send && role === LinkRole.DRIVER ? await this.sendLink(shipment, url, send) : null };
+  }
+
+  /** To whoever carries it. A message that can't go out doesn't undo the link: the office can still copy it. */
+  private async sendLink(s: Shipment, url: string, by: 'email' | 'sms'): Promise<boolean> {
+    const [own] = s.driverId ? await this.dataSource.query('SELECT full_name AS name, phone, email FROM drivers WHERE id = $1 AND tenant_id = $2', [s.driverId, s.tenantId]) : [];
+    const who = own ?? { name: s.truckDriver, phone: s.truckDriverPhone, email: s.truckDriverEmail };
+    if (!who[by === 'email' ? 'email' : 'phone']) return false;
+    const values = { driver: who.name, number: s.number, link: url };
+    if (by === 'sms') return (await this.messaging.sms(s.tenantId, who.phone, await text(this.dataSource, s.tenantId, 'sms.driver_link', values))).sent;
+    const m = await mail(this.dataSource, s.tenantId, 'driver.link', values);
+    return (await this.messaging.email(s.tenantId, who.email, m.subject, m.html)).sent;
   }
 
   /** Custody records, proof and the loaded-vs-received difference per line. */

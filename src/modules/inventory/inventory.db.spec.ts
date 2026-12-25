@@ -108,6 +108,14 @@ describe('Inventory (real database)', () => {
     await expectError(receipts.post(ada, bad.id), 'BATCH_DETAILS_MISMATCH', 'Batch B2311 already exists with expiry 30 Jun 2027, not 30 Jul 2027.');
   });
 
+  it('one step in, one step to put it right, for whoever keeps no separate records', async () => {
+    const r = await receipts.cameIn(ada, { locationId: lagos.id, lines: [{ productId: rice.id, quantity: 7 }] });
+    expect(r.status).toBe('posted');
+    const reasonId = await adjustments.usualReason(ada.tenantId, 'damage' as any);
+    expect((await adjustments.listReasons(ada.tenantId)).find((x) => x.id === reasonId)?.name).toBe('Damaged');
+    await adjustments.create(ada, { locationId: lagos.id, type: 'damage' as any, reasonId, lines: [{ productId: rice.id, quantity: 7 }] });
+  });
+
   it('adjusts by count, damage and found, and never goes below zero', async () => {
     const batch = (await queries.listBatches(T, { page: 1, limit: 10, productId: indomie.id })).data.find((b) => b.batchNumber === 'B2311')!;
     await expectError(adjustments.create(ada, { locationId: lagos.id, type: AdjustmentType.DAMAGE, lines: [{ productId: indomie.id, batchId: batch.id, quantity: 1 }] }), 'ADJUSTMENT_REASON_REQUIRED');

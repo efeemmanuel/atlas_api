@@ -57,6 +57,13 @@ export class AdjustmentsService {
     return rows;
   }
 
+  /** For who doesn't pick one: the reason that comes with Atlas, or the first there is. */
+  async usualReason(tenantId: string, type: AdjustmentType): Promise<string | undefined> {
+    const name = { [AdjustmentType.DAMAGE]: 'Damaged', [AdjustmentType.LOSS]: 'Theft or loss' }[type as string] ?? 'Stock count';
+    const rows = await this.listReasons(tenantId);
+    return (rows.find((r) => r.name === name) ?? rows[0])?.id;
+  }
+
   async createReason(user: AuthUser, dto: CreateReasonDto) {
     await this.assertReasonNameFree(user.tenantId, dto.name);
     const reason = await this.saveReason(this.reasons.create({ tenantId: user.tenantId, name: dto.name }));

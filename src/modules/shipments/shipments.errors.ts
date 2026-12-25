@@ -4,6 +4,8 @@ import { qty } from '../inventory/inventory.errors';
 
 export const ShipmentErrors = {
   notFound: () => new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' }),
+  orderNotFound: () => new NotFoundException({ code: 'ORDER_NOT_FOUND', message: 'Order not found.' }),
+  throughProcess: () => new ConflictException({ code: 'THROUGH_PROCESS', message: 'Here goods leave through a process: one person counts them and another approves.' }),
   invalidStatus: (number: string, status: string, action: string) =>
     new ConflictException({ code: 'SHIPMENT_INVALID_STATUS', message: `${number} is ${status.replace('_', ' ')} and can't be ${action}.` }),
   notDraft: (number: string, status: string) =>

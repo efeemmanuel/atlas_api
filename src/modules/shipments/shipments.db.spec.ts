@@ -19,6 +19,7 @@ import { Product, ProductCategory, Unit } from '../products/entities/product.ent
 import { SettingsService } from '../settings/settings.service';
 import { Transfer, TransferLine } from '../transfers/transfer.entity';
 import { TransfersService } from '../transfers/transfers.service';
+import { DeliveryLink } from '../pod/pod.entity';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
 import { ShipmentsService } from './shipments.service';
 
@@ -44,12 +45,12 @@ const noDiscounts = { priced: async () => undefined, stops: async () => false, a
 describe('Shipments (real database)', () => {
   let db: DataSource, stock: StockService, orders: OrdersService, transfers: TransfersService, shipments: ShipmentsService;
   let indomie: Product, rice: Product, lagos: Location, abuja: Location, customer: Partner;
-  let proofRequired = false;
+  let proofRequired = false, processes = true;
   const availability: Record<string, string> = { [MUSA]: 'available', [EMEKA]: 'available', [TRUCK]: 'available', [VAN]: 'available' };
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_shipments', [
-      Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
+      DeliveryLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Order, OrderLine, OrderStatusHistory, Transfer, TransferLine,
       Partner, PartnerAddress, Batch, StockMovement, StockBalance, Product, ProductCategory, Unit, Location, TenantSequence,
     ]);
     const audit = { record: jest.fn() } as unknown as AuditService;
@@ -71,7 +72,7 @@ describe('Shipments (real database)', () => {
       get: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }),
       assertActiveCustomer: async (_t: string, id: string) => db.getRepository(Partner).findOneByOrFail({ id }),
     };
-    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: proofRequired }), isModuleEnabled: async () => true, getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: proofRequired }), isModuleEnabled: async (_t: string, key: string) => key !== 'plans' || processes, getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const crew = (names: Record<string, string>) => ({
       assertAssignable: async () => undefined,
       get: async (_t: string, id: string) => ({ fullName: names[id], registrationNumber: names[id] }),
@@ -167,6 +168,28 @@ describe('Shipments (real database)', () => {
     await shipments.deliver(ada, first.id, {});
     expect((await orders.get(T, order.id)).status).toBe('partially_fulfilled');
     await shipments.cancel(ada, second.id, 'Test');
+  });
+
+  it('an order goes with any rider: a name and a phone, no vehicle or driver on record', async () => {
+    const order = await confirmedOrder(rice, 2);
+    const s = await shipments.sendOrder(ada, order.id, { truckDriver: 'Sani Umar', truckDriverPhone: '08031112222', truckDriverEmail: 'sani@example.com', deliverOn: '2026-12-24' });
+    expect(s).toMatchObject({ status: 'assigned', provision: 'external', providerName: 'Sani Umar', truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222', truckDriverEmail: 'sani@example.com', driverId: null, vehicleId: null, expectedDeliveryTo: '2026-12-24' });
+    await expectError(shipments.sendOrder(ada, order.id, { truckDriver: 'Emeka Obi' }), 'SOURCE_NOT_SHIPPABLE');
+    // Somebody else carries it now: the first one's phone and email don't stay.
+    expect(await shipments.assign(ada, s.id, { provision: 'external' as any, truckDriver: 'Emeka Obi' })).toMatchObject({ truckDriverPhone: null, truckDriverEmail: null });
+    await shipments.cancel(ada, s.id, 'Test');
+  });
+
+  it('the customer takes the order themselves: out of stock and fulfilled in one step, but never beside a process', async () => {
+    const order = await confirmedOrder(rice, 3);
+    const before = await balance(rice, lagos);
+    await expectError(shipments.collected(ada, order.id), 'THROUGH_PROCESS');
+    processes = false;
+    await expectError(shipments.collected(ada, order.id, [ABJ]), 'ORDER_NOT_FOUND');
+    await shipments.collected(ada, order.id);
+    processes = true;
+    expect((await orders.get(T, order.id)).status).toBe('fulfilled');
+    expect(await balance(rice, lagos)).toEqual({ onHand: before.onHand - 3, reserved: before.reserved - 3 });
   });
 
   it('the planned leaving time of a draft can be changed and cleared', async () => {

@@ -9,6 +9,8 @@ import { MODULES, MODULE_KEYS, findModule } from '../settings/catalog';
 
 export interface FeatureChoice {
   packs: string[][];
+  /** Packs it asked for later and pays for by themselves: its plan doesn't hold them back. */
+  paid?: string[][];
   /** Null = the plan allows everything (or there is no plan). */
   plan: string[] | null;
   own: Record<string, boolean>;
@@ -25,11 +27,12 @@ export interface FeatureResult {
 
 const needsOf = (key: string): string[] => (findModule(key)?.requires ?? []).flatMap((k) => [k, ...needsOf(k)]);
 
-export function resolveFeatures({ packs, plan, own, extras = [] }: FeatureChoice): FeatureResult[] {
-  const inPacks = new Set(packs.flat());
+export function resolveFeatures({ packs, paid = [], plan, own, extras = [] }: FeatureChoice): FeatureResult[] {
+  const bought = new Set(paid.flat());
+  const inPacks = new Set([...packs.flat(), ...bought]);
   const off = (key: string) => own[key] === false && !extras.includes(key);
   const added = (key: string) => own[key] === true || extras.includes(key);
-  const wanted = MODULE_KEYS.filter((k) => !off(k) && (added(k) || (inPacks.has(k) && (!plan || plan.includes(k)))));
+  const wanted = MODULE_KEYS.filter((k) => !off(k) && (added(k) || (inPacks.has(k) && (!plan || plan.includes(k) || bought.has(k)))));
   const works = wanted.filter((k) => !needsOf(k).some(off));
   const needed = new Set(works.flatMap(needsOf));
 

@@ -29,6 +29,9 @@ export const ANALYTICS_PARTS = ['sales', 'deliveries', 'costs'] as const;
 export type AnalyticsPart = (typeof ANALYTICS_PARTS)[number];
 export const analyticsParts = (access: { has: (key: string) => boolean }): AnalyticsPart[] => ANALYTICS_PARTS.filter((p) => access.has(`analytics.${p}`));
 
+/** What a business does once it is set up. */
+const FIRST = ['process', 'order', 'delivery'];
+
 @Injectable()
 export class DashboardService {
   constructor(private readonly dataSource: DataSource) {}
@@ -119,8 +122,8 @@ export class DashboardService {
   }
 
   /**
-   * What a new business still has to do, in order: only what this person may do. Null once its first process and first delivery exist
-   * (or whichever of the two it has), so nobody who is up and running sees it.
+   * What a new business still has to do, in order: only what this person may do. Null once its first process, order and delivery exist
+   * (whichever of them it has), so nobody who is up and running sees it.
    */
   private async start(tenantId: string, on: Set<string>, can: (key: string) => boolean) {
     const goods = on.has('plans') || on.has('inventory');
@@ -130,16 +133,17 @@ export class DashboardService {
       ['stock', on.has('inventory'), 'inventory.opening', 'SELECT 1 FROM stock_movements WHERE tenant_id = $1'],
       ['vehicle', on.has('fleet'), 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
       ['driver', on.has('fleet'), 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
-      ['client', on.has('shipments') && on.has('customers') && !goods, 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1 AND is_customer'],
+      ['client', on.has('customers') && (on.has('orders') ? !on.has('plans') : on.has('shipments') && !goods), 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1 AND is_customer'],
       ['people', true, 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
       ['process', on.has('plans'), 'processes.start', 'SELECT 1 FROM process_runs WHERE tenant_id = $1'],
+      ['order', on.has('orders') && !on.has('plans'), 'orders.create', 'SELECT 1 FROM orders WHERE tenant_id = $1'],
       ['delivery', on.has('shipments'), 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
     ];
     const mine = steps.filter(([, wanted, permission]) => wanted && can(permission));
-    if (!mine.some(([key]) => key === 'process' || key === 'delivery')) return null;
+    if (!mine.some(([key]) => FIRST.includes(key))) return null;
     const [found] = await this.q(`SELECT ${mine.map(([key, , , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
     const list = mine.map(([key]) => ({ key, done: found[key] as boolean }));
-    return list.every((x) => x.done || !['process', 'delivery'].includes(x.key)) ? null : list;
+    return list.every((x) => x.done || !FIRST.includes(x.key)) ? null : list;
   }
 
   // ================================================================== cards
