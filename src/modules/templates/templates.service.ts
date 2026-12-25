@@ -242,17 +242,18 @@ export class TemplatesService {
 
 const missing = (f: { key: string; label: string }) => `It must have {{${f.key}}} in it (${f.label.toLowerCase()}).`;
 
-const MOMENT_NAMES: Record<string, string> = { on_the_way: 'On the way', delayed: 'Later than expected', nearby: 'Almost there', delivered: 'Delivered', failed: 'Could not deliver' };
+const MOMENT_NAMES: Record<string, string> = { ready: 'Are you ready?', on_the_way: 'On the way', delayed: 'Later than expected', nearby: 'Almost there', delivered: 'Delivered', failed: 'Could not deliver' };
 const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
 
 /** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
-export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'> | null): string | null {
+export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'> | null): string | null {
   if (!rules) return null;
-  const update = /^(update|sms)\.(on_the_way|delayed|nearby|delivered|failed)$/.exec(key);
+  const update = /^(update|sms)\.(ready|on_the_way|where_now|delayed|nearby|delivered|failed)$/.exec(key);
   if (update) {
     const by = update[1] === 'update' ? 'email' : 'sms';
     if (!rules.customerUpdates) return 'Customers are not told about their deliveries. Turn it on in Settings, Deliveries.';
-    if (rules.customerUpdatesBy !== by) return `Customers hear about their deliveries by ${BY[rules.customerUpdatesBy] ?? rules.customerUpdatesBy}, not ${BY[by]}. Change it in Settings, Deliveries.`;
+    if (!rules.customerUpdatesBy.includes(by)) return `Customers hear about their deliveries by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings, Deliveries.`;
+    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Customers are not told every so many minutes where it is. Turn it on in Settings, Deliveries.';
     if (!(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments customers hear about. Add it in Settings, Deliveries.`;
     return null;
   }

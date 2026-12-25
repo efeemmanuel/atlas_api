@@ -5,7 +5,7 @@
 import { ApiPropertyOptional, ApiProperty, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
-import { UPDATE_MOMENTS, UpdateMoment } from '../entities/organisation-settings.entity';
+import { UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
 import { SCENE_PACKS, THEMES } from '../extras';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -51,7 +51,8 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Selling below the price needs approval' }) @IsOptional() @IsBoolean() fixedPrices?: boolean;
   @ApiPropertyOptional({ description: "Deliveries need the code, sent only to the customer's saved number" }) @IsOptional() @IsBoolean() codeToCustomer?: boolean;
   @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
-  @ApiPropertyOptional({ enum: ['email', 'sms', 'whatsapp'] }) @IsOptional() @IsIn(['email', 'sms', 'whatsapp']) customerUpdatesBy?: 'email' | 'sms' | 'whatsapp';
+  @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell customers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
+  @ApiPropertyOptional({ enum: UPDATE_EVERY, description: 'Minutes between two messages about where it is; 0 = off' }) @IsOptional() @IsIn(UPDATE_EVERY) customerUpdatesEvery?: number;
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
 }
 

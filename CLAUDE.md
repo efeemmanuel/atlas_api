@@ -33,7 +33,8 @@ Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-fron
 - In messages people read, say "warehouse" and "notification"; code and addresses still say location and alert.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - `modules/tracking` keeps positions; `arrivals.service.ts` asks TomTom for the time with traffic (one key for all of Atlas, daily cap) and falls back to a guess.
-  `modules/delivery-updates` tells customers once per moment by email, SMS or WhatsApp, and serves the public tracking page (`/track/:token`): keep private details out of it.
+  `modules/delivery-updates` tells customers once per moment by every way that is ticked (`customerUpdatesBy`), and on the road every so many minutes where it is (`customerUpdatesEvery`, moment `where_now`: only with a fresh position,
+  not while nothing changed, stopped by the customer or per delivery with `regular_off`). It also serves the public tracking page (`/track/:token`): keep private details out of it.
 - `modules/processes`: versions are approved by someone other than their author; a run copies its steps, so a later change never touches it. `runs.service.ts` moves steps from the real records.
 - One process for goods (`modules/processes/goods.*`): steps with `goods` ('in', 'count', 'move', 'out') are counted by one person and approved by another; the approved number is what the next step expects. Stock moves only on approval, through the
   ordinary receipts, transfers, shipments and adjustments, and `process_goods` is the book of one process (its sum always closes). Joined goods stay marked with where they came from and leave first. A draft is opened by somebody other than its author.

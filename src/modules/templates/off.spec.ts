@@ -9,9 +9,14 @@ describe('messages that never go out with these settings', () => {
     expect(offBecause('sms.delivered', rules({ customerUpdates: false }))).toMatch(/not told/);
   });
   it('only the channel customers hear by is on', () => {
-    expect(offBecause('update.on_the_way', rules({ customerUpdatesBy: 'email' }))).toBeNull();
-    expect(offBecause('sms.on_the_way', rules({ customerUpdatesBy: 'email' }))).toMatch(/by email, not SMS/);
-    expect(offBecause('update.on_the_way', rules({ customerUpdatesBy: 'sms' }))).toMatch(/by SMS, not email/);
+    expect(offBecause('update.on_the_way', rules({ customerUpdatesBy: ['email'] }))).toBeNull();
+    expect(offBecause('sms.on_the_way', rules({ customerUpdatesBy: ['email'] }))).toMatch(/by email, not SMS/);
+    expect(offBecause('update.on_the_way', rules({ customerUpdatesBy: ['sms'] }))).toMatch(/by SMS, not email/);
+    expect(offBecause('sms.on_the_way', rules({ customerUpdatesBy: ['email', 'sms'] }))).toBeNull();
+  });
+  it('where it is goes out only with a time between two messages', () => {
+    expect(offBecause('update.where_now', rules())).toMatch(/every so many minutes/);
+    expect(offBecause('update.where_now', rules({ customerUpdatesEvery: 5 }))).toBeNull();
   });
   it('a moment left out of the list is off', () => {
     expect(offBecause('update.nearby', rules({ customerUpdatesWhen: ['on_the_way', 'delivered'] }))).toMatch(/"Almost there"/);

@@ -5,7 +5,8 @@
  *   sendNow    a person sends where things stand now
  *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings, Deliveries)
  *   page       what the customer's page shows, no sign-in
- * Which way: the customer's own choice, else the business's. Only orders have customers; transfers don't.
+ *   regular    switches the messages about where it is (every so many minutes) off or on for one delivery
+ * Which way: the customer's own choice, else every way the business ticked. Only orders have customers; transfers don't.
  *   ready      the customer's answer to "will somebody be there?", asked the day before
  */
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
@@ -18,15 +19,15 @@ import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
 import { MessagingService, SendResult } from '../integrations/senders.service';
-import type { UpdatesBy } from '../partners/entities/partner.entity';
-import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment } from '../settings/entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment, UpdateWay } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
-import { SILENT_MINUTES } from '../tracking/tracking.service';
-import { CustomerMessage, TrackingLink } from './delivery-update.entity';
+import { TrafficService } from '../tracking/traffic.service';
+import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
+import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
 import type { Shipment } from '../shipments/shipment.entity';
 import { roadNews } from '../trips/leave';
 import { ReadyDto } from './ready.dto';
-import { clock, dayWords, sentence, windowOf } from './wording';
+import { clock, dayWords, sentence, whereSentence, windowOf } from './wording';
 import { mail } from '../templates/mail';
 
 const MINUTE = 60_000;
@@ -36,37 +37,43 @@ const NEARBY_MINUTES = 15;
 const DELAY_MINUTES = 30;
 /** The hours of the day customers are asked if somebody can receive it. */
 const ASK_FROM = 8, ASK_UNTIL = 20;
+/** Where it is: nothing new while it stands still (km) and arrives when we said (minutes); at night only when it comes within two hours. */
+const MOVED_KM = 0.3, OTHER_TIME = 10, NIGHT_FROM = 22, NIGHT_UNTIL = 6, SOON_MINUTES = 120;
+/** So many messages go out at the same time. */
+const AT_ONCE = 10;
 /** The customer's page closes this long after the delivery ended. */
 const PAGE_HOURS = 48;
 /** The job that sends a message again. */
 export const RETRY = 'deliveries.message';
 /** What a message says is only true while the shipment is at one of these. */
 const BEFORE = ['draft', 'assigned', 'ready'];
-const STILL_TRUE: Record<UpdateMoment, string[]> = {
-  ready: BEFORE,
-  on_the_way: ['dispatched', 'in_transit'], delayed: ['dispatched', 'in_transit'], nearby: ['dispatched', 'in_transit'], delivered: ['delivered'], failed: ['delivery_failed'],
+const ROAD = ['dispatched', 'in_transit'];
+const STILL_TRUE: Record<Told, string[]> = {
+  ready: BEFORE, where_now: ROAD,
+  on_the_way: ROAD, delayed: ROAD, nearby: ROAD, delivered: ['delivered'], failed: ['delivery_failed'],
 };
 
 interface Row {
   id: string; tenantId: string; branchId: string; number: string; status: string; sourceType: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null; answer: Shipment['customerAnswer']; today: string; hour: number;
   receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
-  customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdatesBy | 'none' | null;
+  customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdateWay | 'none' | null; regularOff: boolean;
   business: string; timezone: string; settings: Partial<OperationalSettings>;
-  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; otherStops: number;
+  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; otherStops: number;
 }
 
 const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.source_type AS "sourceType", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
     (now() AT TIME ZONE o.timezone)::date::text AS today, extract(hour FROM now() AT TIME ZONE o.timezone)::int AS hour, s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
     c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
-    o.trading_name AS business, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, p.seen_at AS "seenAt",
+    o.trading_name AS business, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
     (SELECT count(*)::int FROM shipments x WHERE x.tenant_id = s.tenant_id AND x.vehicle_id = s.vehicle_id AND x.id <> s.id AND x.status IN ('dispatched','in_transit')) AS "otherStops"
   FROM shipments s
   JOIN tenants t ON t.id = s.tenant_id
   JOIN organisation_settings o ON o.tenant_id = s.tenant_id
   LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
   LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = s.tenant_id
+  LEFT JOIN tracking_links k ON k.shipment_id = s.id
   LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
-  LEFT JOIN LATERAL (SELECT x.seen_at FROM vehicle_positions x WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at >= s.dispatched_at ORDER BY x.seen_at DESC LIMIT 1) p ON true`;
+  LEFT JOIN LATERAL (SELECT x.seen_at, x.latitude, x.longitude FROM vehicle_positions x WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at >= s.dispatched_at ORDER BY x.seen_at DESC LIMIT 1) p ON true`;
 
 @Injectable()
 export class DeliveryUpdatesService {
@@ -77,7 +84,13 @@ export class DeliveryUpdatesService {
     private readonly audit: AuditService,
     private readonly config: ConfigService,
     private readonly jobs: JobsService,
+    private readonly traffic: TrafficService,
   ) {}
+
+  /** Businesses that chose their one way before several could be ticked. */
+  async severalWays() {
+    await this.db.query(`UPDATE organisation_settings SET settings = jsonb_set(settings, '{customerUpdatesBy}', jsonb_build_array(settings->'customerUpdatesBy')) WHERE jsonb_typeof(settings->'customerUpdatesBy') = 'string'`);
+  }
 
   // ================================================================== staff
 
@@ -89,17 +102,20 @@ export class DeliveryUpdatesService {
   async log(tenantId: string, shipmentId: string, scope: BranchScope) {
     const x = await this.find(tenantId, shipmentId, scope);
     const messages = await this.db.query(
-      `SELECT m.id, m.moment, m.channel, m.sent_to AS "sentTo", m.text, m.status, m.problem, m.created_at AS "at", coalesce(u.full_name, p.full_name) AS "sentBy"
-         FROM customer_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
-        WHERE m.tenant_id = $1 AND m.shipment_id = $2
+      `SELECT m.id, m.moment, m.channel, m.sent_to AS "sentTo", m.text, m.status, m.problem, m.created_at AS "at", coalesce(u.full_name, p.full_name) AS "sentBy", m.times
+         FROM (SELECT c.*, CASE WHEN c.moment = 'where_now' THEN count(*) OVER same END::int AS times, row_number() OVER (same ORDER BY c.created_at DESC) AS nth
+                 FROM customer_messages c WHERE c.tenant_id = $1 AND c.shipment_id = $2 WINDOW same AS (PARTITION BY c.moment, c.channel)) m
+         LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
+        WHERE m.moment <> 'where_now' OR m.nth = 1
        UNION ALL
-       SELECT m.id, 'written', m.channel, m.sent_to, m.text, m.status, m.problem, m.created_at, coalesce(u.full_name, p.full_name)
+       SELECT m.id, 'written', m.channel, m.sent_to, m.text, m.status, m.problem, m.created_at, coalesce(u.full_name, p.full_name), NULL
          FROM sent_messages m LEFT JOIN users u ON u.id = m.sent_by LEFT JOIN platform_admins p ON p.id = m.sent_by
         WHERE m.tenant_id = $1 AND m.shipment_id = $2 AND m.audience = 'customer' ORDER BY "at" DESC LIMIT 50`,
       [tenantId, shipmentId],
     );
     const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
-    return { automatic: ops.customerUpdates && x.updatesBy !== 'none', channel: x.updatesBy === 'none' ? null : (x.updatesBy ?? ops.customerUpdatesBy), refused: x.updatesBy === 'none', phone: x.receiverPhone ?? x.customerPhone, messages };
+    const automatic = ops.customerUpdates && x.updatesBy !== 'none';
+    return { automatic, channels: x.updatesBy === 'none' ? [] : waysOf(x).map((w) => w.channel), regular: automatic && ops.customerUpdatesEvery ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null, refused: x.updatesBy === 'none', phone: x.receiverPhone ?? x.customerPhone, messages };
   }
 
   async sendNow(user: AuthUser, shipmentId: string, scope: BranchScope) {
@@ -110,9 +126,18 @@ export class DeliveryUpdatesService {
     const [last] = await this.db.query(`SELECT 1 FROM customer_messages WHERE shipment_id = $1 AND moment = 'by_hand' AND created_at > now() - interval '1 minute'`, [x.id]);
     if (last) throw new ConflictException({ code: 'JUST_SENT', message: 'A message was sent less than a minute ago.' });
     const sent = await this.send(x, moment, user.userId);
-    if (sent!.status === 'failed') throw new BadRequestException({ code: 'MESSAGE_NOT_SENT', message: `The message didn't go. ${sent!.problem}` });
-    await this.audit.record({ tenantId: x.tenantId, actorUserId: user.userId, action: 'shipment.customer_told', entityType: 'shipment', entityId: x.id, details: { channel: sent!.channel } });
-    return { channel: sent!.channel, sentTo: sent!.sentTo };
+    const gone = sent.filter((r) => r.status === 'sent');
+    if (!gone.length) throw new BadRequestException({ code: 'MESSAGE_NOT_SENT', message: `The message didn't go. ${sent[0]?.problem ?? ''}`.trim() });
+    await this.audit.record({ tenantId: x.tenantId, actorUserId: user.userId, action: 'shipment.customer_told', entityType: 'shipment', entityId: x.id, details: { channel: gone.map((r) => r.channel).join(', ') } });
+    return { sentTo: gone.map((r) => r.sentTo).join(' and ') };
+  }
+
+  /** The office switches the messages about where it is off or on for one delivery. */
+  async regular(user: AuthUser, shipmentId: string, on: boolean, scope: BranchScope) {
+    const x = await this.find(user.tenantId, shipmentId, scope);
+    await this.urlFor(x);
+    await this.db.getRepository(TrackingLink).update({ shipmentId: x.id }, { regularOff: !on });
+    return this.log(user.tenantId, shipmentId, scope);
   }
 
   // ================================================================ by itself
@@ -124,36 +149,50 @@ export class DeliveryUpdatesService {
       [NEWS_HOURS],
     );
     if (!rows.length) return 0;
-    const told: { shipmentId: string; moment: string; at: Date; toldArrivesAt: Date | null }[] = await this.db.query(
-      `SELECT shipment_id AS "shipmentId", moment, created_at AS at, told_arrives_at AS "toldArrivesAt" FROM customer_messages WHERE shipment_id = ANY($1) ORDER BY created_at`,
+    // The last of each kind is enough.
+    const told: (Past & { shipmentId: string })[] = await this.db.query(
+      `SELECT * FROM (SELECT DISTINCT ON (shipment_id, moment) shipment_id AS "shipmentId", moment, turn, latitude AS lat, longitude AS lng, created_at AS at, told_arrives_at AS "toldArrivesAt" FROM customer_messages
+        WHERE shipment_id = ANY($1) ORDER BY shipment_id, moment, created_at DESC) x ORDER BY at`,
       [rows.map((r) => r.id)],
     );
     const on = new Map<string, boolean>();
-    let sent = 0;
+    const due: { x: Row; moment: Told; turn: number }[] = [];
     for (const x of rows) {
-      const moment = dueNow(x, told.filter((m) => m.shipmentId === x.id));
+      const past = told.filter((m) => m.shipmentId === x.id);
+      const moment = dueNow(x, past);
       if (!moment) continue;
       if (!on.has(x.tenantId)) on.set(x.tenantId, await this.settings.isModuleEnabled(x.tenantId, 'shipments'));
-      if (on.get(x.tenantId) && (await this.send(x, moment, null))?.status === 'sent') sent++;
+      if (on.get(x.tenantId)) due.push({ x, moment, turn: moment === 'where_now' ? (past.find((m) => m.moment === moment)?.turn ?? 0) + 1 : 0 });
+    }
+    let sent = 0;
+    for (let i = 0; i < due.length; i += AT_ONCE) {
+      const done = await Promise.all(due.slice(i, i + AT_ONCE).map((d) => this.send(d.x, d.moment, null, d.turn)));
+      sent += done.flat().filter((r) => r.status === 'sent').length;
     }
     return sent;
   }
 
+  /** One message by each way. Those another server already sent are left out. */
+  private async send(x: Row, moment: Told, by: string | null, turn = 0) {
+    const known = x.arrivesAt && x.otherStops === 0 ? windowOf(x.arrivesAt, x.source!) : null;
+    const when = known ? clock(known.from, known.to, x.timezone) : '';
+    const text =
+      moment === 'where_now' ? whereSentence({ place: await this.traffic.placeName(x.lat!, x.lng!), km: x.otherStops ? null : x.kmLeft, when, otherStops: x.otherStops > 0 })
+      : sentence(moment, moment === 'ready' ? (x.dueBy ? dayWords(x.dueBy) : '') : when);
+    const about = { moment: by ? ('by_hand' as const) : moment, turn, text, toldArrivesAt: known && x.arrivesAt, latitude: x.lat, longitude: x.lng };
+    const sent = await Promise.all(waysOf(x).map((w) => this.sendBy(x, moment, about, w, by)));
+    return sent.filter((r) => r !== null);
+  }
+
   /** Null when another server already sent it. */
-  private async send(x: Row, moment: UpdateMoment, by: string | null) {
-    const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
-    const channel = (x.updatesBy as UpdatesBy | null) ?? ops.customerUpdatesBy;
-    const to = channel === 'email' ? (x.receiverEmail ?? x.customerEmail) : (x.receiverPhone ?? x.customerPhone);
-    const arrival = x.arrivesAt && x.otherStops === 0 ? windowOf(x.arrivesAt, x.source!) : null;
-    const text = sentence(moment, moment === 'ready' ? (x.dueBy ? dayWords(x.dueBy) : '') : arrival ? clock(arrival.from, arrival.to, x.timezone) : '');
-    const row = { tenantId: x.tenantId, shipmentId: x.id, moment: by ? ('by_hand' as const) : moment, channel, sentTo: to, text, status: 'sending' as const, toldArrivesAt: arrival && x.arrivesAt, sentBy: by };
+  private async sendBy(x: Row, moment: Told, about: Pick<CustomerMessage, 'moment' | 'turn' | 'text' | 'toldArrivesAt' | 'latitude' | 'longitude'>, { channel, to }: Way, by: string | null) {
     // Taking the row first means a message can be missed after a crash, but never sent twice.
-    const taken = await this.db.createQueryBuilder().insert().into(CustomerMessage).values(row).orIgnore().returning('id').execute();
+    const taken = await this.db.createQueryBuilder().insert().into(CustomerMessage).values({ ...about, tenantId: x.tenantId, shipmentId: x.id, channel, sentTo: to, status: 'sending', sentBy: by }).orIgnore().returning('id').execute();
     const id = taken.raw[0]?.id;
     if (!id) return null;
-    const r = await this.post(x, { channel, to, text, moment });
-    // A person is told at once that it didn't go; Atlas itself tries again in a moment.
-    if (r.again && !by) {
+    const r = await this.post(x, { channel, to, text: about.text, moment });
+    // A person is told at once that it didn't go; Atlas itself tries again in a moment. Where it is isn't tried again: the next one says more.
+    if (r.again && !by && moment !== 'where_now') {
       await this.jobs.add(RETRY, { id }, { tenantId: x.tenantId, inSeconds: 60 });
       return { status: 'sending' as const, problem: r.problem, channel, sentTo: to };
     }
@@ -163,7 +202,7 @@ export class DeliveryUpdatesService {
   }
 
   /** One attempt. `again`: the service was only busy or away. */
-  private async post(x: Row, m: { channel: UpdatesBy; to: string | null; text: string; moment: UpdateMoment }): Promise<{ problem: string | null; again?: boolean }> {
+  private async post(x: Row, m: Way & { text: string; moment: Told }): Promise<{ problem: string | null; again?: boolean }> {
     const { channel, to, text } = m;
     if (!to) return { problem: channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.' };
     const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
@@ -185,8 +224,8 @@ export class DeliveryUpdatesService {
     if (m?.status !== 'sending') return;
     if (interrupted) return this.notSent(id, 'Atlas stopped while sending it, so it may not have gone.');
     const [x]: Row[] = await this.db.query(`${SELECT} WHERE s.id = $1 AND t.status <> 'suspended'`, [m.shipmentId]);
-    if (!x || x.updatesBy === 'none' || !(STILL_TRUE[m.moment as UpdateMoment] ?? []).includes(x.status)) return this.notSent(id, 'The service was away, and the news was old by the time it came back.');
-    const r = await this.post(x, { channel: m.channel, to: m.sentTo, text: m.text, moment: m.moment as UpdateMoment });
+    if (!x || x.updatesBy === 'none' || !(STILL_TRUE[m.moment as Told] ?? []).includes(x.status)) return this.notSent(id, 'The service was away, and the news was old by the time it came back.');
+    const r = await this.post(x, { channel: m.channel, to: m.sentTo, text: m.text, moment: m.moment as Told });
     if (r.again) throw new Error(r.problem!);
     if (r.problem) return this.notSent(id, r.problem);
     await this.db.getRepository(CustomerMessage).update(id, { status: 'sent', problem: null });
@@ -207,10 +246,13 @@ export class DeliveryUpdatesService {
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
                   coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
-                  a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route,
+                  a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff", c.updates_by AS "updatesBy",
                   (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
+             JOIN tracking_links k ON k.shipment_id = s.id
+             LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
+             LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = s.tenant_id
              LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id
              LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
              LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = s.tenant_id
@@ -225,7 +267,8 @@ export class DeliveryUpdatesService {
       throw new NotFoundException({ code: 'TRACKING_CLOSED', message: 'This tracking page is closed. Contact the sender if you need help.' });
     }
     // The vehicle is shown only while these goods are on it.
-    const onRoad = ['dispatched', 'in_transit'].includes(x.status);
+    const onRoad = ROAD.includes(x.status);
+    const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
     const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source) : null;
     return {
       business: { name: x.business, logoUrl: x.logoUrl, brandColor: x.brandColor, phone: x.phone, email: x.email, timezone: x.timezone, country: x.country },
@@ -241,7 +284,16 @@ export class DeliveryUpdatesService {
       position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
       route: onRoad && x.lat != null && x.otherStops === 0 ? x.route : null,
+      /** They hear every so many minutes where it is, and may stop that here. */
+      regular: onRoad && ops.customerUpdates && ops.customerUpdatesEvery && x.updatesBy !== 'none' ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null,
     };
+  }
+
+  /** The customer stops the messages about where it is, or wants them again. */
+  async regularByCustomer(token: string, on: boolean) {
+    await this.page(token); // open, and known
+    await this.db.getRepository(TrackingLink).update({ token }, { regularOff: !on });
+    return this.page(token);
   }
 
   /** The customer says if somebody can receive it. What isn't a yes goes on the list of what needs attention; a person changes the day or the address. */
@@ -285,9 +337,21 @@ export class DeliveryUpdatesService {
 /** Where things stand, for a message sent by hand. */
 const NOW: Record<string, UpdateMoment> = { draft: 'ready', assigned: 'ready', ready: 'ready', dispatched: 'on_the_way', in_transit: 'on_the_way', delivered: 'delivered', delivery_failed: 'failed' };
 
+type Way = { channel: UpdateWay; to: string | null };
+/** The customer's own way, else every way the business ticked. A way without an address is skipped while another has one. */
+function waysOf(x: Row): Way[] {
+  const mine = (x.updatesBy as UpdateWay | null) ? [x.updatesBy as UpdateWay] : { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings }.customerUpdatesBy;
+  const ways = mine.map((channel) => ({ channel, to: channel === 'email' ? (x.receiverEmail ?? x.customerEmail) : (x.receiverPhone ?? x.customerPhone) }));
+  const known = ways.filter((w) => w.to);
+  return known.length ? known : ways.slice(0, 1);
+}
+
+interface Past { moment: string; at: Date; toldArrivesAt: Date | null; turn?: number; lat?: number | null; lng?: number | null }
+type Now = Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'lat' | 'lng' | 'regularOff' | 'otherStops' | 'settings'>;
+
 /** The one thing to tell now, if any. Exported for its test. */
-export function dueNow(x: Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'otherStops' | 'settings'>, told: { moment: string; at: Date; toldArrivesAt: Date | null }[], now = new Date()): UpdateMoment | null {
-  const { customerUpdatesWhen: when } = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
+export function dueNow(x: Now, told: Past[], now = new Date()): Told | null {
+  const { customerUpdatesWhen: when, customerUpdatesEvery: every } = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
   const may = (m: UpdateMoment) => when.includes(m) && !told.some((t) => t.moment === m);
   const ago = (d: Date | null) => (d ? (now.getTime() - new Date(d).getTime()) / MINUTE : Infinity);
   // The day before, or on the day itself when it was planned late; never at night, and never when they have answered.
@@ -296,12 +360,25 @@ export function dueNow(x: Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'h
   if (x.status === 'delivery_failed') return may('failed') ? 'failed' : null;
   // Give the driver's position a few minutes to come in, so the first message can name a time.
   if (may('on_the_way') && ago(x.dispatchedAt) <= NEWS_HOURS * 60) return x.arrivesAt || ago(x.dispatchedAt) >= 5 ? 'on_the_way' : null;
-  // From here on only what is really seen counts, and only when these goods come next for sure.
-  if (!x.arrivesAt || ago(x.seenAt) > SILENT_MINUTES || x.otherStops > 0) return null;
+  // From here on only what is really seen counts.
+  if (ago(x.seenAt) > SILENT_MINUTES) return null;
   const last = told.filter((t) => t.moment !== 'ready').at(-1);
-  if (last && ago(last.at) < 5) return null;
-  const left = -ago(x.arrivesAt);
-  const named = told.filter((t) => t.toldArrivesAt).at(-1);
-  if (named && may('delayed') && (new Date(x.arrivesAt).getTime() - new Date(named.toldArrivesAt!).getTime()) / MINUTE >= DELAY_MINUTES) return 'delayed';
-  return may('nearby') && left <= NEARBY_MINUTES ? 'nearby' : null;
+  // The timer looks once a minute, so half a minute early is on time.
+  if (last && ago(last.at) < 4.5) return null;
+  // A time is named only when these goods come next for sure.
+  const arrivesAt = x.otherStops > 0 ? null : x.arrivesAt;
+  if (arrivesAt) {
+    const named = told.filter((t) => t.toldArrivesAt).at(-1);
+    if (named && may('delayed') && (new Date(arrivesAt).getTime() - new Date(named.toldArrivesAt!).getTime()) / MINUTE >= DELAY_MINUTES) return 'delayed';
+    if (may('nearby') && -ago(arrivesAt) <= NEARBY_MINUTES) return 'nearby';
+  }
+  if (!every || x.regularOff || x.lat === null || x.lng === null || ago(last?.at ?? x.dispatchedAt) < every - 0.5) return null;
+  const night = x.hour >= NIGHT_FROM || x.hour < NIGHT_UNTIL;
+  if (night && !(x.arrivesAt && -ago(x.arrivesAt) <= SOON_MINUTES)) return null;
+  if (last?.lat != null && last.lng != null) {
+    const moved = kmBetween(last.lat, last.lng, x.lat, x.lng) >= MOVED_KM;
+    const otherTime = !!arrivesAt && (!last.toldArrivesAt || Math.abs(new Date(arrivesAt).getTime() - new Date(last.toldArrivesAt).getTime()) / MINUTE >= OTHER_TIME);
+    if (!moved && !otherTime) return null;
+  }
+  return 'where_now';
 }

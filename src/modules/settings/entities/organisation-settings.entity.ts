@@ -52,10 +52,12 @@ export interface OperationalSettings {
   fixedPrices: boolean;
   /** Every delivery needs the code, which goes only to the number saved for the customer. */
   codeToCustomer: boolean;
-  /** Messages to customers about their deliveries: on or off, the usual way, and when. */
+  /** Messages to customers about their deliveries: on or off, the ways (one or more), and when. */
   customerUpdates: boolean;
-  customerUpdatesBy: 'email' | 'sms' | 'whatsapp';
+  customerUpdatesBy: UpdateWay[];
   customerUpdatesWhen: UpdateMoment[];
+  /** On the road they also hear where it is every so many minutes. 0 = off. */
+  customerUpdatesEvery: number;
 }
 
 export const SAFETY_ITEMS = [
@@ -64,6 +66,10 @@ export const SAFETY_ITEMS = [
 ];
 export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
+export const UPDATE_WAYS = ['email', 'sms', 'whatsapp'] as const;
+export type UpdateWay = (typeof UPDATE_WAYS)[number];
+/** Minutes a business can choose between two messages about where it is; 0 = off. */
+export const UPDATE_EVERY = [0, 5, 10, 15, 30, 60, 120, 180];
 
 export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   allowNegativeStock: false,
@@ -90,8 +96,9 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   fixedPrices: false,
   codeToCustomer: false,
   customerUpdates: false,
-  customerUpdatesBy: 'email',
+  customerUpdatesBy: ['email'],
   customerUpdatesWhen: [...UPDATE_MOMENTS],
+  customerUpdatesEvery: 0,
 };
 
 @Entity('organisation_settings')

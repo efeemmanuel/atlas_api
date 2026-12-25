@@ -18,6 +18,13 @@ export function clock(from: Date, to: Date, timeZone: string) {
 
 export const dayWords = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day));
 
+/** Where it is now. What nobody knows is left out; with other stops first there is no time to name. */
+export function whereSentence(w: { place: string | null; km: number | null; when: string; otherStops: boolean }) {
+  const far = w.km === null ? '' : w.km < 1 ? 'less than 1 km from you' : `about ${Math.round(w.km)} km from you`;
+  const at = [w.place && `near ${w.place}`, far].filter(Boolean).join(', ');
+  return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.otherStops ? ' The driver has other stops too.' : ''}${at ? '' : ' See on the page where it is now.'}`;
+}
+
 /** One sentence. `when` is already in words, or empty when nobody knows. */
 export function sentence(moment: UpdateMoment, when: string) {
   switch (moment) {

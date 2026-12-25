@@ -38,7 +38,7 @@ describe('Customer updates (real database)', () => {
   const say = (by: string) => async (_t: string, to: string, a: any, b?: any) => (refuse ? { sent: false, error: refuse, again: busy } : (out.push({ by, to, body: b ?? a }), { sent: true }));
   const user = () => ({ tenantId: T, userId: BRANCH, email: '' });
   const repo = (e: any) => db.getRepository<any>(e);
-  const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { customerUpdates: true, customerUpdatesBy: 'email', ...s } });
+  const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { customerUpdates: true, customerUpdatesBy: ['email'], ...s } });
 
   async function trip(extra: any = {}, seenMinutesAgo: number | null = 1) {
     const vehicle = await repo(Vehicle).save({ tenantId: T, branchId: BRANCH, code: `V-${++n}`, registrationNumber: `LSR-${n}-XA`, type: 'motorbike' });
@@ -64,7 +64,7 @@ describe('Customer updates (real database)', () => {
     traffic = new TrafficService(config);
     arrivals = new ArrivalsService(db, traffic);
     tracking = new TrackingService(db);
-    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any);
+    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any, traffic);
   });
   beforeEach(async () => {
     env = { WEB_APP_URL: 'https://atlas.example.com' };
@@ -178,6 +178,95 @@ describe('Customer updates (real database)', () => {
     expect((await messages(second))[0].text).toBe('It is on the way.');
   });
 
+  it('goes out by every way that is ticked, skips one without an address, and each only once', async () => {
+    await settings({ customerUpdatesBy: ['email', 'whatsapp'] });
+    const s = await trip();
+    await arrives(s, 60);
+    await Promise.all([updates.tellAll(), updates.tellAll()]);
+    expect(out.map((o) => o.by).sort()).toEqual(['email', 'whatsapp']);
+    expect((await updates.log(T, s.id, 'all')).channels).toEqual(['email', 'whatsapp']);
+    await repo(Partner).update(customer.id, { email: null });
+    out.length = 0;
+    expect(await updates.sendNow(user(), s.id, 'all')).toEqual({ sentTo: '+2348031112222' });
+    expect(out.map((o) => o.by)).toEqual(['whatsapp']);
+    await repo(Partner).update(customer.id, { email: 'orders@mamangozi.example.com' });
+  });
+
+  it('a business that chose one way before keeps it', async () => {
+    await repo(OrganisationSettings).update(T, { settings: { customerUpdates: true, customerUpdatesBy: 'sms' } });
+    await updates.severalWays();
+    await updates.severalWays();
+    expect((await repo(OrganisationSettings).findOneBy({ tenantId: T })).settings).toMatchObject({ customerUpdates: true, customerUpdatesBy: ['sms'] });
+  });
+
+  describe('where it is, every so many minutes', () => {
+    const base = (extra: object = {}): any => ({ status: 'in_transit', dueBy: null, today: '2026-12-25', hour: 14, answer: null, dispatchedAt: ago(90), arrivesAt: ago(-60), seenAt: ago(1), lat: 6.5, lng: 3.4, regularOff: false, otherStops: 0, settings: { customerUpdatesEvery: 5 }, ...extra });
+    const past = (minutes: number, extra: object = {}) => [{ moment: 'on_the_way', at: ago(minutes), toldArrivesAt: ago(-60), lat: 6.45, lng: 3.39, ...extra }];
+
+    it('waits for its time, and only while somebody knows where it is', () => {
+      expect(dueNow(base(), past(3))).toBeNull();
+      expect(dueNow(base(), past(5))).toBe('where_now');
+      expect(dueNow(base({ settings: {} }), past(50))).toBeNull(); // off unless the business turns it on
+      expect(dueNow(base({ settings: { customerUpdatesEvery: 30 } }), past(20))).toBeNull();
+      expect(dueNow(base({ seenAt: ago(60) }), past(50))).toBeNull();
+      expect(dueNow(base({ regularOff: true }), past(50))).toBeNull();
+      expect(dueNow(base({ otherStops: 2 }), past(5))).toBe('where_now');
+      expect(dueNow(base({ status: 'delivered' }), past(50))).toBe('delivered');
+    });
+    it('says nothing while it stands still and nothing changed, and rests at night', () => {
+      const here = { lat: 6.5, lng: 3.4 };
+      expect(dueNow(base(), past(20, here))).toBeNull();
+      expect(dueNow(base({ arrivesAt: ago(-75) }), past(20, here))).toBe('where_now'); // stuck in traffic: another time
+      expect(dueNow(base({ hour: 23, arrivesAt: ago(-300) }), past(20, { toldArrivesAt: ago(-300) }))).toBeNull();
+      expect(dueNow(base({ hour: 23 }), past(20))).toBe('where_now'); // it still comes tonight
+    });
+    it('what is told once goes first', () => {
+      expect(dueNow(base({ arrivesAt: ago(-10) }), past(6, { toldArrivesAt: ago(-10) }))).toBe('nearby');
+      expect(dueNow(base({ arrivesAt: ago(-120) }), past(6))).toBe('delayed');
+    });
+
+    it('sends again and again until it arrives, and the customer can stop it', async () => {
+      env.TOMTOM_API_KEY = 'secret-key';
+      (traffic as any).restUntil = 0; // an earlier test made it fail
+      const fetch = jest.spyOn(global, 'fetch').mockImplementation(async () => Response.json({ addresses: [{ address: { municipalitySubdivision: 'Ojota', municipality: 'Lagos' } }] }));
+      await settings({ customerUpdatesEvery: 5, customerUpdatesBy: ['email', 'sms'] });
+      const s = await trip();
+      await arrives(s, 60);
+      await updates.tellAll();
+      let lat = 6.45;
+      const later5 = async () => {
+        await db.query(`UPDATE customer_messages SET created_at = created_at - interval '5 minutes'`);
+        lat += 0.02;
+        await repo(VehiclePosition).update({ shipmentId: s.id }, { latitude: lat, seenAt: new Date() });
+        return updates.tellAll();
+      };
+      expect(await later5()).toBe(2);
+      expect(await updates.tellAll()).toBe(0);
+      expect(await later5()).toBe(2);
+      const told = (await messages(s)).filter((m: any) => m.moment === 'where_now');
+      expect(told.map((m: any) => `${m.channel} ${m.turn}`).sort()).toEqual(['email 1', 'email 2', 'sms 1', 'sms 2']);
+      expect(told[0].text).toMatch(/^It is near Ojota, Lagos, about 5 km from you now, expected between .+ and .+\.$/);
+      expect(out.at(-1)!.body).toContain('/t/');
+      expect(String(fetch.mock.calls[0][0])).toContain('reverseGeocode/6.47,3.39.json');
+
+      const log = await updates.log(T, s.id, 'all');
+      expect(log.regular).toEqual({ every: 5, on: true });
+      expect(log.messages.filter((m: any) => m.moment === 'where_now')).toMatchObject([{ times: 2 }, { times: 2 }]); // the last of each way, not a long list
+
+      const token = (await updates.link(user(), s.id, 'all')).url.split('/t/')[1];
+      expect((await updates.page(token)).regular).toEqual({ every: 5, on: true });
+      expect((await updates.regularByCustomer(token, false)).regular).toEqual({ every: 5, on: false });
+      expect(await later5()).toBe(0);
+      expect((await updates.regular(user(), s.id, true, 'all')).regular).toEqual({ every: 5, on: true });
+      expect(await later5()).toBe(2);
+      await expect(updates.regular({ ...user(), tenantId: OTHER }, s.id, true, 'all')).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_FOUND' } });
+      await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+      expect((await updates.page(token)).regular).toBeNull();
+      await later5();
+      expect(await later5()).toBe(0);
+    });
+  });
+
   it('keeps why a message failed, and a person can send again', async () => {
     refuse = 'No email service is connected.';
     const s = await trip();
@@ -185,7 +274,7 @@ describe('Customer updates (real database)', () => {
     expect(await updates.tellAll()).toBe(0);
     expect((await updates.log(T, s.id, 'all')).messages).toMatchObject([{ status: 'failed', problem: refuse, sentBy: null }]);
     refuse = null;
-    expect(await updates.sendNow(user(), s.id, 'all').catch((e) => e.getResponse())).toMatchObject({ channel: 'email' });
+    expect(await updates.sendNow(user(), s.id, 'all').catch((e) => e.getResponse())).toEqual({ sentTo: 'orders@mamangozi.example.com' });
   });
 
   it('tries again when the service is only away, once at a time, and never with old news', async () => {
@@ -256,7 +345,7 @@ describe('Customer updates (real database)', () => {
     const token = async (s: Shipment) => (await updates.link({ tenantId: T } as any, s.id, 'all')).url.split('/').pop()!;
 
     it('is asked the day before, by day, once, and not of somebody who answered', () => {
-      const x: any = { status: 'assigned', dueBy: day(1), today: day(0), hour: 10, answer: null, dispatchedAt: null, arrivesAt: null, seenAt: null, otherStops: 0, settings: {} };
+      const x: any = { status: 'assigned', dueBy: day(1), today: day(0), hour: 10, answer: null, dispatchedAt: null, arrivesAt: null, seenAt: null, lat: null, lng: null, regularOff: false, otherStops: 0, settings: {} };
       expect(dueNow(x, [])).toBe('ready');
       expect(dueNow({ ...x, hour: 22 }, [])).toBeNull();
       expect(dueNow({ ...x, answer: 'yes' }, [])).toBeNull();

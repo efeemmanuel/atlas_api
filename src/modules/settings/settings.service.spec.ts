@@ -106,7 +106,7 @@ describe('SettingsService', () => {
 
     it('merges nested settings instead of wiping them', async () => {
       const s = await service.updateOrganisation(owner, { settings: { allowBackorders: true, allowNegativeStock: undefined } });
-      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'signature', deliveryLinkHours: 48, lostSignalHours: 2, stopMinutes: 30, offRouteKm: 2, askDriverMinutes: 10, tellArrivals: true, deliveriesUntil: 18, ...TRIP_DEFAULTS, feeFrom: 'client', fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: 'email', customerUpdatesWhen: ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] });
+      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'signature', deliveryLinkHours: 48, lostSignalHours: 2, stopMinutes: 30, offRouteKm: 2, askDriverMinutes: 10, tellArrivals: true, deliveriesUntil: 18, ...TRIP_DEFAULTS, feeFrom: 'client', fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: ['email'], customerUpdatesWhen: ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'], customerUpdatesEvery: 0 });
     });
   });
 
