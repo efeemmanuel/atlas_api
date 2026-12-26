@@ -24,7 +24,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 22;
+export const PERMISSIONS_VERSION = 23;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings, features and plan.', module: null },
@@ -156,6 +156,12 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vehicles.retire', area: 'Vehicles', name: 'Retire vehicles', description: 'Take a vehicle out of use for good.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.import', area: 'Vehicles', name: 'Import vehicles', description: 'Add many vehicles at once from a spreadsheet.', module: 'fleet', from: ['vehicles.manage'] },
   { key: 'vehicles.export', area: 'Vehicles', name: 'Save vehicles to a file', description: 'Download vehicles as an Excel or CSV file. Each download is recorded.', module: 'fleet', since: 3, needs: ['vehicles.view'] },
+
+  { key: 'passengers.view', area: 'Trips and tickets', name: 'View trips and passengers', description: 'See trips, how many seats are sold, and the passenger list of each bus.', module: 'passengers', since: 23 },
+  { key: 'passengers.plan', area: 'Trips and tickets', name: 'Plan trips', description: 'Add terminals and bus routes with their fares, plan trips, choose the bus and driver, and cancel a trip.', module: 'passengers', since: 23, needs: ['passengers.view', 'private.prices'] },
+  { key: 'passengers.sell', area: 'Trips and tickets', name: 'Sell tickets', description: "Give passengers a seat, write down what they paid, and cancel a ticket nobody paid for.", module: 'passengers', since: 23, needs: ['passengers.view', 'private.prices', 'private.customers'] },
+  { key: 'passengers.run', area: 'Trips and tickets', name: 'Board passengers and send buses', description: 'Tick who is on the bus, and write down that it left or arrived.', module: 'passengers', since: 23, needs: ['passengers.view'] },
+  { key: 'passengers.refund', area: 'Trips and tickets', name: 'Cancel paid tickets', description: 'Cancel a ticket that was paid and give the money back. The owners are told each time.', module: 'passengers', since: 23, needs: ['passengers.sell', 'passengers.view', 'private.prices', 'private.customers'] },
 
   { key: 'hires.view', area: 'Vehicles given out', name: 'View vehicles given out', description: 'See which driver or client has which vehicle, what they owe, what they paid and who is late.', module: 'hires', since: 19, needs: ['private.prices'] },
   { key: 'hires.manage', area: 'Vehicles given out', name: 'Give out vehicles and take them back', description: 'Give a vehicle to a paying driver or a client, change what they pay, and write down that it came back.', module: 'hires', since: 19, needs: ['hires.view', 'private.prices', 'vehicles.view'] },

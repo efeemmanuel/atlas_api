@@ -33,6 +33,17 @@ export const STARTER_ROLES: { name: string; description: string; module: string 
     ],
   },
   {
+    name: 'Ticket office', module: 'passengers', description: 'Sells seats, boards passengers and sends the bus off. Somebody else cancels paid tickets.',
+    permissions: ['passengers.view', 'passengers.sell', 'passengers.run', 'vehicles.view', 'drivers.view', 'alerts.view', 'private.customers', 'private.prices', 'files.upload', 'support.use'],
+  },
+  {
+    name: 'Terminal manager', module: 'passengers', description: 'Plans trips, chooses buses and drivers, and gives money back when a ticket is cancelled.',
+    permissions: [
+      'dashboard.view', 'reports.view', 'passengers.view', 'passengers.plan', 'passengers.sell', 'passengers.run', 'passengers.refund', 'vehicles.view', 'drivers.view', 'drivers.manage', 'warnings.view', 'alerts.view', 'alerts.acknowledge',
+      'private.customers', 'private.staff', 'private.prices', 'files.upload', 'support.use',
+    ],
+  },
+  {
     name: 'Accounts', module: 'fleet', description: 'Writes down what clients and drivers pay, counts cash a second time and pays clients. Somebody else lets off or takes back a payment.',
     permissions: [
       'dashboard.view', 'reports.view', 'partners.view', 'vehicles.view', 'drivers.view', 'shipments.view', 'hires.view', 'hires.pay', 'cash.view', 'cash.confirm', 'cash.payout', 'invoices.view', 'invoices.manage', 'payments.record', 'costs.view', 'alerts.view',

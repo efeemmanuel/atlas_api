@@ -29,6 +29,7 @@ import { ShipmentsModule } from './modules/shipments/shipments.module';
 import { PodModule } from './modules/pod/pod.module';
 import { TripsModule } from './modules/trips/trips.module';
 import { WaybillsModule } from './modules/waybills/waybills.module';
+import { PassengersModule } from './modules/passengers/passengers.module';
 import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { RoutesModule } from './modules/routes/routes.module';
@@ -115,6 +116,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     PodModule,
     TripsModule,
     WaybillsModule,
+    PassengersModule,
     TrackingModule,
     DeliveryUpdatesModule,
     RoadModule,

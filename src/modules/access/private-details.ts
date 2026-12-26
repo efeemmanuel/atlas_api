@@ -29,6 +29,7 @@ const FIELDS: Record<string, Secret | 'contact'> = {
   receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
   sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff', truckdriveremail: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
+  kinphone: 'customers', fare: 'prices', takings: 'prices',
   oldphone: 'customers', newphone: 'customers',
   unitcost: 'costs', costprice: 'costs',
   unitprice: 'prices', listprice: 'prices', price: 'prices', discountamount: 'prices', linetotal: 'prices', subtotal: 'prices', openvalue: 'prices', ordervalue: 'prices', charge: 'prices', declaredvalue: 'prices', waitingcharge: 'prices', collectgoods: 'prices', collectatdoor: 'prices',
