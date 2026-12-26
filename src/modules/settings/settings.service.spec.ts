@@ -3,11 +3,12 @@
  */
 import { SAFETY_ITEMS, BORDER_PAPERS } from './entities/organisation-settings.entity';
 import { HttpException } from '@nestjs/common';
+import { readdirSync, readFileSync } from 'fs';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { OrganisationSettings } from './entities/organisation-settings.entity';
 import { TenantModule } from './entities/tenant-module.entity';
-import { SettingsService } from './settings.service';
+import { IN_CURRENCY, SettingsService } from './settings.service';
 
 // ------------------------------------------------------------ in-memory repositories
 
@@ -48,6 +49,8 @@ describe('SettingsService', () => {
   let modules: FakeRepo;
   let audit: { record: jest.Mock };
   let service: SettingsService;
+  /** Currencies of what the business recorded. */
+  let recorded: string[] = [];
 
   beforeEach(async () => {
     org = new FakeRepo(['tenantId']);
@@ -58,7 +61,8 @@ describe('SettingsService', () => {
 
     const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org], [TenantModule, modules]]);
     const manager = { getRepository: (cls: unknown) => byEntity.get(cls) };
-    const dataSource = { transaction: (work: any) => work(manager) };
+    const dataSource = { transaction: (work: any) => work(manager), query: async () => recorded.map((currency) => ({ currency })) };
+    recorded = [];
 
     service = new SettingsService(org as any, modules as any, tenants as any, dataSource as any, audit as unknown as AuditService);
     await service.createDefaults(manager as any, 't-1', 'NG', 'Chi Foods Ltd');
@@ -102,6 +106,20 @@ describe('SettingsService', () => {
     it('rejects an unknown currency and time zone', async () => {
       await expectError(service.updateOrganisation(owner, { currency: 'NGX' }), 'INVALID_CURRENCY');
       await expectError(service.updateOrganisation(owner, { timezone: 'Africa/Atlantis' }), 'INVALID_TIMEZONE');
+    });
+
+    it('keeps the currency once something was recorded in it', async () => {
+      expect(await service.updateOrganisation(owner, { currency: 'USD' })).toMatchObject({ currency: 'USD' });
+      recorded = ['USD'];
+      await expectError(service.updateOrganisation(owner, { currency: 'NGN', country: 'NG' }), 'CURRENCY_IN_USE');
+      expect(await service.updateOrganisation(owner, { currency: 'USD', tradingName: 'Chi Foods' })).toMatchObject({ currency: 'USD', tradingName: 'Chi Foods' });
+    });
+
+    it('knows every record with a currency', () => {
+      const root = `${__dirname}/..`;
+      const files = readdirSync(root, { recursive: true }).map(String).filter((f) => /\.entity\.ts$/.test(f) && !/^(platform|billing|settings)[\\/]/.test(f));
+      const tables = files.flatMap((f) => readFileSync(`${root}/${f}`, 'utf8').split(/^@Entity\(/m).slice(1)).filter((c) => /\bcurrency: string;/.test(c)).map((c) => c.match(/'(\w+)'/)![1]);
+      expect(tables.sort()).toEqual([...IN_CURRENCY].sort());
     });
 
     it('merges nested settings instead of wiping them', async () => {

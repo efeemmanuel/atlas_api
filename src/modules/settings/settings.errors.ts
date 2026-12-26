@@ -18,5 +18,7 @@ export const SettingsErrors = {
 
   invalidCurrency: (code: string) => new BadRequestException({ code: 'INVALID_CURRENCY', message: `Unknown currency code: ${code}.` }),
 
+  currencyInUse: (now: string, wanted: string) => new ConflictException({ code: 'CURRENCY_IN_USE', message: `There are orders, invoices or payments in ${now} already, so the currency can't become ${wanted}: Atlas would add different money together. Put the currency back to ${now} to save.` }),
+
   invalidTimezone: (tz: string) => new BadRequestException({ code: 'INVALID_TIMEZONE', message: `Unknown time zone: ${tz}.` }),
 };
