@@ -1,7 +1,7 @@
 /**
  * What customers owe (signed in, under /api/v1). Every route needs the "Invoices and payments" module, and seeing prices.
  *
- *   GET  /invoices, /invoices/summary, /invoices/to-invoice, /invoices/start/:orderId, /invoices/deliveries, /invoices/:id      invoices.view
+ *   GET  /invoices, /invoices/summary, /invoices/to-invoice, /invoices/deliveries, /invoices/:id      invoices.view
  *   POST /invoices, /invoices/:id/share|send                                                             invoices.manage
  *   POST /invoices/:id/void                                                                              invoices.void
  *   GET  /customer-payments      invoices.view        POST /customer-payments      payments.record
@@ -16,7 +16,6 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { BranchQuery, DeliveriesQuery, InvoiceSettingsDto, ListInvoicesQuery, ListPaymentsQuery, MakeInvoiceDto, ReasonDto, RecordPaymentDto, SendInvoiceDto, ShareInvoiceDto, ToInvoiceQuery } from './invoices.dto';
 import { InvoicesService } from './invoices.service';
 import { InvoiceSendingService } from './sending.service';
@@ -25,7 +24,6 @@ const PRICES = 'private.prices';
 
 @ApiTags('Invoices and payments')
 @ApiBearerAuth()
-@RequireModule('invoices')
 @Controller()
 export class InvoicesController {
   constructor(
@@ -50,14 +48,9 @@ export class InvoicesController {
     return this.invoices.summary(user.tenantId, await this.scope(user), { customerPartnerId });
   }
 
-  @Get('invoices/to-invoice') @RequirePermission('invoices.view', PRICES) @ApiOperation({ summary: 'Orders with delivered goods nobody invoiced yet, oldest first' })
+  @Get('invoices/to-invoice') @RequirePermission('invoices.view', PRICES) @ApiOperation({ summary: 'Deliveries nobody invoiced yet, oldest first' })
   async toInvoice(@CurrentUser() user: AuthUser, @Query() q: ToInvoiceQuery) {
     return this.invoices.toInvoice(user.tenantId, q, await this.scope(user));
-  }
-
-  @Get('invoices/start/:orderId') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: 'What can be invoiced on an order' })
-  async start(@CurrentUser() user: AuthUser, @Param('orderId', ParseUUIDPipe) orderId: string) {
-    return this.invoices.start(user.tenantId, orderId, await this.scope(user, 'invoices.manage'));
   }
 
   @Get('invoices/deliveries') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: "A customer's deliveries that aren't invoiced yet" })
@@ -70,7 +63,7 @@ export class InvoicesController {
     return this.invoices.get(user.tenantId, id, await this.scope(user));
   }
 
-  @Post('invoices') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: 'Make an invoice, for an order or without one' })
+  @Post('invoices') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: 'Make an invoice, for deliveries or a service' })
   async make(@CurrentUser() user: AuthUser, @Body() dto: MakeInvoiceDto) {
     return this.invoices.make(user, dto, await this.scope(user, 'invoices.manage'));
   }

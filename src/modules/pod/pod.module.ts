@@ -6,7 +6,6 @@ import { AlertsModule } from '../alerts/alerts.module';
 import { CustodyModule } from '../custody/custody.module';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { NoticesModule } from '../notices/notices.module';
-import { PartnersModule } from '../partners/partners.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { RoadModule } from '../road/road.module';
@@ -16,7 +15,7 @@ import { CustodyRecord, DeliveryLink } from './pod.entity';
 import { PodService } from './pod.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, PartnersModule, NoticesModule, RoadModule],
+  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, NoticesModule, RoadModule],
   controllers: [PodStaffController, DeliveryLinksController],
   providers: [PodService],
   exports: [PodService],

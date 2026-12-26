@@ -1,6 +1,6 @@
 /** Errors only proof of delivery returns. */
 import { BadRequestException, ConflictException, HttpException, HttpStatus, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { qty } from '../inventory/inventory.errors';
+import { qty } from '../../common/numbers';
 
 export const PodErrors = {
   /** Same answer for wrong, expired and used links: never says which. */

@@ -14,7 +14,6 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
 import { holdersOf, ownersOf } from '../access/holders';
 import { NoticesService } from '../notices/notices.service';
-import { SettingsService } from '../settings/settings.service';
 import type { Shipment } from '../shipments/shipment.entity';
 import { officeOf } from '../tracking/office';
 import { SILENT_MINUTES } from '../tracking/tracking.service';
@@ -30,7 +29,7 @@ const NEWS_MINUTES = 60;
 const ENDED = ['delivered', 'returned', 'cancelled'];
 
 export const WORDS: Record<RoadKind, string> = {
-  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', seal_broken: 'The seal was not whole', count_diff: 'The counts differ', check_failed: 'Failed the safety check', not_ready: "The customer can't receive it",
+  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The customer can't receive it",
   breakdown: 'Breakdown', accident: 'Accident', checkpoint: 'Held at a checkpoint', bad_road: 'Bad road', police: 'Stopped by the police', other: 'Problem on the road',
 };
 export const REASON_WORDS: Record<Reason, string> = {
@@ -42,7 +41,6 @@ export const span = (minutes: number) => { const m = Math.max(0, Math.round(minu
 export class RoadService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
-    private readonly settings: SettingsService,
     private readonly notices: NoticesService,
     private readonly audit: AuditService,
   ) {}
@@ -163,7 +161,7 @@ export class RoadService {
   /** The load isn't on the road any more. What a driver reported stays until somebody handled it. */
   private async close() {
     // What was wrong before leaving is over once it left, or never will.
-    await this.db.query(`UPDATE road_events e SET ended_at = now(), updated_at = now() FROM shipments s WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind IN ('check_failed','not_ready') AND s.status NOT IN ('draft','assigned','ready')`);
+    await this.db.query(`UPDATE road_events e SET ended_at = now(), updated_at = now() FROM shipments s WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind = 'not_ready' AND s.status NOT IN ('draft','assigned','ready')`);
     return this.db.query(
       `UPDATE road_events e SET ended_at = greatest(e.started_at, coalesce(s.delivered_at, now())), updated_at = now() FROM shipments s
         WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind IN ('visit','stopped','off_route','late_ahead') AND s.status NOT IN ('dispatched','in_transit','delivery_failed')`,
@@ -175,7 +173,7 @@ export class RoadService {
     await this.db.query(
       `UPDATE road_events e SET ended_at = p.rest_since, updated_at = now() FROM vehicle_positions p WHERE p.shipment_id = e.shipment_id AND e.kind = 'stopped' AND e.ended_at IS NULL AND p.rest_since > e.started_at`,
     );
-    // Not at a warehouse or the customer: there, standing still is what it should do. The same stop is noted once, also after it was handled.
+    // Not at the office or the customer: there, standing still is what it should do. The same stop is noted once, also after it was handled.
     await this.db.query(
       `INSERT INTO road_events (tenant_id, shipment_id, vehicle_id, driver_id, kind, latitude, longitude, started_at)
        SELECT s.tenant_id, s.id, s.vehicle_id, s.driver_id, 'stopped', p.latitude, p.longitude, p.rest_since
@@ -183,7 +181,7 @@ export class RoadService {
          JOIN vehicle_positions p ON p.shipment_id = s.id AND p.seen_at > now() - $1::int * interval '1 minute' AND p.seen_at >= s.dispatched_at
         CROSS JOIN LATERAL (SELECT coalesce((o.settings->>'stopMinutes')::int, 30) AS minutes) x
         WHERE s.status IN ('dispatched','in_transit') AND x.minutes > 0 AND p.rest_since < now() - x.minutes * interval '1 minute'
-          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('warehouse','customer'))
+          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer'))
           AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'stopped' AND v.started_at >= p.rest_since)
        ON CONFLICT DO NOTHING`,
       [SILENT_MINUTES],
@@ -195,7 +193,7 @@ export class RoadService {
     const rows: { id: string; tenantId: string; vehicleId: string | null; driverId: string | null; lat: number; lng: number; route: [number, number][]; km: number; since: Date | null; open: string | null; there: boolean }[] = await this.db.query(
       `SELECT s.id, s.tenant_id AS "tenantId", s.vehicle_id AS "vehicleId", s.driver_id AS "driverId", p.raw_latitude::float AS lat, p.raw_longitude::float AS lng, a.planned_route AS route, a.off_since AS since,
               coalesce((o.settings->>'offRouteKm')::float, 2) AS km, e.id AS open,
-              EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('warehouse','customer')) AS there
+              EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer')) AS there
          FROM shipments s JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = s.tenant_id
          JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.planned_route IS NOT NULL
          JOIN vehicle_positions p ON p.shipment_id = s.id AND p.seen_at > now() - interval '3 minutes' AND p.seen_at >= s.dispatched_at AND p.raw_latitude IS NOT NULL
@@ -244,7 +242,7 @@ export class RoadService {
         WHERE e.handled_at IS NULL AND (
           (e.kind = 'visit' AND e.told_at IS NULL AND e.tell IN ('enter','both') AND e.started_at > now() - $1::int * interval '1 minute')
           OR (e.kind = 'visit' AND e.left_told_at IS NULL AND e.tell IN ('leave','both') AND e.ended_at > now() - $1::int * interval '1 minute')
-          OR (e.kind IN ('seal_broken','check_failed','not_ready','count_diff') AND e.told_at IS NULL AND e.ended_at IS NULL)
+          OR (e.kind = 'not_ready' AND e.told_at IS NULL AND e.ended_at IS NULL)
           OR (e.kind = 'late_ahead' AND e.told_at IS NULL AND e.ended_at IS NULL)
           -- The driver gets some minutes to say why. An answer keeps it quiet for a while, not for good.
           OR (e.kind IN ('stopped','off_route') AND e.told_at IS NULL AND e.ended_at IS NULL AND e.answered_at IS NULL AND e.created_at < now() - x.ask * interval '1 minute')
@@ -252,17 +250,14 @@ export class RoadService {
         ) ORDER BY e.started_at LIMIT 300`,
       [NEWS_MINUTES],
     );
-    const on = new Map<string, boolean>();
     let told = 0;
     for (const x of rows) {
       const leaving = x.kind === 'visit' && (x.toldAt !== null || !['enter', 'both'].includes(x.tell));
       const column = leaving ? 'left_told_at' : 'told_at';
       const [, n] = await this.db.query(`UPDATE road_events SET ${column} = now() WHERE id = $1 AND ${column} IS NULL`, [x.id]);
       if (!n || (x.kind === 'visit' && x.placeKind === 'customer' && !x.arrivals) || (x.kind === 'late_ahead' && x.said)) continue;
-      if (!on.has(x.tenantId)) on.set(x.tenantId, await this.settings.isModuleEnabled(x.tenantId, 'shipments'));
-      if (!on.get(x.tenantId)) continue;
       const to = await officeOf(this.db, x.tenantId, x.shipmentId, x.followedBy);
-      if (x.danger || ['seal_broken', 'count_diff'].includes(x.kind)) to.push(...(await ownersOf(this.db, x.tenantId)));
+      if (x.danger) to.push(...(await ownersOf(this.db, x.tenantId)));
       await this.notices.tell(x.tenantId, to, { ...this.news(x, leaving), href: `/shipments/${x.shipmentId}` });
       told++;
     }
@@ -277,10 +272,7 @@ export class RoadService {
       return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the driver and ask if all is well.' : ''}` };
     }
     if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the customer before they ask.` };
-    if (x.kind === 'seal_broken') return { title: `${x.truck}: the seal was not whole`, detail: `${x.number}. ${x.note} Compare what was loaded with what was received.` };
-    if (x.kind === 'count_diff') return { title: `${x.number}: two people counted differently`, detail: `${x.note} Ask ${x.truck}'s driver and the receiver today, while they still remember.` };
     if (x.kind === 'not_ready') return { title: `${x.number}: the customer can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
-    if (x.kind === 'check_failed') return { title: `${x.truck} failed the safety check`, detail: `${x.number}. ${x.note} It stays until that is put right.` };
     const why = x.answer ? `The driver said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the driver on their phone and got no answer.' : "The driver's page isn't open, so nobody was asked yet.";
     return { title: x.kind === 'stopped' ? `${x.truck} has been standing still for ${long}` : `${x.truck} left the planned road`, detail: `${x.number}. ${why} Call and ask.` };
   }

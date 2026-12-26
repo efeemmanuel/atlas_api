@@ -21,8 +21,6 @@ import { AccountDto, BillingSettingsDto, CreateInvoiceDto, InvoiceFieldsDto, Lis
 import { BillingAccount, BillingInvoice, BillingPayment, BillingSettings, BillLine, InvoiceStatus } from './billing.entity';
 import { BillingErrors } from './billing.errors';
 import { addDays, minus, plus, todayIn, totals } from './days';
-import { extraName } from '../settings/extras';
-import { kindsNow } from '../settings/kinds';
 import { invoiceValues, MailKind } from './invoice-email';
 import { mail } from '../templates/mail';
 
@@ -30,23 +28,12 @@ import { mail } from '../templates/mail';
 const ATLAS = '00000000-0000-0000-0000-000000000000';
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-/** What a business has on top of its plan, at its own kept price or the plan's. Nothing is asked for what its plan and packs give by now. */
-const BOUGHT = `coalesce((SELECT json_agg(json_build_object('key', x.k, 'amount', x.amount) ORDER BY x.k) FROM (
-    SELECT e.k, coalesce((s.limits->'prices'->>e.k)::float, (l.add_ons->>e.k)::float) AS amount
-      FROM (SELECT k, split_part(k, ':', 1) AS kind, split_part(k, ':', 2) AS what FROM jsonb_array_elements_text(coalesce(s.limits->'extras', '[]')) k) e
-     WHERE l.id IS NOT NULL AND NOT CASE e.kind
-       WHEN 'pack' THEN NOT EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key = e.what)
-       WHEN 'kind' THEN NOT coalesce(e.what = ANY(s.models), false)
-       WHEN 'theme' THEN CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' = 'null' OR s.limits->'themes' ? e.what ELSE l.themes IS NULL OR e.what = ANY(l.themes) END
-       WHEN 'scene' THEN CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' = 'null' OR s.limits->'scenePacks' ? e.what ELSE l.scene_packs IS NULL OR e.what = ANY(l.scene_packs) END
-       ELSE coalesce(s.features->>e.what, '') = 'true' OR ((l.features IS NULL OR e.what = ANY(l.features)) AND EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND e.what = ANY(p.features))) END
-  ) x WHERE x.amount > 0), '[]')`;
 /** What each business pays. Yearly and monthly prices stay as they are here. */
 const TERMS = `
   SELECT t.id AS "tenantId", t.name AS tenant, t.status AS "tenantStatus", t.created_at AS joined, o.logo_url AS "logoUrl",
          l.name AS plan, l.period, coalesce(l.currency, b.currency) AS currency,
          CASE WHEN l.id IS NULL THEN 0 WHEN s.limits ? 'price' THEN (s.limits->>'price')::float ELSE l.price::float END AS price,
-         a.next_invoice_on::text AS "nextInvoiceOn", coalesce(a.extras, '[]') AS extras, ${BOUGHT} AS bought, a.email, coalesce(a.never_suspend, false) AS "neverSuspend",
+         a.next_invoice_on::text AS "nextInvoiceOn", coalesce(a.extras, '[]') AS extras, a.email, coalesce(a.never_suspend, false) AS "neverSuspend",
          (SELECT u.email FROM users u WHERE u.tenant_id = t.id AND u.is_owner AND u.status = 'active' ORDER BY u.created_at LIMIT 1) AS "ownerEmail",
          coalesce((SELECT json_agg(x) FROM (SELECT i.currency, sum(i.total - i.paid)::float AS amount, min(i.due_on)::text AS "oldestDue" FROM billing_invoices i WHERE i.tenant_id = t.id AND i.status = 'open' GROUP BY i.currency) x), '[]') AS owing
     FROM tenants t CROSS JOIN billing_settings b
@@ -57,7 +44,7 @@ const TERMS = `
 
 export interface Terms {
   tenantId: string; tenant: string; tenantStatus: string; joined: Date; logoUrl: string | null; plan: string | null; period: 'monthly' | 'yearly' | null; currency: string; price: number;
-  nextInvoiceOn: string | null; extras: BillLine[]; bought: { key: string; amount: number; name?: string }[]; email: string | null; neverSuspend: boolean; ownerEmail: string | null; owing: { currency: string; amount: number; oldestDue: string }[];
+  nextInvoiceOn: string | null; extras: BillLine[]; email: string | null; neverSuspend: boolean; ownerEmail: string | null; owing: { currency: string; amount: number; oldestDue: string }[];
 }
 
 /** The job that sends a billing email again. */
@@ -310,9 +297,7 @@ export class BillingService {
     await this.settings(m);
     const [row] = await m.query(`${TERMS} WHERE t.id = $1`, [tenantId]);
     if (!row) throw BillingErrors.tenantNotFound();
-    if (!row.bought.some((b: { key: string }) => b.key.startsWith('kind:'))) return row;
-    const kinds = await kindsNow(m);
-    return { ...row, bought: row.bought.map((b: { key: string }) => ({ ...b, name: extraName(b.key, kinds) })) };
+    return row;
   }
 
   // ================================================================= numbers
@@ -327,7 +312,7 @@ export class BillingService {
     );
     const [{ n: notBilled }] = await this.db.query(`SELECT count(*)::int AS n FROM (${TERMS}) x WHERE ${NOT_BILLED}`);
     const money: { currency: string }[] = await this.db.query(
-      `WITH monthly AS (SELECT currency, sum((price + coalesce((SELECT sum((e->>'amount')::float) FROM jsonb_array_elements(extras) e), 0) + coalesce((SELECT sum((e->>'amount')::float) FROM json_array_elements(bought) e), 0)) / CASE WHEN period = 'yearly' THEN 12 ELSE 1 END) AS amount
+      `WITH monthly AS (SELECT currency, sum((price + coalesce((SELECT sum((e->>'amount')::float) FROM jsonb_array_elements(extras) e), 0)) / CASE WHEN period = 'yearly' THEN 12 ELSE 1 END) AS amount
                           FROM (${TERMS}) x WHERE "nextInvoiceOn" IS NOT NULL AND "tenantStatus" = 'active' GROUP BY currency),
             owed AS (SELECT currency, sum(total - paid) AS amount, sum(total - paid) FILTER (WHERE due_on < $1::date) AS late FROM billing_invoices WHERE status = 'open' GROUP BY currency),
             got AS (SELECT i.currency, sum(y.amount) AS amount FROM billing_payments y JOIN billing_invoices i ON i.id = y.invoice_id WHERE y.reversed_at IS NULL AND y.paid_on >= date_trunc('month', $1::date) GROUP BY i.currency)
@@ -412,14 +397,14 @@ export class BillingService {
 }
 
 const OVERDUE = `(i.status = 'open' AND i.due_on < $1::date)`;
-const NOT_BILLED = `"nextInvoiceOn" IS NULL AND (price > 0 OR json_array_length(bought) > 0) AND "tenantStatus" = 'active'`;
+const NOT_BILLED = `"nextInvoiceOn" IS NULL AND price > 0 AND "tenantStatus" = 'active'`;
 const ROW = `i.id, i.number, i.tenant_id AS "tenantId", i.bill_to AS "billTo", i.status, ${OVERDUE} AS overdue, i.currency, i.total::float, i.paid::float, i.issued_on::text AS "issuedOn", i.due_on::text AS "dueOn",
   i.period_from::text AS "periodFrom", i.period_to::text AS "periodTo", i.notice`;
 
 export const cash = (n: number, currency: string) => new Intl.NumberFormat('en-NG', { style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n);
 /** What an automatic invoice made now would say. */
-export function nextLines(t: Pick<Terms, 'plan' | 'price' | 'bought' | 'extras' | 'currency'>, s: Pick<BillingSettings, 'taxRate' | 'taxName'>) {
-  const lines = [...(t.plan && t.price ? [{ text: `${t.plan} plan`, amount: t.price }] : []), ...t.bought.map((b) => ({ text: b.name ?? extraName(b.key), amount: b.amount })), ...t.extras];
+export function nextLines(t: Pick<Terms, 'plan' | 'price' | 'extras' | 'currency'>, s: Pick<BillingSettings, 'taxRate' | 'taxName'>) {
+  const lines = [...(t.plan && t.price ? [{ text: `${t.plan} plan`, amount: t.price }] : []), ...t.extras];
   return { lines, ...totals(lines, s.taxRate), taxName: s.taxName, taxRate: s.taxRate, currency: t.currency };
 }
 const seller = ({ name, address, email, phone, bankName, accountName, accountNumber, instructions }: BillingSettings) => ({ name, address, email, phone, bankName, accountName, accountNumber, instructions });

@@ -21,14 +21,12 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { AgreeDto } from '../consent/consent.dto';
-import { RequireModule } from '../settings/require-module.decorator';
 import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { PodService } from './pod.service';
 
 @ApiTags('Proof of delivery')
 @ApiBearerAuth()
-@RequireModule('shipments')
 @Controller('shipments/:id')
 export class PodStaffController {
   constructor(

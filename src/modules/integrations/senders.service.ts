@@ -4,7 +4,6 @@
  *   MessagingService.email / .sms   the business's provider (or the platform's). With none set
  *                                   up, development logs the message; production reports sent:false.
  *   FilesService.upload / get       Cloudinary signed upload; every file recorded in stored_files.
- *   AiService.ask                   one prompt in, text out, with the business's own model and key.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -241,64 +240,5 @@ export class FilesService {
     const f = await this.files.findOne({ where: { id, tenantId } });
     if (!f) throw IntegrationErrors.fileNotFound();
     return f;
-  }
-}
-
-export interface AskOptions {
-  system?: string;
-  maxTokens?: number;
-  /** Ask with this connection instead of the live one (to test it before using it). */
-  using?: ResolvedIntegration;
-}
-
-@Injectable()
-export class AiService {
-  constructor(private readonly integrations: IntegrationsService) {}
-
-  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
-    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.AI));
-    if (!p) throw IntegrationErrors.notConfigured('AI');
-    try {
-      const text = await this.send(p, prompt, opts);
-      if (!opts.using) await this.integrations.noteUse(p, null);
-      return { text, provider: p.provider, model: p.settings.model };
-    } catch (e) {
-      if (!opts.using) await this.integrations.noteUse(p, e as Error);
-      throw e;
-    }
-  }
-
-  private async send(p: ResolvedIntegration, prompt: string, opts: AskOptions): Promise<string> {
-    const { model } = p.settings;
-    const maxTokens = opts.maxTokens ?? 1024;
-    let text = '';
-
-    if (p.provider === 'anthropic') {
-      const r = await call('Anthropic', 'https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': p.secrets.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: maxTokens, ...(opts.system && { system: opts.system }), messages: [{ role: 'user', content: prompt }] }),
-      });
-      text = (r.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
-    } else if (p.provider === 'openai') {
-      const r = await call('OpenAI', 'https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${p.secrets.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages: [...(opts.system ? [{ role: 'system', content: opts.system }] : []), { role: 'user', content: prompt }] }),
-      });
-      text = r.choices?.[0]?.message?.content ?? '';
-    } else if (p.provider === 'gemini') {
-      const r = await call('Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': p.secrets.apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          ...(opts.system && { systemInstruction: { parts: [{ text: opts.system }] } }),
-          generationConfig: { maxOutputTokens: maxTokens },
-        }),
-      });
-      text = (r.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
-    }
-    return text;
   }
 }

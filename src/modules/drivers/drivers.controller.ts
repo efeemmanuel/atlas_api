@@ -17,7 +17,6 @@ import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, SetAvailabilityDto, SuspendDriverDto, UpdateDriverDto } from './dto/driver.dto';
 import { withAssigned } from '../vehicles/assigned';
 import { withNow } from '../vehicles/on-the-road';
@@ -32,7 +31,6 @@ class BranchSummaryQuery {
 @ApiTags('Drivers')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
-@RequireModule('fleet')
 @Controller('drivers')
 export class DriversController {
   constructor(

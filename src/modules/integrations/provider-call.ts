@@ -49,7 +49,7 @@ export const WHATSAPP_URL = 'https://graph.facebook.com/v23.0';
 
 type Connection = Pick<ResolvedIntegration, 'provider' | 'settings' | 'secrets'>;
 
-/** Reads something small with the saved key: nothing is sent or stored. AI asks a tiny question (a few tokens). Providers without such a request are missing here. */
+/** Reads something small with the saved key: nothing is sent or stored. Providers without such a request are missing here. */
 const CHECKS: Record<string, (c: Connection) => Promise<string>> = {
   sendgrid: async ({ secrets: k }) => {
     await call('SendGrid', 'https://api.sendgrid.com/v3/scopes', { headers: { Authorization: `Bearer ${k.apiKey}` } });
@@ -76,31 +76,6 @@ const CHECKS: Record<string, (c: Connection) => Promise<string>> = {
     const basic = Buffer.from(`${k.apiKey}:${k.apiSecret}`).toString('base64');
     await call('Cloudinary', `https://api.cloudinary.com/v1_1/${encodeURIComponent(s.cloudName)}/ping`, { headers: { Authorization: `Basic ${basic}` } });
     return 'Cloudinary accepted the key. Nothing was uploaded.';
-  },
-  // AI: a tiny real question (a few tokens), because a model can be listed yet closed to the key, as Gemini does with retired models.
-  anthropic: async ({ settings: s, secrets: k }) => {
-    await call('Anthropic', 'https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'x-api-key': k.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: s.model, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] }),
-    });
-    return `${s.model} answered a tiny test question.`;
-  },
-  openai: async ({ settings: s, secrets: k }) => {
-    await call('OpenAI', 'https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${k.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: s.model, max_completion_tokens: 16, messages: [{ role: 'user', content: 'Hi' }] }),
-    });
-    return `${s.model} answered a tiny test question.`;
-  },
-  gemini: async ({ settings: s, secrets: k }) => {
-    await call('Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(s.model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': k.apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }], generationConfig: { maxOutputTokens: 16 } }),
-    });
-    return `${s.model} answered a tiny test question.`;
   },
 };
 

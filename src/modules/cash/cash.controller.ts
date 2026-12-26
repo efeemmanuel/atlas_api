@@ -12,7 +12,6 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { ArrivedDto, CashReasonDto, CashSummaryQuery, ConfirmCashDto, CorrectDto, GiveInDto, ListCashHandoversQuery, ListCollectionsQuery, ListHoldersQuery, ListPayoutsQuery, PayoutDto, SettleShortDto } from './cash.dto';
 import { CashService } from './cash.service';
 
@@ -21,7 +20,6 @@ const Id = () => Param('id', ParseUUIDPipe);
 
 @ApiTags('Cash on delivery')
 @ApiBearerAuth()
-@RequireModule('cash')
 @Controller('cash')
 export class CashController {
   constructor(private readonly cash: CashService, private readonly access: AccessService) {}

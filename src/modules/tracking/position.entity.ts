@@ -6,7 +6,7 @@
  */
 import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 
 @Entity('vehicle_positions')
 @Index(['tenantId', 'vehicleId'])
@@ -103,7 +103,7 @@ export class ShipmentArrival {
   @Column({ name: 'checked_at', type: 'timestamptz' })
   checkedAt: Date;
 
-  /** What the first answer of this trip said, and the worst traffic since: read once more when it has ended (trip_facts). */
+  /** What the first answer of this trip said, and the worst traffic since: read once more when it has ended. */
   @Column({ name: 'first_arrives_at', type: 'timestamptz', nullable: true })
   firstArrivesAt: Date | null;
 

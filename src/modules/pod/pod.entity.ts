@@ -6,7 +6,7 @@
  * Custody records are the handovers (loading confirmed, delivered, corrections): never edited or deleted.
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 
 export enum LinkRole {
   DRIVER = 'driver',

@@ -1,6 +1,6 @@
 /** Request DTOs for integrations. Which keys each provider needs is checked in the service. */
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsObject, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class SaveIntegrationDto {
   @ApiPropertyOptional({ example: { fromEmail: 'noreply@chifoods.com', fromName: 'Chi Foods' } })
@@ -10,10 +10,6 @@ export class SaveIntegrationDto {
   @ApiPropertyOptional({ example: { token: 'your-key' }, description: 'Leave out to keep the saved keys' })
   @IsOptional() @IsObject()
   secrets?: Record<string, string>;
-
-  @ApiPropertyOptional({ description: 'For an AI: the version of the words about what goes to it, once somebody ticked the box' })
-  @IsOptional() @IsInt() @Min(0)
-  agreed?: number;
 }
 
 export class TestIntegrationDto {

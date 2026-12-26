@@ -1,12 +1,12 @@
 /**
- * Bulk import of customers and suppliers from CSV or Excel, using the shared bulk jobs:
+ * Bulk import of clients from CSV or Excel, using the shared bulk jobs:
  * upload -> preview -> confirm -> result file.
  *
  * Template columns:
- *   name, is_customer, is_supplier, type, tier, contact_person, email, phone, tax_id, branch, notes,
+ *   name, type, contact_person, email, phone, tax_id, branch, notes,
  *   delivery_line1, delivery_city, delivery_state, delivery_contact_name, delivery_contact_phone,
  *   allow_duplicate
- *   is_customer / is_supplier / allow_duplicate = yes / no
+ *   allow_duplicate = yes / no
  *   branch  = a branch code, e.g. LAG (optional home branch)
  *   delivery_* = one delivery address (optional; add more later)
  *
@@ -29,7 +29,7 @@ import { AddressType } from '../entities/partner.entity';
 import { PartnersService } from '../partners.service';
 
 export const PARTNER_COLUMNS = [
-  'name', 'is_customer', 'is_supplier', 'type', 'tier', 'contact_person', 'email', 'phone', 'tax_id', 'branch', 'notes',
+  'name', 'type', 'contact_person', 'email', 'phone', 'tax_id', 'branch', 'notes',
   'delivery_line1', 'delivery_city', 'delivery_state', 'delivery_contact_name', 'delivery_contact_phone', 'agreed_to_news', 'allow_duplicate',
 ];
 const REQUIRED_COLUMNS = ['name'];
@@ -37,15 +37,10 @@ const TYPE = 'partners';
 
 const EXAMPLES: SheetRow[] = [
   {
-    name: 'Mama Ngozi Stores', is_customer: 'yes', is_supplier: 'no', type: 'business', tier: 'retailer', contact_person: 'Ngozi Eze',
+    name: 'Mama Ngozi Stores', type: 'business', contact_person: 'Ngozi Eze',
     email: 'orders@mamangozi.example', phone: '0803 123 4567', tax_id: '', branch: 'LAG', notes: '',
     delivery_line1: '14 Allen Avenue', delivery_city: 'Ikeja', delivery_state: 'Lagos', delivery_contact_name: 'Ngozi Eze',
     delivery_contact_phone: '0803 123 4567', agreed_to_news: 'no', allow_duplicate: 'no',
-  },
-  {
-    name: 'Golden Grains Ltd', is_customer: 'no', is_supplier: 'yes', type: 'business', tier: 'manufacturer', contact_person: '',
-    email: '', phone: '', tax_id: '', branch: '', notes: '', delivery_line1: '', delivery_city: '', delivery_state: '',
-    delivery_contact_name: '', delivery_contact_phone: '', agreed_to_news: '', allow_duplicate: 'no',
   },
 ];
 
@@ -67,12 +62,11 @@ export class BulkPartnersService implements OnModuleInit {
   }
 
   template(format: FileFormat) {
-    return this.bulk.template(PARTNER_COLUMNS, EXAMPLES, format, 'customers-suppliers');
+    return this.bulk.template(PARTNER_COLUMNS, EXAMPLES, format, 'clients');
   }
 
   /** Reads and checks the file. Nothing is created until someone confirms. */
   async upload(user: AuthUser, file: UploadedSheet | undefined): Promise<BulkJob> {
-    const kinds = await this.partners.kinds(user.tenantId); // MODULE_DISABLED if neither module is on
     const rows = await this.bulk.readSheet(file, PARTNER_COLUMNS, REQUIRED_COLUMNS);
     const branchIds = await this.branchIds(user.tenantId);
     const country = (await this.settings.getOrganisation(user.tenantId)).country;
@@ -82,7 +76,7 @@ export class BulkPartnersService implements OnModuleInit {
     for (const [i, data] of rows.entries()) {
       data.email = data.email.toLowerCase();
       data.branch = data.branch.toUpperCase();
-      const problem = await this.checkRow(user.tenantId, data, { kinds, branchIds, country, seen });
+      const problem = await this.checkRow(user.tenantId, data, { branchIds, country, seen });
       checked.push({
         rowNumber: i + 2, // header is row 1
         data,
@@ -97,18 +91,15 @@ export class BulkPartnersService implements OnModuleInit {
   private async checkRow(
     tenantId: string,
     d: SheetRow,
-    ctx: { kinds: { customers: boolean; suppliers: boolean }; branchIds: Map<string, string>; country: string; seen: Set<string> },
+    ctx: { branchIds: Map<string, string>; country: string; seen: Set<string> },
   ): Promise<Problem> {
-    for (const col of ['is_customer', 'is_supplier', 'agreed_to_news', 'allow_duplicate']) {
+    for (const col of ['agreed_to_news', 'allow_duplicate']) {
       if (![...YES, ...NO].includes(d[col].toLowerCase())) return { code: 'ROW_YES_NO_INVALID', message: `${col} must be yes or no.` };
     }
     const dto = plainToInstance(CreatePartnerDto, toDto(d, undefined));
     const errors = await validate(dto, { whitelist: true });
     if (errors.length) return { code: 'ROW_INVALID', message: firstMessage(errors) };
 
-    if (!dto.isCustomer && !dto.isSupplier) return { code: 'PARTNER_ROLE_REQUIRED', message: 'Mark the partner as a customer, a supplier, or both.' };
-    if (dto.isCustomer && !ctx.kinds.customers) return { code: 'MODULE_DISABLED', message: 'The Customers module is switched off.' };
-    if (dto.isSupplier && !ctx.kinds.suppliers) return { code: 'MODULE_DISABLED', message: 'The Suppliers module is switched off.' };
     if (d.branch && !ctx.branchIds.has(d.branch)) return { code: 'BRANCH_NOT_FOUND', message: `Branch code ${d.branch} not found.` };
 
     let phone: string | null = null;
@@ -191,10 +182,7 @@ function toDto(d: SheetRow, branchId: string | undefined) {
     : undefined;
   return {
     name: d.name,
-    isCustomer: yes(d.is_customer),
-    isSupplier: yes(d.is_supplier),
     type: d.type ? d.type.toLowerCase() : undefined,
-    tier: d.tier ? d.tier.toLowerCase().replace(/[\s-]+/g, '_') : undefined,
     contactPerson: d.contact_person || undefined,
     email: d.email || undefined,
     phone: d.phone || undefined,

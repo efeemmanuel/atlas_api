@@ -16,14 +16,12 @@ import { ApiBearerAuth, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nes
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { CloseAlertDto, ListAlertsQuery, UpdateAlertRulesDto } from './dto/alert.dto';
 import { AlertsService } from './alerts.service';
 
 @ApiTags('Alerts')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
-@RequireModule('alerts')
 @Controller()
 export class AlertsController {
   constructor(

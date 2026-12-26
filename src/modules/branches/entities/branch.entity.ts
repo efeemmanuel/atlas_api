@@ -1,6 +1,6 @@
 /**
  * Branch = an office or regional unit of a business (e.g. Lagos, Abuja).
- * Warehouses, staff, orders and vehicles will belong to a branch.
+ * Staff, deliveries and vehicles belong to a branch.
  *
  * Every business has one default branch ("Head Office") so records always
  * have a branch, even when Branch management is switched off.

@@ -10,9 +10,8 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags 
 import { IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
-import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { SettingsService } from '../settings/settings.service';
+import { RequirePermission } from '../access/require-permission.decorator';
 import { TrackingService } from './tracking.service';
 
 export class FleetMapQuery {
@@ -27,7 +26,6 @@ export class TrailQuery extends FleetMapQuery {
 
 @ApiTags('Command centre')
 @ApiBearerAuth()
-@RequireModule('fleet', 'shipments')
 @Controller('fleet-map')
 export class TrackingController {
   constructor(
@@ -39,17 +37,12 @@ export class TrackingController {
   @Get()
   @ApiOperation({ summary: 'Every vehicle, where it was last seen, and what it carries' })
   async map(@CurrentUser() user: AuthUser, @Query() query: FleetMapQuery) {
-    const [all, shipmentsOn, fleetOn] = await Promise.all([
-      this.access.getAccess(user.tenantId, user.userId),
-      this.settings.isModuleEnabled(user.tenantId, 'shipments'),
-      this.settings.isModuleEnabled(user.tenantId, 'fleet'),
-    ]);
-    const vehicles = fleetOn ? await this.access.requireScope(user, 'vehicles.view') : (await this.access.requireScope(user, 'shipments.view'), []);
-    return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null }, query.branchId);
+    const all = await this.access.getAccess(user.tenantId, user.userId);
+    const vehicles = await this.access.requireScope(user, 'vehicles.view');
+    return this.tracking.map(user.tenantId, { vehicles, shipments: all.get('shipments.view') ?? null, drivers: all.get('drivers.view') ?? null }, query.branchId);
   }
 
   @Get('trips/:shipmentId')
-  @RequireModule('shipments')
   @RequirePermission('shipments.view')
   @ApiOperation({ summary: 'The goods on a picked vehicle, and the road it takes' })
   async trip(@CurrentUser() user: AuthUser, @Param('shipmentId', ParseUUIDPipe) id: string) {
@@ -59,7 +52,6 @@ export class TrackingController {
   }
 
   @Get('trail')
-  @RequireModule('fleet')
   @RequirePermission('vehicles.view')
   @ApiOperation({ summary: 'Where the vehicles went on one day, for the replay' })
   async trail(@CurrentUser() user: AuthUser, @Query() query: TrailQuery) {

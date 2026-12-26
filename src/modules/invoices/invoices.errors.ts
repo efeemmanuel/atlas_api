@@ -3,10 +3,6 @@ import { BadRequestException, ConflictException, NotFoundException, Unprocessabl
 export const InvoiceErrors = {
   notFound: () => new NotFoundException({ code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' }),
   paymentNotFound: () => new NotFoundException({ code: 'PAYMENT_NOT_FOUND', message: 'Payment not found.' }),
-  orderNotReady: (number: string) => new ConflictException({ code: 'ORDER_NOT_READY', message: `${number} has to be confirmed before it can be invoiced.` }),
-  nothingLeft: (number: string) => new ConflictException({ code: 'NOTHING_TO_INVOICE', message: `Everything on ${number} is already on an invoice.` }),
-  tooMany: (name: string, left: number) => new UnprocessableEntityException({ code: 'INVOICE_TOO_MUCH', message: `Only ${left} of ${name} is left to invoice.` }),
-  lineNotOnOrder: () => new UnprocessableEntityException({ code: 'LINE_NOT_ON_ORDER', message: "One of these products isn't on the order any more. Open the form again." }),
   branch: () => new NotFoundException({ code: 'BRANCH_NOT_FOUND', message: 'Choose one of your branches.' }),
   empty: () => new BadRequestException({ code: 'INVOICE_EMPTY', message: 'Put at least one line on the invoice.' }),
   customerRequired: () => new BadRequestException({ code: 'CUSTOMER_REQUIRED', message: 'Choose the customer and the branch.' }),

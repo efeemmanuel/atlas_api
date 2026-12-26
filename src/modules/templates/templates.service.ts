@@ -180,7 +180,7 @@ export class TemplatesService {
   }
 
   private async shown(w: Whose, k: Kind) {
-    return (w.atlas || k.by === 'business') && (w.atlas || !k.module || (await this.settings.isModuleEnabled(w.ws, k.module)));
+    return (w.atlas || k.by === 'business');
   }
   private async known(w: Whose, key: string): Promise<Kind> {
     const k = kindOf(key, w.atlas);
@@ -246,7 +246,7 @@ const MOMENT_NAMES: Record<string, string> = { ready: 'Are you ready?', on_the_w
 const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
 
 /** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
-export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'> | null): string | null {
+export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'deliveryCode'> | null): string | null {
   if (!rules) return null;
   const update = /^(update|sms)\.(ready|on_the_way|where_now|delayed|nearby|delivered|failed)$/.exec(key);
   if (update) {
@@ -258,7 +258,7 @@ export function offBecause(key: string, rules: Pick<OperationalSettings, 'custom
     return null;
   }
   if (key === 'sms.code' || key === 'sms.no_code') {
-    const code = rules.codeToCustomer || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
+    const code = rules.deliveryCode || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
     if (!code) return 'Deliveries do not ask for a code. Change it in Settings, Deliveries.';
   }
   return null;

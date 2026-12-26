@@ -1,5 +1,3 @@
-import { AccessMap, withFeatures } from '../analytics/rights';
-import { findPermission } from '../access/permissions.catalog';
 /**
  * ExportsService: any list, saved as an Excel or CSV file.
  *
@@ -14,25 +12,12 @@ import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService, BranchScope } from '../access/access.service';
 import { hidePrivate } from '../access/private-details';
-import { CostsService } from '../costs/costs.service';
-import { AnalyticsService } from '../analytics/analytics.service';
 import { DriversService } from '../drivers/drivers.service';
 import { EmployeesService } from '../employees/employees.service';
-import { StockQueriesService } from '../inventory/stock-queries.service';
-import { RunsService } from '../processes/runs.service';
-import { WatchService } from '../processes/watch.service';
 import { RoutesService } from '../routes/routes.service';
 import { CashService } from '../cash/cash.service';
-import { HiresService } from '../hires/hires.service';
-import { PassengersService } from '../passengers/passengers.service';
 import { InvoicesService } from '../invoices/invoices.service';
-import { LocationsService } from '../locations/locations.service';
-import { OrdersService } from '../orders/orders.service';
 import { PartnersService } from '../partners/partners.service';
-import { ProductsService } from '../products/products.service';
-import { SettingsService } from '../settings/settings.service';
-import { SettingsErrors } from '../settings/settings.errors';
-import { findModule } from '../settings/catalog';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { Column, ExportName, KINDS, NameOf, NameTable } from './export-kinds';
@@ -42,11 +27,8 @@ const MAX_ROWS = 50_000;
 const NAMES: Record<NameTable, { column: string; permission: string }> = {
   partners: { column: 'name', permission: 'partners.view' },
   branches: { column: 'name', permission: 'branches.view' },
-  locations: { column: 'name', permission: 'locations.view' },
   drivers: { column: 'full_name', permission: 'drivers.view' },
   vehicles: { column: 'registration_number', permission: 'vehicles.view' },
-  product_categories: { column: 'name', permission: 'products.view' },
-  orders: { column: 'number', permission: 'orders.view' },
 };
 
 @Injectable()
@@ -56,39 +38,25 @@ export class ExportsService {
   constructor(
     private readonly db: DataSource,
     private readonly access: AccessService,
-    private readonly settings: SettingsService,
     private readonly audit: AuditService,
-    private readonly products: ProductsService,
     private readonly partners: PartnersService,
-    private readonly locations: LocationsService,
-    private readonly orders: OrdersService,
     private readonly shipments: ShipmentsService,
-    private readonly stock: StockQueriesService,
     private readonly drivers: DriversService,
     private readonly vehicles: VehiclesService,
     private readonly employees: EmployeesService,
-    private readonly costs: CostsService,
-    private readonly analytics: AnalyticsService,
-    private readonly watch: WatchService,
     private readonly invoices: InvoicesService,
-    private readonly hires: HiresService,
-    private readonly bus: PassengersService,
     private readonly cash: CashService,
     private readonly routes: RoutesService,
-    private readonly plans: RunsService,
   ) {}
 
   async file(user: AuthUser, name: ExportName, format: FileFormatParam, filters: Record<string, unknown>) {
     const kind = KINDS[name];
-    if (kind.module && !(await this.settings.isModuleEnabled(user.tenantId, kind.module))) throw SettingsErrors.moduleDisabled(findModule(kind.module)?.name ?? kind.module);
     const viewScope = await this.access.requireScope(user, `${kind.area}.view`);
     const scope = both(viewScope, await this.access.requireScope(user, `${kind.area}.export`));
     const access = await this.access.getAccess(user.tenantId, user.userId);
-    // Figures of a switched-off feature are not in any file either.
-    const seen = withFeatures(access, new Set(await this.settings.enabledModules(user.tenantId)), (k) => findPermission(k)?.module);
 
-    const q = await this.pipe.transform({ ...filters, ...kind.fixed }, { type: 'query', metatype: kind.query });
-    const { data, total } = await this.rows(name, user, Object.assign(q, { page: 1, limit: MAX_ROWS }), scope, access, seen);
+    const q = await this.pipe.transform(filters, { type: 'query', metatype: kind.query });
+    const { data, total } = await this.rows(name, user, Object.assign(q, { page: 1, limit: MAX_ROWS }), scope, access);
     if (total > MAX_ROWS) throw new BadRequestException({ code: 'EXPORT_TOO_BIG', message: `That is ${total.toLocaleString('en-NG')} lines. One file holds ${MAX_ROWS.toLocaleString('en-NG')}: use the filters to take fewer.` });
 
     const sees = await this.access.sees(user);
@@ -106,38 +74,22 @@ export class ExportsService {
       : { buffer: await writeXlsx(headings, rows, kind.title, columns.filter((c) => c.number).map((c) => c.heading)), type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', name: fileName };
   }
 
-  private async rows(name: ExportName, user: AuthUser, q: any, scope: BranchScope, access: Map<string, BranchScope>, seen: AccessMap): Promise<{ data: any[]; total: number }> {
+  private async rows(name: ExportName, user: AuthUser, q: any, scope: BranchScope, access: Map<string, BranchScope>): Promise<{ data: any[]; total: number }> {
     const t = user.tenantId;
     const hidden = user.hidden ?? [];
     switch (name) {
-      case 'products': return this.products.list(t, q);
-      case 'customers':
-      case 'suppliers': return this.partners.list(t, q, hidden);
+      case 'customers': return this.partners.list(t, q, hidden);
       case 'employees': return this.employees.list(t, q, hidden);
-      case 'locations': return this.locations.list(t, q, scope);
-      case 'orders': return this.orders.list(t, hidden.includes('prices') ? { ...q, minTotal: undefined, maxTotal: undefined, sort: q.sort?.startsWith('total') ? 'newest' : q.sort } : q, scope);
       case 'shipments': return this.shipments.list(t, q, scope);
-      case 'stock': return this.stock.stock(t, q, scope);
       case 'drivers': return this.drivers.list(t, q, scope, hidden);
       case 'vehicles': return this.vehicles.list(t, q, scope);
-      case 'delivery-costs': return all((await this.costs.report(t, q, scope)).data);
-      case 'plans': return this.plans.list(user, q, scope);
-      case 'process-counts': return this.plans.counts(user, q, scope);
-      case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view'), costs: false });
+      case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view') });
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');
         return this.invoices.list(t, q, scope);
-      case 'bus-trips': return this.bus.list(user, q, scope);
       case 'cash':
         await this.access.requireScope(user, 'private.prices');
         return this.cash.collections(t, q, scope);
-      case 'hires':
-        await this.access.requireScope(user, 'private.prices');
-        return this.hires.list(t, q, scope);
-      case 'analytics': return all((await this.analytics.figures(seen, await this.analytics.context(t, scope, q))).rows);
-      case 'analytics-list': return this.analytics.rank(seen, await this.analytics.context(t, scope, q), q);
-      case 'analytics-processes': return all((await this.watch.figures(user, q, scope)).templates);
-      case 'analytics-trips': return all(await this.analytics.trips(seen, await this.analytics.context(t, scope, q), q.of));
     }
   }
 
@@ -155,9 +107,8 @@ export class ExportsService {
 }
 
 /** Which list route each one stands for, so its phones count as staff's or customers'. */
-const ROUTES: Partial<Record<ExportName, string>> = { customers: 'partners', suppliers: 'partners' };
+const ROUTES: Partial<Record<ExportName, string>> = { customers: 'partners' };
 
-const all = <T>(data: T[]) => ({ data, total: data.length });
 const both = (a: BranchScope, b: BranchScope): BranchScope => (a === 'all' ? b : b === 'all' ? a : a.filter((x) => b.includes(x)));
 const cell = (c: Column, row: Record<string, unknown>, name: NameOf) => {
   const v = c.value(row, name);

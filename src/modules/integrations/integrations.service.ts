@@ -1,5 +1,5 @@
 /**
- * IntegrationsService: which services each business uses for email, SMS, file storage and AI.
+ * IntegrationsService: which services each business uses for email, SMS and file storage.
  *
  *   list / get     every service, its connection (keys only as "…a4f2"), health history and changes
  *   save           connect or change; keys encrypted with INTEGRATIONS_KEY (AES-256-GCM)
@@ -17,7 +17,6 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SaveIntegrationDto } from './dto/integration.dto';
 import { Integration, IntegrationCheck, IntegrationKind } from './integration.entity';
-import { agree, ConsentErrors, nameOf, toAgree } from '../consent/consent';
 import { IntegrationErrors } from './integrations.errors';
 import { canCheck, checkConnection } from './provider-call';
 import { PROVIDERS } from './providers';
@@ -72,8 +71,7 @@ export class IntegrationsService {
         [tenantId, provider],
       ),
     ]);
-    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId, business: true }, 'ai') : null;
-    return { ...service, checks, changes, /** What somebody has to agree to before a key is saved. */ consent };
+    return { ...service, checks, changes };
   }
 
   private present(key: string, def: (typeof PROVIDERS)[string], rows: Integration[]) {
@@ -89,12 +87,6 @@ export class IntegrationsService {
       /** Atlas's own account is doing this job, because the business has none in use. */
       atlasDefault: !ownLive && this.platformDefault(def.kind)?.provider === key,
     };
-  }
-
-  /** For the AI button in the top bar. */
-  async aiStatus(tenantId: string) {
-    const row = await this.integrations.findOne({ where: { tenantId, kind: IntegrationKind.AI, live: true } });
-    return { connected: !!row, working: row?.lastTestOk ?? null, key: row?.provider ?? null, provider: row ? PROVIDERS[row.provider].label : null, model: row?.settings.model ?? null };
   }
 
   // ================================================================ changing
@@ -118,15 +110,11 @@ export class IntegrationsService {
     const secrets = { ...(existing ? this.decrypt(existing.secret) : {}), ...given };
     for (const k of def.secrets) if (!secrets[k]) throw IntegrationErrors.fieldRequired(k);
 
-    // An AI service gets what people ask it and what it reads, so somebody says yes to that first.
-    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId: user.tenantId, business: true }, 'ai') : null;
-    if (consent && dto.agreed === undefined) throw ConsentErrors.needed(consent.title);
-    if (consent && dto.agreed !== consent.version) throw ConsentErrors.changed();
 
     const result = canCheck(provider) ? await this.tryCheck({ provider, settings, secrets }) : null;
     if (existing?.live && result && !result.ok) throw IntegrationErrors.changeRefused(result.detail);
 
-    // The first one for a job nobody does yet (AI, say) starts straight away once its key is proven.
+    // The first one for a job nobody does yet starts straight away once its key is proven.
     const first = !existing && !!result?.ok && !(await this.resolve(user.tenantId, def.kind));
     const row = await this.integrations.save(
       this.integrations.create({
@@ -143,7 +131,6 @@ export class IntegrationsService {
         lastTestOk: null,
       }),
     );
-    if (consent) await agree(this.integrations.manager, { tenantId: user.tenantId, userId: user.userId, name: await nameOf(this.integrations.manager, user) }, 'ai', consent.version);
     if (result) await this.note(row, 'check', result.ok, result.detail);
     // Never the secret values: only which ones were changed.
     await this.log(user, row, existing ? 'integration.changed' : 'integration.connected', { settings, secretsChanged: Object.keys(given) });

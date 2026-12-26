@@ -7,9 +7,6 @@ import { DataSource } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
-import { modelNames, MODELS, MODULES } from '../settings/catalog';
-import { extraName } from '../settings/extras';
-import { kindsNow } from '../settings/kinds';
 import { ACTIVITY_KINDS, ActivityFilters, ActivityQuery, ExportActivityQuery } from './dto/platform.dto';
 import { inWords, sentence } from './activity-words';
 import { PlatformErrors } from './platform.errors';
@@ -20,8 +17,8 @@ const KIND = `CASE
   WHEN a.action IN ('platform.login_failed', 'platform.locked', 'platform.refresh_token_reused') THEN 'trouble'
   WHEN a.action IN ('platform.login', 'platform.logout', 'platform.set_up', 'platform.admin_created', 'platform.admin_reset') THEN 'signin'
   WHEN a.action = 'platform.entered' THEN 'visits'
-  WHEN a.action LIKE 'platform.pack%' OR a.action LIKE 'platform.plan%' THEN 'catalog'
-  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' OR a.action IN ('platform.activity_exported', 'platform.staff_exported') OR (a.tenant_id IS NULL AND (a.action LIKE 'staff.%' OR a.action LIKE 'template.%' OR a.action LIKE 'consent.%')) THEN 'team'
+  WHEN a.action LIKE 'platform.plan%' THEN 'catalog'
+  WHEN a.action LIKE 'platform.member%' OR a.action LIKE 'platform.role%' OR a.action IN ('platform.activity_exported') OR (a.tenant_id IS NULL AND (a.action LIKE 'template.%' OR a.action LIKE 'consent.%')) THEN 'team'
   WHEN a.action LIKE 'platform.%' OR a.action LIKE 'invitation.%' OR a.action = 'auth.password_reset_requested' THEN 'businesses'
   WHEN a.action LIKE 'billing.%' THEN 'billing'
   WHEN a.action LIKE 'support.%' THEN 'support'
@@ -32,7 +29,7 @@ export interface Change { label: string; from?: string; to?: string; added?: str
 type Json = Record<string, any>;
 export interface Entry { id: string; at: string; action: string; kind: string; entityType: string | null; entityId: string | null; ip: string | null; tenantId: string | null; tenant: string | null; adminId: string; admin: string; email: string; did: string; subject: string | null; changes: Change[] }
 
-const KIND_NAMES: Record<string, string> = { trouble: 'Sign-in trouble', signin: 'Sign-ins', visits: 'Visits', businesses: 'Businesses', billing: 'Billing', catalog: 'Packs and plans', support: 'Support', team: 'Atlas team', inside: 'Inside a business' };
+const KIND_NAMES: Record<string, string> = { trouble: 'Sign-in trouble', signin: 'Sign-ins', visits: 'Visits', businesses: 'Businesses', billing: 'Billing', catalog: 'Plans', support: 'Support', team: 'Atlas team', inside: 'Inside a business' };
 const MAX_EXPORT = 50_000;
 /** 'Plan: No plan to Growth' */
 const plain = (c: Change) => `${c.label}: ${[c.from !== undefined ? `${c.from} to ${c.to}` : c.to, c.added?.length && `added ${c.added.join(', ')}`, c.removed?.length && `removed ${c.removed.join(', ')}`].filter(Boolean).join('; ')}`;
@@ -139,14 +136,13 @@ export class PlatformActivityService {
     return { params, from: `FROM audit_logs a JOIN platform_admins p ON p.id = a.actor_user_id LEFT JOIN tenants t ON t.id = a.tenant_id WHERE ${where.join(' AND ')}` };
   }
 
-  /** Packs and plans are kept by id; one deleted since has no name left. */
+  /** Plans are kept by id; one deleted since has no name left. */
   private async names(rows: Json[]): Promise<Map<string, string>> {
     const setups = rows.filter((r) => r.action === 'platform.setup_changed').flatMap((r) => [r.details?.before, r.details?.after]);
-    const ids = [...new Set(setups.flatMap((s) => [...(s?.packIds ?? []), s?.planId]).filter(Boolean))];
+    const ids = [...new Set(setups.flatMap((s) => s?.planId ?? []))];
     if (!setups.length) return new Map();
-    const kinds = (await kindsNow(this.db)).map((k) => [`kind:${k.key}`, k.name] as const);
-    const found: Json[] = await this.db.query(`SELECT id, name FROM sector_packs WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, name FROM plans WHERE id = ANY($1::uuid[])`, [ids]);
-    return new Map([...kinds, ...found.map((r) => [r.id, r.name] as const)]);
+    const found: Json[] = await this.db.query(`SELECT id, name FROM plans WHERE id = ANY($1::uuid[])`, [ids]);
+    return new Map(found.map((r) => [r.id, r.name]));
   }
 }
 
@@ -156,7 +152,7 @@ const subjectOf = (d: Json | null) => SUBJECTS.map((k) => d?.[k]).find((v) => ty
 
 const FIELDS: Record<string, string> = {
   dueOn: 'Due date', nextInvoiceOn: 'Next invoice', neverSuspend: 'Never suspend', extras: 'Extra lines', email: 'Billing email', bankName: 'Bank', taxRate: 'Tax rate',
-  maxUsers: 'People limit', maxBranches: 'Branch limit', price: 'Price', scenePacks: '3D packs', scenePack: '3D pack', addOns: 'Extras and prices', settings: 'Preferences', logoUrl: 'Logo', color: 'Colour', art: 'Picture', brandColor: 'Brand colour',
+  maxUsers: 'People limit', maxBranches: 'Branch limit', price: 'Price', settings: 'Preferences', logoUrl: 'Logo', brandColor: 'Brand colour',
 };
 /** 'accountNumber' = 'Account number' */
 const label = (key: string) => FIELDS[key] ?? key.replace(/[._]/g, ' ').replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
@@ -185,24 +181,13 @@ function fields(before: Json, after: Json): Change[] {
 }
 
 const permission = (key: string) => PLATFORM_PERMISSIONS.find((p) => p.key === key)?.name ?? key;
-const feature = (key: string) => MODULES.find((m) => m.key === key)?.name ?? key;
 
 function setupChanges(before: Json, after: Json, names: Map<string, string>): Change[] {
-  const packs = (s: Json) => (s.packIds ?? []).map((id: string) => names.get(id) ?? 'A deleted pack');
   const plan = (s: Json) => (s.planId ? (names.get(s.planId) ?? 'A deleted plan') : 'No plan');
-  const models = (s: Json) => (s.models ?? (s.model ? [s.model] : [])).flatMap((k: string) => names.get(`kind:${k}`) ?? modelNames([k], MODELS)); // one only, in older entries
-  const extras = (s: Json) => (s.limits?.extras ?? []).map((k: string) => (names.has(k) ? `${names.get(k)}, kind of business` : extraName(k)));
-  const turned = (s: Json, on: boolean) => Object.entries(s.features ?? {}).filter(([, v]) => v === on).map(([k]) => feature(k));
-  const own = (s: Json, k: string, none: string) => (!(k in (s.limits ?? {})) ? 'As its plan' : s.limits[k] === null ? none : Array.isArray(s.limits[k]) ? s.limits[k].map((x: string) => extraName(`${k === 'themes' ? 'theme' : 'scene'}:${x}`)).join(', ') || 'None' : show(s.limits[k]));
-  const limits = [['maxUsers', 'No limit'], ['maxBranches', 'No limit'], ['price', 'None'], ['themes', 'All'], ['scenePacks', 'All']] as const;
+  const own = (s: Json, k: string) => (!(k in (s.limits ?? {})) ? 'As its plan' : s.limits[k] === null ? 'No limit' : show(s.limits[k]));
   return [
-    ...lists('Sector packs', packs(before), packs(after)),
-    ...lists('Kind of business', models(before), models(after)),
     ...(same(before.planId, after.planId) ? [] : [{ label: 'Plan', from: plan(before), to: plan(after) }]),
-    ...limits.filter(([k]) => own(before, k, '') !== own(after, k, '')).map(([k, none]) => ({ label: label(k), from: own(before, k, none), to: own(after, k, none) })),
-    ...lists('Paid extras', extras(before), extras(after)),
-    ...lists('Features it has besides its packs', turned(before, true), turned(after, true)),
-    ...lists('Features held back', turned(before, false), turned(after, false)),
+    ...['maxUsers', 'maxBranches', 'price'].filter((k) => own(before, k) !== own(after, k)).map((k) => ({ label: label(k), from: own(before, k), to: own(after, k) })),
   ];
 }
 

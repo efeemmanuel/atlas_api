@@ -1,5 +1,5 @@
 /**
- * Bulk customer/supplier import routes (signed in, under /api/v1; needs partners.create and the Customers or Suppliers module):
+ * Bulk client import routes (signed in, under /api/v1; needs partners.import):
  *   GET  /partners/bulk/template?format=csv|xlsx    download the template
  *   POST /partners/bulk                             upload a file (field "file"); returns the job (preview ready)
  *   GET  /partners/bulk/:id                         status and counts
@@ -29,7 +29,7 @@ import { AuthUser, CurrentUser } from '../../../common/decorators/current-user.d
 import { RequirePermission } from '../../access/require-permission.decorator';
 import { BulkPartnersService } from './bulk-partners.service';
 
-@ApiTags('Customers and suppliers: bulk import')
+@ApiTags('Clients: bulk import')
 @ApiBearerAuth()
 @RequirePermission('partners.import')
 @Controller('partners/bulk')
@@ -37,7 +37,7 @@ export class BulkPartnersController {
   constructor(private readonly bulk: BulkPartnersService) {}
 
   @Get('template')
-  @ApiOperation({ summary: 'Download the customer and supplier import template' })
+  @ApiOperation({ summary: 'Download the client import template' })
   @ApiQuery({ name: 'format', enum: FileFormat, required: false })
   async template(@Query('format', new ParseEnumPipe(FileFormat, { optional: true })) format = FileFormat.CSV) {
     return download(await this.bulk.template(format));

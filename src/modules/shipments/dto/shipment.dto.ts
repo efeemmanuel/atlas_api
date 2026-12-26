@@ -13,44 +13,6 @@ import { PaidDto } from '../../cash/cash.dto';
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const date = { strict: true };
 
-export class ShipmentLineDto {
-  @ApiProperty({ description: 'An order line id' }) @IsUUID()
-  sourceLineId: string;
-
-  @ApiProperty({ example: 20 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' })
-  quantity: number;
-}
-
-export class CreateShipmentDto {
-  @ApiProperty() @IsUUID()
-  orderId: string;
-
-  @ApiPropertyOptional({ type: [ShipmentLineDto], description: 'Defaults to everything left to ship' })
-  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShipmentLineDto)
-  lines?: ShipmentLineDto[];
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
-  receiverName?: string;
-
-  @ApiPropertyOptional({ example: '0803 123 4567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
-  receiverPhone?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsEmail() @MaxLength(254)
-  receiverEmail?: string;
-
-  @ApiPropertyOptional({ example: '2026-12-24T08:00:00+01:00' }) @IsOptional() @IsDateString()
-  plannedDispatchAt?: string;
-
-  @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
-  expectedDeliveryFrom?: string;
-
-  @ApiPropertyOptional({ example: '2026-12-26' }) @IsOptional() @IsDateString(date)
-  expectedDeliveryTo?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
-  note?: string;
-}
-
 export class PlaceDto {
   @ApiProperty({ example: '14 Allen Avenue' }) @IsString() @IsNotEmpty({ message: 'Enter the address.' }) @MaxLength(200) @Transform(trim)
   line1: string;
@@ -74,8 +36,7 @@ export class ItemDto {
   @ApiProperty({ example: 2 }) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001, { message: 'Quantity must be greater than zero.' }) @Max(1e9)
   quantity: number;
 }
-/** A delivery on its own, without an order or stock. */
-/** A rented truck, and who goes along. Left out = stays as it is, null = taken away. */
+/** Somebody from outside: what they drive and who they are; and who goes along. Left out = stays as it is, null = taken away. */
 export class TruckDto {
   @ApiPropertyOptional({ example: 'KJA-482XB' }) @IsOptional() @IsString() @MaxLength(20) @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   truckPlate?: string | null;
@@ -103,14 +64,6 @@ export class RiderDto extends OmitType(TruckDto, ['truckDriver', 'followedBy'] a
 
   @ApiPropertyOptional({ example: 'GIG Logistics', description: 'Who they ride for, if anybody' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   providerName?: string;
-}
-
-export class SendOrderDto extends RiderDto {
-  @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
-  deliverOn?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
-  note?: string;
 }
 
 export class CreateDeliveryDto {
@@ -180,12 +133,7 @@ export class DayQuery {
   show?: (typeof DAY_VIEWS)[number];
 }
 
-/** Draft only. `lines`, if sent, replaces all lines. */
 export class UpdateShipmentDto {
-  @ApiPropertyOptional({ type: [ShipmentLineDto] })
-  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ShipmentLineDto)
-  lines?: ShipmentLineDto[];
-
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   receiverName?: string;
 
@@ -275,18 +223,6 @@ export class FailShipmentDto {
   note?: string;
 }
 
-export class ReturnShipmentDto {
-  @ApiPropertyOptional({ description: 'Where the goods go back into stock (required unless writeOff)' }) @IsOptional() @IsUUID()
-  locationId?: string;
-
-  @ApiPropertyOptional({ default: false, description: 'true = goods are written off, nothing goes back into stock' })
-  @IsOptional() @IsBoolean()
-  writeOff?: boolean;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
-  note?: string;
-}
-
 export class DelayReasonDto {
   @ApiProperty() @IsUUID()
   reasonId: string;
@@ -327,9 +263,6 @@ export class ListShipmentsQuery {
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   driverId?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  orderId?: string;
 
   @ApiPropertyOptional({ description: 'Open shipments past their delivery window' })
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()

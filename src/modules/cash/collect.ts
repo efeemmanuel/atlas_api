@@ -33,9 +33,7 @@ export async function collectAtDoor(m: EntityManager, s: Shipment, paid: Paid | 
   const expected = toCollect(s);
   if (!expected) return;
   const [b] = await m.query(
-    `SELECT o.currency, EXISTS (SELECT 1 FROM tenant_modules t WHERE t.tenant_id = $1 AND t.module_key = 'cash' AND t.enabled) AS uses,
-            coalesce(s.truck_driver, s.provider_name) AS carrier FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.id = $2`, [s.tenantId, s.id]);
-  if (!b?.uses) return;
+    `SELECT o.currency, coalesce(s.truck_driver, s.provider_name) AS carrier FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.id = $2`, [s.tenantId, s.id]);
   if (!paid) throw CashErrors.sayPaid(cash(expected, b.currency));
   if (paid.amount > expected) throw CashErrors.tooMuch(cash(expected, b.currency));
   if (paid.amount < expected && !paid.note?.trim()) throw CashErrors.whyLess(cash(expected, b.currency));

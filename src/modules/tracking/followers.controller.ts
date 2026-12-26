@@ -13,7 +13,6 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { PositionDto } from '../pod/dto/pod.dto';
-import { RequireModule } from '../settings/require-module.decorator';
 import { FollowersService } from './followers.service';
 
 export class PeopleQuery {
@@ -26,7 +25,6 @@ export class PeopleQuery {
 
 @ApiTags('Going along with a load')
 @ApiBearerAuth()
-@RequireModule('shipments')
 @Controller()
 export class FollowersController {
   constructor(

@@ -1,24 +1,22 @@
 /**
  * map_zones     places a business marked on the map: somewhere to know about, or a danger area
  * road_events   what happened to a load on the road, one row each, with when it began and ended:
- *                 visit      it was at a zone, a warehouse or the customer (what waiting time is worked out from)
+ *                 visit      it was at a zone, an office of the business or the customer
  *                 stopped    it stood still for long, away from those places
  *                 off_route  it left the planned road
  *                 late_ahead it will arrive after the day it was promised for
- *                 count_diff  what came off the vehicle isn't what was received (modules/waybills)
- *                 seal_broken, check_failed  the seal wasn't whole on arrival; the safety check before leaving failed (modules/trips)
  *                 not_ready    the customer was asked and can't receive it that day, or there (modules/delivery-updates)
  *                 sos and the REPORTS   what the driver told the office
  */
 import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 
 export const TELLS = ['none', 'enter', 'leave', 'both'] as const;
 export type Tell = (typeof TELLS)[number];
 export const REPORTS = ['breakdown', 'accident', 'checkpoint', 'bad_road', 'police', 'other'] as const;
 export type Report = (typeof REPORTS)[number];
-export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | 'seal_broken' | 'check_failed' | 'not_ready' | 'count_diff' | Report;
+export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | 'not_ready' | Report;
 /** What a driver can say when Atlas asks why. */
 export const REASONS = ['rest', 'fuel', 'traffic', 'checkpoint', 'road_closed', 'customer', 'other'] as const;
 export type Reason = (typeof REASONS)[number];
@@ -49,7 +47,7 @@ export class RoadEvent extends TenantBaseEntity {
   @Column({ length: 12 }) kind: RoadKind;
   /** A visit: which place, and what it was called then. */
   @Column({ name: 'place_id', type: 'uuid', default: NOWHERE }) placeId: string;
-  @Column({ name: 'place_kind', type: 'varchar', length: 10, nullable: true }) placeKind: 'zone' | 'warehouse' | 'customer' | null;
+  @Column({ name: 'place_kind', type: 'varchar', length: 10, nullable: true }) placeKind: 'zone' | 'office' | 'customer' | null;
   @Column({ type: 'varchar', length: 200, nullable: true }) place: string | null;
   @Column({ default: false }) danger: boolean;
   /** Whether the office hears when it gets there and when it leaves, as the zone said at that time. */

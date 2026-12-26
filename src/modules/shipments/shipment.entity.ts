@@ -9,9 +9,9 @@
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 import type { FeeFrom } from '../cash/cash.entity';
-import type { AddressCopy } from '../orders/order.entity';
+import type { AddressCopy } from '../../common/numbers';
 
 export enum ShipmentStatus {
   DRAFT = 'draft',
@@ -23,13 +23,6 @@ export enum ShipmentStatus {
   DELIVERY_FAILED = 'delivery_failed',
   RETURNED = 'returned',
   CANCELLED = 'cancelled',
-}
-
-export enum ShipmentSource {
-  ORDER = 'order',
-  TRANSFER = 'transfer',
-  /** A delivery on its own: no order, no stock. Goods are described in words. */
-  DIRECT = 'direct',
 }
 
 export enum Provision {
@@ -49,23 +42,11 @@ export class Shipment extends TenantBaseEntity {
   @Column({ length: 20 })
   number: string;
 
-  /** From the origin location; used for scope. */
   @Index()
   @Column({ name: 'branch_id', type: 'uuid' })
   branchId: string;
 
-  @Column({ name: 'source_type', type: 'enum', enum: ShipmentSource })
-  sourceType: ShipmentSource;
-
-  @Index()
-  @Column({ name: 'order_id', type: 'uuid', nullable: true })
-  orderId: string | null;
-
-  @Index()
-  @Column({ name: 'transfer_id', type: 'uuid', nullable: true })
-  transferId: string | null;
-
-  /** Direct deliveries: who asked for it, and where the goods are picked up. */
+  /** Who asked for it, and where the goods are picked up. */
   @Index()
   @Column({ name: 'customer_partner_id', type: 'uuid', nullable: true })
   customerPartnerId: string | null;
@@ -73,17 +54,8 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'pickup_address', type: 'jsonb', nullable: true })
   pickupAddress: AddressCopy | null;
 
-  /** Where the goods leave from. Null for direct deliveries, and orders placed while Inventory was off. */
-  @Column({ name: 'origin_location_id', type: 'uuid', nullable: true })
-  originLocationId: string | null;
-
-  /** Orders: copied from the order. */
   @Column({ name: 'destination_address', type: 'jsonb', nullable: true })
   destinationAddress: AddressCopy | null;
-
-  /** Transfers: the receiving location. */
-  @Column({ name: 'destination_location_id', type: 'uuid', nullable: true })
-  destinationLocationId: string | null;
 
   @Column({ name: 'receiver_name', type: 'varchar', length: 150, nullable: true })
   receiverName: string | null;
@@ -112,10 +84,6 @@ export class Shipment extends TenantBaseEntity {
 
   @Column({ name: 'route_stop', type: 'int', nullable: true })
   routeStop: number | null;
-
-  /** The delivery whose vehicle takes this one along on its way back (modules/trips). */
-  @Column({ name: 'return_of', type: 'uuid', nullable: true })
-  returnOf: string | null;
 
   @Column({ name: 'provider_name', type: 'varchar', length: 150, nullable: true })
   providerName: string | null;
@@ -182,10 +150,6 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'failure_note', type: 'varchar', length: 500, nullable: true })
   failureNote: string | null;
 
-  /** Returns: where the goods went back into stock (null = written off). */
-  @Column({ name: 'return_location_id', type: 'uuid', nullable: true })
-  returnLocationId: string | null;
-
   /** What the customer said when asked if somebody can receive it (delivery-updates), and the day or address they gave. */
   @Column({ name: 'customer_answer', type: 'varchar', length: 14, nullable: true })
   customerAnswer: 'yes' | 'another_day' | 'wrong_address' | null;
@@ -229,16 +193,6 @@ export class ShipmentLine extends TenantBaseEntity {
   @Column({ name: 'line_number', type: 'int' })
   lineNumber: number;
 
-  @Column({ name: 'order_line_id', type: 'uuid', nullable: true })
-  orderLineId: string | null;
-
-  @Column({ name: 'transfer_line_id', type: 'uuid', nullable: true })
-  transferLineId: string | null;
-
-  /** Null on direct deliveries, which have a description instead. */
-  @Column({ name: 'product_id', type: 'uuid', nullable: true })
-  productId: string | null;
-
   @Column({ type: 'varchar', length: 150, nullable: true })
   description: string | null;
 
@@ -247,10 +201,6 @@ export class ShipmentLine extends TenantBaseEntity {
 
   @Column({ name: 'quantity_loaded', type: 'numeric', precision: 14, scale: 3, nullable: true, transformer: quantity })
   quantityLoaded: number | null;
-
-  /** Which batches were loaded (orders: from the order's reservation). */
-  @Column({ type: 'jsonb', default: () => "'[]'" })
-  batches: { batchId: string | null; quantity: number }[];
 
   @Column({ name: 'quantity_delivered', type: 'numeric', precision: 14, scale: 3, nullable: true, transformer: quantity })
   quantityDelivered: number | null;

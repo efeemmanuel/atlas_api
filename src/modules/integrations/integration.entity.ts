@@ -1,6 +1,6 @@
 /**
  * integrations: the services a business has connected, one row per provider. Of each kind (email, sms, whatsapp,
- * storage, ai) at most one is live, which is the one the app uses.
+ * storage) at most one is live, which is the one the app uses.
  * integration_checks: what happened each time a connection was checked, tested or failed in use.
  * stored_files: every upload, so other records can point at a file by id.
  *
@@ -15,7 +15,6 @@ export enum IntegrationKind {
   SMS = 'sms',
   WHATSAPP = 'whatsapp',
   STORAGE = 'storage',
-  AI = 'ai',
 }
 
 @Entity('integrations')

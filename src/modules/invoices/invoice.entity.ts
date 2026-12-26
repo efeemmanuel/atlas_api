@@ -1,14 +1,14 @@
 /**
  * What customers owe the business. (`billing` is something else: what businesses owe Atlas.)
  *
- *   sales_invoices       INV-00001, for an order, for deliveries (one or many), or for a service without either: open -> paid, or void
- *   sales_invoice_lines  what was charged, with what it cost the business at that moment
+ *   sales_invoices       INV-00001, for deliveries (one or many) or for a service: open -> paid, or void
+ *   sales_invoice_lines  what was charged
  *   sales_payments       PAY-00001, money that came in and which invoices it paid; never deleted, only reversed
  *   invoice_settings     tax, days to pay and bank details of each business
  */
 import { Column, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 
 const money = { type: 'numeric', precision: 16, scale: 2, transformer: quantity } as const;
 export const INVOICE_STATUSES = ['open', 'paid', 'void'] as const;
@@ -26,8 +26,6 @@ export type PayMethod = (typeof PAY_METHODS)[number];
 export class SalesInvoice extends TenantBaseEntity {
   @Column({ length: 20 }) number: string;
   @Index() @Column({ name: 'branch_id', type: 'uuid' }) branchId: string;
-  /** Null: a service without an order. */
-  @Index() @Column({ name: 'order_id', type: 'uuid', nullable: true }) orderId: string | null;
   @Column({ name: 'customer_partner_id', type: 'uuid' }) customerPartnerId: string;
   /** Name, address and tax number as they were when it was made. */
   @Column({ name: 'bill_to', type: 'jsonb' }) billTo: { name: string; address: string; taxId: string | null };
@@ -57,16 +55,12 @@ export class SalesInvoice extends TenantBaseEntity {
 export class SalesInvoiceLine extends TenantBaseEntity {
   @Column({ name: 'invoice_id', type: 'uuid' }) invoiceId: string;
   @Column({ type: 'int' }) position: number;
-  @Index() @Column({ name: 'order_line_id', type: 'uuid', nullable: true }) orderLineId: string | null;
   /** The delivery this line charges for. */
   @Index() @Column({ name: 'shipment_id', type: 'uuid', nullable: true }) shipmentId: string | null;
-  @Column({ name: 'product_id', type: 'uuid', nullable: true }) productId: string | null;
   @Column({ length: 250 }) text: string;
   @Column({ type: 'numeric', precision: 14, scale: 3, transformer: quantity }) quantity: number;
   @Column({ name: 'unit_price', type: 'numeric', precision: 14, scale: 2, transformer: quantity }) unitPrice: number;
   @Column(money) amount: number;
-  /** What one unit had cost the business. Null: not known, so no profit is worked out for it. */
-  @Column({ name: 'unit_cost', type: 'numeric', precision: 16, scale: 4, nullable: true, transformer: quantity }) unitCost: number | null;
 }
 
 @Entity('sales_payments')

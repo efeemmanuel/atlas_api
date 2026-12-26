@@ -15,13 +15,11 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { ReadyDto, RegularDto } from './ready.dto';
 import { DeliveryUpdatesService } from './delivery-updates.service';
 
 @ApiTags('Customer updates')
 @ApiBearerAuth()
-@RequireModule('shipments')
 @Controller('shipments/:id')
 export class DeliveryUpdatesController {
   constructor(

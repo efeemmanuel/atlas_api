@@ -20,12 +20,11 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
 import { MessagingService, SendResult } from '../integrations/senders.service';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment, UpdateWay } from '../settings/entities/organisation-settings.entity';
-import { SettingsService } from '../settings/settings.service';
 import { TrafficService } from '../tracking/traffic.service';
 import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
 import type { Shipment } from '../shipments/shipment.entity';
-import { roadNews } from '../trips/leave';
+import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
 import { clock, dayWords, sentence, whereSentence, windowOf } from './wording';
 import { mail } from '../templates/mail';
@@ -54,14 +53,14 @@ const STILL_TRUE: Record<Told, string[]> = {
 };
 
 interface Row {
-  id: string; tenantId: string; branchId: string; number: string; status: string; sourceType: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null; answer: Shipment['customerAnswer']; today: string; hour: number;
+  id: string; tenantId: string; branchId: string; number: string; status: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null; answer: Shipment['customerAnswer']; today: string; hour: number;
   receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
   customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdateWay | 'none' | null; regularOff: boolean;
   business: string; timezone: string; settings: Partial<OperationalSettings>;
   arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; otherStops: number;
 }
 
-const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.source_type AS "sourceType", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
+const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
     (now() AT TIME ZONE o.timezone)::date::text AS today, extract(hour FROM now() AT TIME ZONE o.timezone)::int AS hour, s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
     c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
     o.trading_name AS business, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
@@ -69,8 +68,7 @@ const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId
   FROM shipments s
   JOIN tenants t ON t.id = s.tenant_id
   JOIN organisation_settings o ON o.tenant_id = s.tenant_id
-  LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
-  LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = s.tenant_id
+  LEFT JOIN partners c ON c.id = s.customer_partner_id AND c.tenant_id = s.tenant_id
   LEFT JOIN tracking_links k ON k.shipment_id = s.id
   LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
   LEFT JOIN LATERAL (SELECT x.seen_at, x.latitude, x.longitude FROM vehicle_positions x WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at >= s.dispatched_at ORDER BY x.seen_at DESC LIMIT 1) p ON true`;
@@ -79,7 +77,6 @@ const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId
 export class DeliveryUpdatesService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
-    private readonly settings: SettingsService,
     private readonly messaging: MessagingService,
     private readonly audit: AuditService,
     private readonly config: ConfigService,
@@ -144,7 +141,7 @@ export class DeliveryUpdatesService {
 
   async tellAll() {
     const rows: Row[] = await this.db.query(
-      `${SELECT} WHERE t.status <> 'suspended' AND (o.settings->>'customerUpdates')::boolean AND s.source_type <> 'transfer' AND c.updates_by IS DISTINCT FROM 'none'
+      `${SELECT} WHERE t.status <> 'suspended' AND (o.settings->>'customerUpdates')::boolean AND c.updates_by IS DISTINCT FROM 'none'
          AND (s.status IN ('dispatched','in_transit') OR (s.status IN ('draft','assigned','ready') AND s.expected_delivery_to BETWEEN (now() AT TIME ZONE o.timezone)::date AND (now() AT TIME ZONE o.timezone)::date + 1) OR (s.status = 'delivered' AND s.delivered_at > now() - $1 * interval '1 hour') OR (s.status = 'delivery_failed' AND s.updated_at > now() - $1 * interval '1 hour'))`,
       [NEWS_HOURS],
     );
@@ -155,14 +152,12 @@ export class DeliveryUpdatesService {
         WHERE shipment_id = ANY($1) ORDER BY shipment_id, moment, created_at DESC) x ORDER BY at`,
       [rows.map((r) => r.id)],
     );
-    const on = new Map<string, boolean>();
     const due: { x: Row; moment: Told; turn: number }[] = [];
     for (const x of rows) {
       const past = told.filter((m) => m.shipmentId === x.id);
       const moment = dueNow(x, past);
       if (!moment) continue;
-      if (!on.has(x.tenantId)) on.set(x.tenantId, await this.settings.isModuleEnabled(x.tenantId, 'shipments'));
-      if (on.get(x.tenantId)) due.push({ x, moment, turn: moment === 'where_now' ? (past.find((m) => m.moment === moment)?.turn ?? 0) + 1 : 0 });
+      due.push({ x, moment, turn: moment === 'where_now' ? (past.find((m) => m.moment === moment)?.turn ?? 0) + 1 : 0 });
     }
     let sent = 0;
     for (let i = 0; i < due.length; i += AT_ONCE) {
@@ -244,19 +239,17 @@ export class DeliveryUpdatesService {
           `SELECT s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer, s.customer_day::text AS "answerDay", (now() AT TIME ZONE o.timezone)::date::text AS today, s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.vehicle_id AS "vehicleId",
                   split_part(coalesce(d.full_name, s.truck_driver), ' ', 1) AS driver, coalesce(v.type::text, s.truck_type) AS "vehicleType", coalesce(v.registration_number, s.truck_plate) AS registration,
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
-                  coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
+                  (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
                   a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
-                  (SELECT coalesce(json_agg(json_build_object('name', g.name, 'at', g.passed_at) ORDER BY g.passed_at), '[]') FROM checkpoints g WHERE g.shipment_id = s.id AND g.tenant_id = s.tenant_id AND g.passed_at IS NOT NULL) AS passed, c.updates_by AS "updatesBy",
+                  c.updates_by AS "updatesBy",
                   (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
              JOIN tracking_links k ON k.shipment_id = s.id
-             LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = s.tenant_id
-             LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = s.tenant_id
+             LEFT JOIN partners c ON c.id = s.customer_partner_id AND c.tenant_id = s.tenant_id
              LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id
              LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
-             LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = s.tenant_id
              LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes'
              LEFT JOIN LATERAL (SELECT * FROM vehicle_positions q WHERE q.tenant_id = s.tenant_id AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at AND q.seen_at > now() - $2 * interval '1 minute' ORDER BY q.seen_at DESC LIMIT 1) p ON true
             WHERE s.id = $1`,
@@ -284,8 +277,6 @@ export class DeliveryUpdatesService {
       arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, otherStops: x.otherStops } : null,
       position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
-      /** Only what is behind it: where it will come by is nobody else's business. */
-      passed: x.passed,
       route: onRoad && x.lat != null && x.otherStops === 0 ? x.route : null,
       /** They hear every so many minutes where it is, and may stop that here. */
       regular: onRoad && ops.customerUpdates && ops.customerUpdatesEvery && x.updatesBy !== 'none' ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null,
@@ -310,7 +301,7 @@ export class DeliveryUpdatesService {
     const s = await this.db.transaction(async (m) => {
       const [rows]: [Shipment[]] = await m.query(
         `UPDATE shipments SET customer_answer = $2, customer_day = $3, customer_note = $4, customer_answered_at = now(), updated_at = now() WHERE id = $1 AND status = ANY($5::text[]::shipments_status_enum[])
-         RETURNING id, tenant_id AS "tenantId", number, vehicle_id AS "vehicleId", driver_id AS "driverId", route_id AS "routeId"`, [shipmentId, dto.answer, day, dto.note || null, BEFORE]);
+         RETURNING id, tenant_id AS "tenantId", number, vehicle_id AS "vehicleId", driver_id AS "driverId"`, [shipmentId, dto.answer, day, dto.note || null, BEFORE]);
       if (!rows.length) throw new ConflictException({ code: 'LEFT_ALREADY', message: 'It is on its way already. Call us if something changed.' });
       if (dto.answer === 'yes') await m.query(`UPDATE road_events SET ended_at = now(), updated_at = now() WHERE shipment_id = $1 AND kind = 'not_ready' AND ended_at IS NULL`, [shipmentId]);
       else await roadNews(m, rows[0], 'not_ready', day ? `They ask for ${dayWords(day)}.${dto.note ? ` "${dto.note}"` : ''}` : `They gave another address: "${dto.note}"`);
@@ -325,7 +316,6 @@ export class DeliveryUpdatesService {
   private async find(tenantId: string, id: string, scope: BranchScope): Promise<Row> {
     const [x] = await this.db.query(`${SELECT} WHERE s.tenant_id = $1 AND s.id = $2`, [tenantId, id]);
     if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
-    if (x.sourceType === 'transfer') throw new ConflictException({ code: 'NO_CUSTOMER', message: 'Stock transfers have no customer to follow them.' });
     return x;
   }
 

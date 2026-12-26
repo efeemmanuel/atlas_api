@@ -1,10 +1,9 @@
 /**
- * SettingsService: the business profile, and the features and limits it has.
+ * SettingsService: the business profile, and the limits of its plan.
  *
  * Rules:
  *  - Who may view or change settings is checked on the routes (@RequirePermission).
- *  - Features, packs, plans and limits are set only by the platform admin (modules/platform). The business sees them.
- *  - Switching off never deletes data.
+ *  - Plans and limits are set only by the platform admin (modules/platform). The business sees them.
  *  - Every change goes to the audit log.
  */
 import { approvalsOf } from '../access/approvals';
@@ -16,18 +15,15 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
-import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, dependentsOf, findCountry, modelNames } from './catalog';
+import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
-import { kindsNow } from './kinds';
-import { extrasOf, SCENE_PACKS, THEMES } from './extras';
-import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 /** Every record of a business that says in which currency its amount is. A new one gets its table here (a test looks). */
-export const IN_CURRENCY = ['orders', 'sales_invoices', 'sales_payments', 'delivery_costs', 'trip_money', 'vehicle_hires', 'vehicle_service_records', 'cash_collections', 'cash_handovers', 'cash_payouts'];
+export const IN_CURRENCY = ['sales_invoices', 'sales_payments', 'vehicle_service_records', 'cash_collections', 'cash_handovers', 'cash_payouts'];
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 
 
@@ -35,7 +31,6 @@ const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 export class SettingsService {
   constructor(
     @InjectRepository(OrganisationSettings) private readonly orgSettings: Repository<OrganisationSettings>,
-    @InjectRepository(TenantModule) private readonly tenantModules: Repository<TenantModule>,
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
@@ -74,8 +69,6 @@ export class SettingsService {
   async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
     const current = await this.getOrganisation(user.tenantId);
 
-    if (dto.theme && dto.theme !== current.theme && !(await this.themesFor(user.tenantId)).includes(dto.theme)) throw SettingsErrors.themeNotInPlan();
-    if (dto.scenePack && dto.scenePack !== current.scenePack && !(await this.scenePacksFor(user.tenantId)).includes(dto.scenePack)) throw SettingsErrors.scenePackNotInPlan();
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
     if (dto.currency && dto.currency !== current.currency) await this.assertOneCurrency(user.tenantId, dto.currency);
     if (dto.timezone && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
@@ -107,37 +100,12 @@ export class SettingsService {
     return saved;
   }
 
-  // ----------------------------------------------------------------- modules
+  // -------------------------------------------------------------------- plan
 
-  /** Every module with its on/off state, what it needs, and what needs it. */
-  async listModules(tenantId: string) {
-    const enabled = await this.enabledModules(tenantId);
-    return MODULES.map((m) => ({
-      key: m.key,
-      name: m.name,
-      enabled: enabled.has(m.key),
-      requires: m.requires,
-      requiredBy: dependentsOf(m.key),
-    }));
-  }
-
-  /** Exactly these features on, the rest off. No data is deleted. Only modules/platform calls this. */
-  async setModules(manager: EntityManager, tenantId: string, on: string[], by: string | null) {
-    await manager.getRepository(TenantModule).upsert(
-      MODULE_KEYS.map((key) => ({ tenantId, moduleKey: key, enabled: on.includes(key), updatedBy: by })),
-      ['tenantId', 'moduleKey'],
-    );
-  }
-
-  /** What the platform admin gave this business: its packs, plan and limits, and how much of them is used. */
+  /** What the platform admin gave this business: its plan and limits, and how much of them is used. */
   async getPlan(tenantId: string) {
     const [row] = await this.dataSource.query(
-      `SELECT (SELECT coalesce(array_agg(p.name ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids)) AS packs,
-              (SELECT coalesce(array_agg(p.key ORDER BY p.position), '{}') FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key IS NOT NULL) AS "packKeys",
-              l.name AS plan, s.models,
-              CASE WHEN s.limits ? 'themes' THEN s.limits->'themes' ELSE to_jsonb(l.themes) END AS themes,
-              CASE WHEN s.limits ? 'scenePacks' THEN s.limits->'scenePacks' ELSE to_jsonb(l.scene_packs) END AS "scenePacks",
-              coalesce(s.limits->'extras', '[]') AS extras,
+      `SELECT l.name AS plan,
               CASE WHEN s.limits ? 'maxUsers' THEN (s.limits->>'maxUsers')::int ELSE l.max_users END AS "maxUsers",
               CASE WHEN s.limits ? 'maxBranches' THEN (s.limits->>'maxBranches')::int ELSE l.max_branches END AS "maxBranches",
               (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.status <> 'deactivated')::int
@@ -147,34 +115,7 @@ export class SettingsService {
         WHERE t.id = $1`,
       [tenantId],
     );
-    const extras: string[] = row?.extras ?? [];
-    // jsonb null (no limit) and an extra on top of a list.
-    const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
-    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models, await kindsNow(this.dataSource)), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
-  }
-
-  /** The themes this business can choose from. */
-  async themesFor(tenantId: string): Promise<string[]> {
-    const { themes } = await this.getPlan(tenantId);
-    return THEMES.filter((t) => !themes || themes.includes(t));
-  }
-
-  /** The 3D packs this business can choose from. */
-  async scenePacksFor(tenantId: string): Promise<string[]> {
-    const { scenePacks } = await this.getPlan(tenantId);
-    return SCENE_PACKS.filter((p) => !scenePacks || scenePacks.includes(p));
-  }
-
-  /** What its plan asks for each theme and 3D pack it doesn't include, so whoever chooses the look can see it. */
-  async offers(tenantId: string) {
-    const [row] = await this.dataSource.query(`SELECT l.currency, l.period, l.add_ons AS prices FROM tenant_setups s JOIN plans l ON l.id = s.plan_id WHERE s.tenant_id = $1`, [tenantId]);
-    const looks = Object.entries<number>(row?.prices ?? {}).filter(([k]) => !k.startsWith('feature:'));
-    return { currency: row?.currency ?? null, period: row?.period ?? null, prices: Object.fromEntries(looks) };
-  }
-
-  /** What to show (a theme or a 3D pack): its choice, or the first one it still has if its plan no longer allows that one. The choice is kept for when it does. */
-  shown(chosen: string, allowed: string[]) {
-    return allowed.includes(chosen) || !allowed.length ? chosen : allowed[0];
+    return { plan: (row?.plan ?? null) as string | null, maxUsers: (row?.maxUsers ?? null) as number | null, maxBranches: (row?.maxBranches ?? null) as number | null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** Refuses one more person (an open invitation holds a place) or one more active branch than the business may have. */
@@ -194,19 +135,8 @@ export class SettingsService {
     return (await approvalsOf(this.orgSettings.manager, tenantId)).level;
   }
 
-  /** Used by ModuleGuard on routes marked @RequireModule(). */
-  async isModuleEnabled(tenantId: string, key: string): Promise<boolean> {
-    return (await this.enabledModules(tenantId)).has(key);
-  }
-
-  /** Stock changed in one step is only for a business that has no processes: there others count and approve. */
-  async assertPlainStock(tenantId: string) {
-    if (await this.isModuleEnabled(tenantId, 'plans')) throw SettingsErrors.notPlainStock();
-  }
-
   // ----------------------------------------------------------------- helpers
 
-  /** The features a business has, by key. */
   async slugOf(tenantId: string): Promise<string | null> {
     const [t] = await this.dataSource.query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId]);
     return t?.slug ?? null;
@@ -218,18 +148,14 @@ export class SettingsService {
    */
   async signInLook(by: { slug?: string; tenantId?: string }) {
     const rows = await this.dataSource.query(
-      `SELECT t.name, t.slug, s.trading_name, s.legal_name, s.theme, s.scene_pack, s.brand_color, s.logo_url, s.show_3d, s.animations, s.themed_sign_in
+      `SELECT t.name, t.slug, s.trading_name, s.legal_name, s.brand_color, s.logo_url, s.themed_sign_in
          FROM tenants t JOIN organisation_settings s ON s.tenant_id = t.id
         WHERE t.status = 'active' AND (t.slug = $1 OR t.id::text = $2)`,
       [by.slug ?? null, by.tenantId ?? null],
     );
     const r = rows[0];
     if (!r || !r.themed_sign_in) return { themed: false as const };
-    return { themed: true as const, name: r.trading_name ?? r.legal_name ?? r.name, slug: r.slug, theme: r.theme, scenePack: r.scene_pack, brandColor: r.brand_color, logoUrl: r.logo_url, show3d: r.show_3d, animations: r.animations };
-  }
-
-  enabledModules(tenantId: string): Promise<Set<string>> {
-    return oncePerRequest(`features:${tenantId}`, async () => new Set((await this.tenantModules.find({ where: { tenantId, enabled: true } })).map((r) => r.moduleKey)));
+    return { themed: true as const, name: r.trading_name ?? r.legal_name ?? r.name, slug: r.slug, brandColor: r.brand_color, logoUrl: r.logo_url };
   }
 
   private defaultsFor(tenantId: string, countryCode: string, tradingName: string): Partial<OrganisationSettings> {

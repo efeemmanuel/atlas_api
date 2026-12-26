@@ -20,27 +20,23 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
-import { DataSource, EntityManager, In, IsNull, MoreThan, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { ChainService } from '../custody/chain.service';
 import { MessagingService } from '../integrations/senders.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
-import { round3 } from '../inventory/stock.service';
-import { Product } from '../products/entities/product.entity';
+import { round3 } from '../../common/numbers';
 import { ownersOf } from '../access/holders';
 import { NoticesService } from '../notices/notices.service';
-import { PhonesService } from '../partners/phones.service';
 import { OperationalSettings } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
-import { Shipment, ShipmentLine, ShipmentSource, ShipmentStatus } from '../shipments/shipment.entity';
+import { Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
-import { isTruck, openSeal, openTheSeal } from '../trips/leave';
-import { countsBlind } from '../waybills/leaving';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
@@ -73,7 +69,6 @@ export class PodService {
     private readonly chain: ChainService,
     private readonly messaging: MessagingService,
     private readonly tracking: TrackingService,
-    private readonly phones: PhonesService,
     private readonly notices: NoticesService,
     private readonly road: RoadService,
   ) {}
@@ -121,7 +116,7 @@ export class PodService {
       .getMany();
     const lines = shipment.lines.map((l) => {
       const difference = l.quantityLoaded != null && l.quantityDelivered != null ? round3(l.quantityDelivered - l.quantityLoaded) : null;
-      return { lineId: l.id, lineNumber: l.lineNumber, productId: l.productId, description: l.description, loaded: l.quantityLoaded, received: l.quantityDelivered, difference };
+      return { lineId: l.id, lineNumber: l.lineNumber, description: l.description, loaded: l.quantityLoaded, received: l.quantityDelivered, difference };
     });
     return {
       shipmentId,
@@ -156,11 +151,8 @@ export class PodService {
   async open(token: string) {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
-    const products = await this.dataSource.getRepository(Product).find({ where: { tenantId: link.tenantId, id: In(shipment.lines.flatMap((l) => l.productId ?? [])) } });
     const ops = await this.settings.getOperational(link.tenantId);
     const organisation = await this.settings.getOrganisation(link.tenantId);
-    const countTwice = !!ops.countTwice && isTruck(shipment) && (await this.settings.isModuleEnabled(link.tenantId, 'waybills'));
-    const blind = countTwice && link.role === LinkRole.DRIVER && (await countsBlind(this.links.manager, shipment));
     return {
       role: link.role,
       expiresAt: link.expiresAt,
@@ -172,17 +164,10 @@ export class PodService {
         expectedDeliveryFrom: shipment.expectedDeliveryFrom,
         expectedDeliveryTo: shipment.expectedDeliveryTo,
       },
-      /** Two people count: the driver first, without being told how many there should be. */
-      countTwice, blind,
-      lines: shipment.lines.map((l) => {
-        const p = products.find((x) => x.id === l.productId);
-        return { lineId: l.id, lineNumber: l.lineNumber, product: p?.name ?? l.description, sku: p?.sku, unit: p?.unitCode, planned: blind ? null : l.quantityPlanned, loaded: blind ? null : l.quantityLoaded };
-      }),
-      proof: { required: proofOf(ops, shipment) !== 'none', method: proofOf(ops, shipment) },
-      /** There is a seal on the doors: whoever receives the goods reads its number, without being told what it should be. */
-      sealed: !!(await openSeal(this.links.manager, shipment)),
+      lines: shipment.lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, product: l.description, planned: l.quantityPlanned, loaded: l.quantityLoaded })),
+      proof: { required: proofOf(ops) !== 'none', method: proofOf(ops) },
       /** What the receiver still has to pay here. */
-      collect: toCollect(shipment) && (await this.settings.isModuleEnabled(link.tenantId, 'cash')) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
+      collect: toCollect(shipment) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
       business: organisation.tradingName,
       /** Whom to call, and the country for its emergency number. */
       office: { phone: organisation.contactPhone, country: organisation.country },
@@ -257,24 +242,13 @@ export class PodService {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     if (!RECEIVING_OPEN.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
-    const to = await this.codeNumber(shipment);
+    const to = shipment.receiverPhone;
+    if (!to) throw PodErrors.noReceiverPhone();
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.links.update({ id: link.id }, { codeHash: sha256(`${link.id}:${code}`), codeExpiresAt: new Date(Date.now() + CODE_MINUTES * 60_000), codeAttempts: 0 });
     const r = await this.messaging.sms(link.tenantId, to, await text(this.dataSource, link.tenantId, 'sms.code', { number: shipment.number, code, minutes: CODE_MINUTES }));
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number} to ${to}: ${code}`);
-    return { sent: r.sent, to: maskPhone(to), saved: to !== shipment.receiverPhone, expiresInMinutes: CODE_MINUTES };
-  }
-
-  /** Where a code may go. With "Codes go to the customer" on, an order's code goes only to a number saved for that customer. */
-  private async codeNumber(shipment: Shipment): Promise<string> {
-    let to = shipment.receiverPhone;
-    if (shipment.orderId && (await this.settings.getOperational(shipment.tenantId)).codeToCustomer) {
-      const [order] = await this.dataSource.query('SELECT customer_partner_id AS customer FROM orders WHERE id = $1 AND tenant_id = $2', [shipment.orderId, shipment.tenantId]);
-      to = await this.phones.codeNumber(shipment.tenantId, order.customer, to);
-      if (!to) throw PodErrors.noCustomerPhone();
-    }
-    if (!to) throw PodErrors.noReceiverPhone();
-    return to;
+    return { sent: r.sent, to: maskPhone(to), expiresInMinutes: CODE_MINUTES };
   }
 
   /** A delivery was closed without the code: the customer and the owners hear it, so a wrong one comes out. */
@@ -282,7 +256,7 @@ export class PodService {
     const shipment = await this.shipments.get(tenantId, shipmentId);
     const [who] = await this.dataSource.query(`SELECT o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
     await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: `By ${who?.by ?? 'somebody from Atlas'}: ${reason}`, href: `/shipments/${shipmentId}`, email: true });
-    const to = await this.codeNumber(shipment).catch(() => null);
+    const to = shipment.receiverPhone;
     if (to) await this.messaging.sms(tenantId, to, await text(this.dataSource, tenantId, 'sms.no_code', { number: shipment.number, call: who?.phone ?? 'us' }));
   }
 
@@ -309,7 +283,7 @@ export class PodService {
       });
 
       // Proof, as the business requires.
-      const method = proofOf(ops0, shipment);
+      const method = proofOf(ops0);
       if (method === 'signature' || method === 'both') {
         if (!dto.receiverName || !dto.signature) throw PodErrors.signatureRequired();
       }
@@ -325,7 +299,6 @@ export class PodService {
         }
       }
 
-      await openTheSeal(manager, shipment, dto);
       const actor: AuthUser = { tenantId: link.tenantId, userId: null as unknown as string, email: '' };
       await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id, paid: dto.paid });
       const delivered = await manager.save(
@@ -390,10 +363,10 @@ export class PodService {
   }
 }
 
-/** How this delivery is proved. With "Codes go to the customer" on, a signature alone is not enough: the driver could sign. */
-function proofOf(ops: Pick<OperationalSettings, 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'>, shipment: Pick<Shipment, 'sourceType'>): 'none' | OperationalSettings['proofMethod'] {
+/** How a delivery is proved. Where the code is always asked, a signature alone is not enough: the rider could sign. */
+function proofOf(ops: Pick<OperationalSettings, 'proofOfDeliveryRequired' | 'proofMethod' | 'deliveryCode'>): 'none' | OperationalSettings['proofMethod'] {
   const asked = ops.proofOfDeliveryRequired ? ops.proofMethod : 'none';
-  if (!ops.codeToCustomer || shipment.sourceType === ShipmentSource.TRANSFER) return asked;
+  if (!ops.deliveryCode) return asked;
   return asked === 'signature' || asked === 'both' ? 'both' : 'code';
 }
 

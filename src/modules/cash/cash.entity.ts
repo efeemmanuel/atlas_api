@@ -8,7 +8,7 @@
  */
 import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 import { PayMethod } from '../invoices/invoice.entity';
 
 const money = { type: 'numeric', precision: 16, scale: 2, transformer: quantity } as const;

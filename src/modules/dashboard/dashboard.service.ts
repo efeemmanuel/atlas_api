@@ -2,9 +2,8 @@
  * DashboardService (F30): one call, every card, straight from stored data.
  *
  *   - Only the branches in the user's reports.view scope (or the one branch asked for).
- *   - A card for a module that is off is left out (null), so the screen hides it.
- *   - "Period" figures (orders, deliveries, costs, on-time) use from–to; "now" figures (active
- *     shipments, stock, fleet, alerts) are the current state.
+ *   - "Period" figures (deliveries, on-time) use from–to; "now" figures (active
+ *     deliveries, fleet, alerts) are the current state.
  *   - Each card carries `link`: the existing list route with filters, for click-through.
  *
  * Plain SQL counts; no caching yet.
@@ -21,16 +20,7 @@ export interface DashboardQuery {
 }
 
 const ACTIVE = `('assigned','ready','dispatched','in_transit')`;
-const num = (v: unknown) => (v == null ? 0 : Number(v));
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
-
-/** The parts of analytics, each with its own permission. */
-export const ANALYTICS_PARTS = ['sales', 'deliveries', 'costs'] as const;
-export type AnalyticsPart = (typeof ANALYTICS_PARTS)[number];
-export const analyticsParts = (access: { has: (key: string) => boolean }): AnalyticsPart[] => ANALYTICS_PARTS.filter((p) => access.has(`analytics.${p}`));
-
-/** What a business does once it is set up. */
-const FIRST = ['process', 'order', 'delivery', 'trip'];
 
 @Injectable()
 export class DashboardService {
@@ -49,134 +39,58 @@ export class DashboardService {
     return { from, to };
   }
 
-  /**
-   * Figures over time for charts: one row per day or week in the period (empty buckets are zeros).
-   * Orders by order date; deliveries and on-time by delivered date; costs by cost date.
-   */
-  async trends(tenantId: string, scope: BranchScope, q: DashboardQuery & { interval?: 'day' | 'week' }, parts: readonly AnalyticsPart[] = ANALYTICS_PARTS) {
-    const branches = this.branchesFor(scope, q.branchId);
+  /** Deliveries over time for charts, by the day they were made: one row per day or week in the period (empty ones are zeros). */
+  async trends(tenantId: string, scope: BranchScope, q: DashboardQuery & { interval?: 'day' | 'week' }) {
     const { from, to } = this.period(q);
     const unit = q.interval === 'week' ? 'week' : 'day';
-    const rows = await this.q(
-      `WITH buckets AS (
-         SELECT generate_series(date_trunc('${unit}', $3::date), $4::date, interval '1 ${unit}')::date AS bucket
-       ),
-       o AS (SELECT date_trunc('${unit}', order_date)::date AS bucket, count(*)::int AS orders, coalesce(sum(total), 0)::float AS value
-               FROM orders WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2)) AND order_date BETWEEN $3 AND $4 AND status <> 'cancelled'
-              GROUP BY 1),
+    const rows: { date: string; delivered: number; onTime: number; late: number }[] = await this.q(
+      `WITH buckets AS (SELECT generate_series(date_trunc('${unit}', $3::date), $4::date, interval '1 ${unit}')::date AS bucket),
        s AS (SELECT date_trunc('${unit}', delivered_at)::date AS bucket, count(*)::int AS delivered,
                     count(*) FILTER (WHERE on_time)::int AS on_time, count(*) FILTER (WHERE on_time = false)::int AS late
                FROM shipments WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2)) AND status = 'delivered' AND delivered_at::date BETWEEN $3 AND $4
-              GROUP BY 1),
-       c AS (SELECT date_trunc('${unit}', c.cost_date)::date AS bucket, coalesce(sum(c.amount), 0)::float AS costs
-               FROM delivery_costs c JOIN shipments sh ON sh.id = c.shipment_id
-              WHERE c.tenant_id = $1 AND ($2::uuid[] IS NULL OR sh.branch_id = ANY($2)) AND c.cost_date BETWEEN $3 AND $4
               GROUP BY 1)
-       SELECT to_char(b.bucket, 'YYYY-MM-DD') AS date, coalesce(o.orders, 0) AS orders, coalesce(o.value, 0) AS "orderValue",
-              coalesce(s.delivered, 0) AS delivered, coalesce(s.on_time, 0) AS "onTime", coalesce(s.late, 0) AS late, coalesce(c.costs, 0) AS costs
-         FROM buckets b LEFT JOIN o USING (bucket) LEFT JOIN s USING (bucket) LEFT JOIN c USING (bucket)
-        ORDER BY b.bucket`,
-      [tenantId, branches, from, to],
+       SELECT to_char(b.bucket, 'YYYY-MM-DD') AS date, coalesce(s.delivered, 0) AS delivered, coalesce(s.on_time, 0) AS "onTime", coalesce(s.late, 0) AS late
+         FROM buckets b LEFT JOIN s USING (bucket) ORDER BY b.bucket`,
+      [tenantId, this.branchesFor(scope, q.branchId), from, to],
     );
-    // A part they may not see is null, not zero.
-    const blank = { ...(!parts.includes('sales') && { orders: null, orderValue: null }), ...(!parts.includes('deliveries') && { delivered: null, onTime: null, late: null }), ...(!parts.includes('costs') && { costs: null }) };
-    return { period: { from, to }, interval: unit, parts, rows: (rows as any[]).map((r) => ({ ...r, ...blank })) as any[] };
+    return { period: { from, to }, interval: unit, rows };
   }
 
-  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, cards: { [card: string]: boolean } = {}, can: (key: string) => boolean = () => false) {
+  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, can: (key: string) => boolean = () => false) {
     const branches = this.branchesFor(scope, q.branchId);
     const { from, to } = this.period(q);
-    const on = new Set<string>((await this.dataSource.query(`SELECT module_key FROM tenant_modules WHERE tenant_id = $1 AND enabled`, [tenantId])).map((r: any) => r.module_key));
     const args = { tenantId, branches, from, to };
-    const filter = q.branchId ? `&branchId=${q.branchId}` : '';
-
-    const [orders, shipments, fleet, stock, costs, onTime, alerts, activity, start, buses] = await Promise.all([
-      on.has('orders') && cards.orders !== false ? this.orders(args) : null,
-      on.has('shipments') ? this.shipments(args) : null,
-      on.has('fleet') ? this.fleet(args) : null,
-      on.has('inventory') ? this.stock(args) : null,
-      on.has('costs') && cards.costs !== false ? this.costs(args) : null,
-      on.has('shipments') && cards.onTime !== false ? this.onTime(args) : null,
-      on.has('alerts') ? this.alerts(args) : null,
-      this.activity(tenantId, userId, scope),
-      this.start(tenantId, on, can),
-      on.has('passengers') && can('passengers.view') ? this.buses(args) : null,
-    ]);
-    const link = (path: string, card: object | null) => (card ? { ...card, link: `${path}${path.includes('?') ? '' : '?'}${filter}`.replace('?&', '?') } : null);
+    const filter = q.branchId ? `?branchId=${q.branchId}` : '';
+    const [shipments, fleet, onTime, alerts, activity, start] = await Promise.all([this.shipments(args), this.fleet(args), this.onTime(args), this.alerts(args), this.activity(tenantId, userId, scope), this.start(tenantId, can)]);
+    const link = <T extends object>(path: string, card: T) => ({ ...card, link: path + filter });
     return {
       period: { from, to },
       branchId: q.branchId ?? null,
-      orders: link('/orders?', orders),
-      shipments: link('/shipments?', shipments),
-      fleet: link('/vehicles?', fleet),
-      stock: link('/stock?', stock),
-      costs: link('/delivery-costs/report?', costs),
-      onTime: link('/reports/on-time?', onTime),
-      alerts: link('/notifications?', alerts),
-      buses: buses && { ...buses, link: '/trips' },
+      shipments: link('/shipments', shipments),
+      fleet: link('/vehicles', fleet),
+      onTime: link('/reports/on-time', onTime),
+      alerts: link('/notifications', alerts),
       activity,
       start,
     };
   }
 
-  /**
-   * What a new business still has to do, in order: only what this person may do. Null once its first process, order and delivery exist
-   * (whichever of them it has), so nobody who is up and running sees it.
-   */
-  private async start(tenantId: string, on: Set<string>, can: (key: string) => boolean) {
-    const goods = on.has('plans') || on.has('inventory');
-    const steps: [key: string, wanted: boolean, permission: string, done: string][] = [
-      ['warehouse', goods, 'locations.manage', 'SELECT 1 FROM locations WHERE tenant_id = $1'],
-      ['product', goods || on.has('orders'), 'products.create', 'SELECT 1 FROM products WHERE tenant_id = $1'],
-      ['stock', on.has('inventory'), 'inventory.opening', 'SELECT 1 FROM stock_movements WHERE tenant_id = $1'],
-      ['vehicle', on.has('fleet'), 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
-      ['driver', on.has('fleet'), 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
-      ['terminal', on.has('passengers'), 'passengers.plan', 'SELECT 1 FROM bus_lines WHERE tenant_id = $1'],
-      ['client', on.has('customers') && (on.has('orders') ? !on.has('plans') : on.has('shipments') && !goods), 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1 AND is_customer'],
-      ['people', true, 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
-      ['process', on.has('plans'), 'processes.start', 'SELECT 1 FROM process_runs WHERE tenant_id = $1'],
-      ['order', on.has('orders') && !on.has('plans'), 'orders.create', 'SELECT 1 FROM orders WHERE tenant_id = $1'],
-      ['delivery', on.has('shipments'), 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
-      ['trip', on.has('passengers'), 'passengers.plan', 'SELECT 1 FROM bus_trips WHERE tenant_id = $1'],
+  /** What a new business still has to do, in order: only what this person may do. Null once there is a first delivery, so nobody who is up and running sees it. */
+  private async start(tenantId: string, can: (key: string) => boolean) {
+    const steps: [key: string, permission: string, done: string][] = [
+      ['vehicle', 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
+      ['driver', 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
+      ['client', 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1'],
+      ['people', 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
+      ['delivery', 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
     ];
-    const mine = steps.filter(([, wanted, permission]) => wanted && can(permission));
-    if (!mine.some(([key]) => FIRST.includes(key))) return null;
-    const [found] = await this.q(`SELECT ${mine.map(([key, , , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
-    const list = mine.map(([key]) => ({ key, done: found[key] as boolean }));
-    return list.every((x) => x.done || !FIRST.includes(x.key)) ? null : list;
+    if (!can('shipments.manage')) return null;
+    const mine = steps.filter(([, permission]) => can(permission));
+    const [found] = await this.q(`SELECT ${mine.map(([key, , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
+    return found.delivery ? null : mine.map(([key]) => ({ key, done: found[key] as boolean }));
   }
 
   // ================================================================== cards
-
-  /** Buses that left in the period: how many people were on them, of how many seats. */
-  private async buses({ tenantId, branches, from, to }: Args) {
-    const [r] = await this.q(
-      `SELECT count(*)::int AS trips, coalesce(sum(t.seats), 0)::int AS seats, coalesce(sum((SELECT count(*) FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded')), 0)::int AS passengers
-         FROM bus_trips t JOIN organisation_settings z ON z.tenant_id = t.tenant_id
-        WHERE t.tenant_id = $1 AND ($2::uuid[] IS NULL OR t.branch_id = ANY($2)) AND (t.departed_at AT TIME ZONE z.timezone)::date BETWEEN $3 AND $4`, [tenantId, branches, from, to]);
-    return { trips: r.trips, passengers: r.passengers, full: pct(r.passengers, r.seats) };
-  }
-
-  private async orders({ tenantId, branches, from, to }: Args) {
-    const rows = await this.q(
-      `SELECT o.branch_id, b.name AS branch, o.status, count(*)::int AS n, coalesce(sum(o.total), 0) AS value
-         FROM orders o JOIN branches b ON b.id = o.branch_id
-        WHERE o.tenant_id = $1 AND ($2::uuid[] IS NULL OR o.branch_id = ANY($2)) AND o.order_date BETWEEN $3 AND $4
-        GROUP BY o.branch_id, b.name, o.status`,
-      [tenantId, branches, from, to],
-    );
-    const byStatus: Record<string, number> = {};
-    const perBranch = new Map<string, { branchId: string; branch: string; orders: number; value: number }>();
-    for (const r of rows) {
-      byStatus[r.status] = (byStatus[r.status] ?? 0) + r.n;
-      if (r.status === 'cancelled' || r.status === 'draft') continue;
-      const b = perBranch.get(r.branch_id) ?? { branchId: r.branch_id, branch: r.branch, orders: 0, value: 0 };
-      b.orders += r.n;
-      b.value += num(r.value);
-      perBranch.set(r.branch_id, b);
-    }
-    return { total: rows.reduce((t, r) => t + r.n, 0), byStatus, perBranch: [...perBranch.values()] };
-  }
 
   private async shipments({ tenantId, branches, from, to }: Args) {
     const [now] = await this.q(
@@ -228,40 +142,6 @@ export class DashboardService {
     };
   }
 
-  private async stock({ tenantId, branches }: Args) {
-    const p = [tenantId, branches];
-    const [byLocation, low, [transit]] = await Promise.all([
-      this.q(`SELECT l.id AS "locationId", l.name AS location, count(DISTINCT b.product_id) FILTER (WHERE b.on_hand > 0)::int AS products,
-                     coalesce(sum(b.on_hand), 0)::float AS "onHand", coalesce(sum(b.reserved), 0)::float AS reserved
-                FROM locations l LEFT JOIN stock_balances b ON b.location_id = l.id
-               WHERE l.tenant_id = $1 AND ($2::uuid[] IS NULL OR l.branch_id = ANY($2)) AND l.status = 'active'
-               GROUP BY l.id, l.name ORDER BY l.name`, p),
-      this.q(`SELECT p.id AS "productId", p.name AS product, l.id AS "locationId", l.name AS location, p.reorder_level::float AS "reorderLevel",
-                     coalesce(sum(b.on_hand - b.reserved), 0)::float AS available
-                FROM stock_balances b JOIN products p ON p.id = b.product_id JOIN locations l ON l.id = b.location_id
-               WHERE b.tenant_id = $1 AND ($2::uuid[] IS NULL OR b.branch_id = ANY($2)) AND p.reorder_level IS NOT NULL
-               GROUP BY p.id, p.name, l.id, l.name, p.reorder_level
-              HAVING coalesce(sum(b.on_hand - b.reserved), 0) <= p.reorder_level
-               ORDER BY available LIMIT 20`, p),
-      this.q(`SELECT count(DISTINCT t.id)::int AS transfers, coalesce(sum(tl.quantity_dispatched), 0)::float AS quantity
-                FROM transfers t JOIN transfer_lines tl ON tl.transfer_id = t.id
-               WHERE t.tenant_id = $1 AND t.status = 'dispatched'
-                 AND ($2::uuid[] IS NULL OR t.source_branch_id = ANY($2) OR t.destination_branch_id = ANY($2))`, p),
-    ]);
-    return { byLocation, lowStock: low, inTransit: transit };
-  }
-
-  private async costs({ tenantId, branches, from, to }: Args) {
-    const [r] = await this.q(
-      `SELECT coalesce(sum(c.amount), 0)::float AS total, count(DISTINCT c.shipment_id) FILTER (WHERE s.status = 'delivered')::int AS deliveries,
-              coalesce(sum(c.amount) FILTER (WHERE s.status = 'delivered'), 0)::float AS delivered_total
-         FROM delivery_costs c JOIN shipments s ON s.id = c.shipment_id
-        WHERE c.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND c.cost_date BETWEEN $3 AND $4`,
-      [tenantId, branches, from, to],
-    );
-    return { total: r.total, deliveries: r.deliveries, averagePerDelivery: r.deliveries ? Math.round((r.delivered_total / r.deliveries) * 100) / 100 : null };
-  }
-
   /** On-time rate for deliveries in the period that had a promised window (on_time not null). */
   async onTime({ tenantId, branches, from, to }: Args) {
     const rows = await this.q(
@@ -306,12 +186,12 @@ export class DashboardService {
     return { open: rows.reduce((t, r) => t + r.n, 0), byRule: Object.fromEntries(rows.map((r) => [r.rule, r.n])) };
   }
 
-  /** Last 20 changes (sign-ins and questions to Ask Atlas, which are private, left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
+  /** Last 20 changes (sign-ins left out). Branch-scoped users see only their own actions (audit lines carry no branch). */
   private async activity(tenantId: string, userId: string, scope: BranchScope) {
     const rows = await this.q(
       `SELECT a.created_at AS at, a.action, a.details, coalesce(t.name, 'the business') AS tenant, (SELECT x.full_name FROM users x WHERE a.entity_type = 'user' AND x.id = a.entity_id AND x.tenant_id = a.tenant_id) AS person, a.entity_type AS "entityType", a.entity_id AS "entityId", coalesce(u.full_name, 'Platform admin (' || p.full_name || ')') AS actor
          FROM audit_logs a LEFT JOIN tenants t ON t.id = a.tenant_id LEFT JOIN users u ON u.id = a.actor_user_id LEFT JOIN platform_admins p ON p.id = a.actor_user_id
-        WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%' AND a.action <> 'assistant.asked'
+        WHERE a.tenant_id = $1 AND ($2::boolean OR a.actor_user_id = $3) AND a.action NOT LIKE 'auth.%'
         ORDER BY a.created_at DESC LIMIT 20`,
       [tenantId, scope === 'all', userId],
     );

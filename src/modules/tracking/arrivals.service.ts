@@ -3,7 +3,7 @@
  * and asks the traffic service (TomTom) about the trips whose answer is getting old: every FRESH minutes in the last hour
  * of a trip, less often before that. Without a key, or when TomTom can't answer or today's free share is used up, the
  * arrival is a guess from the distance. Only trips with a known place to go and a position heard lately are counted;
- * a trip that just left and isn't heard yet starts from its warehouse.
+ * a trip that just left and isn't heard yet starts where it was picked up.
  */
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -33,20 +33,19 @@ export class ArrivalsService {
   private async refreshAlone() {
     const trips: Trip[] = await this.db.query(
       `SELECT s.id, s.tenant_id AS "tenantId", s.dispatched_at AS "leftAt", coalesce(v.type::text, s.truck_type) AS type,
-              coalesce(p.latitude, o.latitude)::float AS "fromLat", coalesce(p.longitude, o.longitude)::float AS "fromLng", g.lat AS "toLat", g.lng AS "toLng"
+              coalesce(p.latitude, o.lat)::float AS "fromLat", coalesce(p.longitude, o.lng)::float AS "fromLng", g.lat AS "toLat", g.lng AS "toLng"
          FROM shipments s
          JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
          LEFT JOIN vehicles v ON v.id = s.vehicle_id
-         LEFT JOIN locations l ON l.id = s.destination_location_id
-         CROSS JOIN LATERAL (SELECT coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS lat, coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS lng) g
+         CROSS JOIN LATERAL (SELECT (s.destination_address->>'latitude')::float AS lat, (s.destination_address->>'longitude')::float AS lng) g
          LEFT JOIN LATERAL (
            SELECT x.latitude, x.longitude FROM vehicle_positions x
             WHERE x.tenant_id = s.tenant_id AND (x.shipment_id = s.id OR x.vehicle_id = s.vehicle_id) AND x.seen_at > now() - $1 * interval '1 minute' AND x.seen_at >= s.dispatched_at
             ORDER BY x.seen_at DESC LIMIT 1
          ) p ON true
-         LEFT JOIN locations o ON o.id = s.origin_location_id AND s.dispatched_at > now() - interval '10 minutes'
+         LEFT JOIN LATERAL (SELECT (s.pickup_address->>'latitude')::numeric AS lat, (s.pickup_address->>'longitude')::numeric AS lng WHERE s.dispatched_at > now() - interval '10 minutes') o ON true
          LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id
-        WHERE s.status IN ('dispatched','in_transit') AND s.route_id IS NULL AND g.lat IS NOT NULL AND g.lng IS NOT NULL AND coalesce(p.latitude, o.latitude) IS NOT NULL AND coalesce(p.longitude, o.longitude) IS NOT NULL
+        WHERE s.status IN ('dispatched','in_transit') AND s.route_id IS NULL AND g.lat IS NOT NULL AND g.lng IS NOT NULL AND coalesce(p.latitude, o.lat) IS NOT NULL AND coalesce(p.longitude, o.lng) IS NOT NULL
           AND (a.shipment_id IS NULL OR a.checked_at < now() - (CASE WHEN a.arrives_at > now() + $4::int * interval '1 minute' THEN $3::int ELSE $2::int END) * interval '1 minute')
         ORDER BY a.checked_at NULLS FIRST LIMIT 200`,
       [SILENT_MINUTES, FRESH, FRESH_FAR, FAR_MINUTES],
@@ -61,7 +60,7 @@ export class ArrivalsService {
   /** Vehicles with several stops: one question for all of them, in the order they are visited, with the time each stop takes. */
   private async refreshRoutes() {
     const routes: { tenantId: string; type: string | null; stopMinutes: number; stops: RouteStop[]; lat: number; lng: number; out: { id: string; status: string; leftAt: string }[]; done: string[] }[] = await this.db.query(
-      `SELECT r.tenant_id AS "tenantId", v.type, r.stop_minutes AS "stopMinutes", r.stops, coalesce(p.latitude, o.latitude)::float AS lat, coalesce(p.longitude, o.longitude)::float AS lng, x.out, x.done
+      `SELECT r.tenant_id AS "tenantId", v.type, r.stop_minutes AS "stopMinutes", r.stops, coalesce(p.latitude, (o.address->>'latitude')::numeric)::float AS lat, coalesce(p.longitude, (o.address->>'longitude')::numeric)::float AS lng, x.out, x.done
          FROM routes r
          JOIN tenants t ON t.id = r.tenant_id AND t.status <> 'suspended'
          JOIN LATERAL (SELECT json_agg(json_build_object('id', s.id, 'status', s.status, 'leftAt', s.dispatched_at)) FILTER (WHERE s.status IN ('dispatched','in_transit')) AS out, coalesce(json_agg(s.id) FILTER (WHERE s.status IN ('delivered','returned','delivery_failed')), '[]') AS done,
@@ -70,8 +69,8 @@ export class ArrivalsService {
          LEFT JOIN vehicles v ON v.id = r.vehicle_id
          LEFT JOIN LATERAL (SELECT y.latitude, y.longitude FROM vehicle_positions y WHERE y.tenant_id = r.tenant_id AND (y.vehicle_id = r.vehicle_id OR y.shipment_id IN (SELECT id FROM shipments WHERE route_id = r.id))
                               AND y.seen_at > now() - $1 * interval '1 minute' AND y.seen_at >= x.left_at ORDER BY y.seen_at DESC LIMIT 1) p ON true
-         LEFT JOIN locations o ON o.id = r.start_location_id AND x.left_at > now() - interval '10 minutes'
-        WHERE r.cancelled_at IS NULL AND coalesce(p.latitude, o.latitude) IS NOT NULL LIMIT 100`,
+         LEFT JOIN branches o ON o.id = r.branch_id AND x.left_at > now() - interval '10 minutes'
+        WHERE r.cancelled_at IS NULL AND coalesce(p.latitude, (o.address->>'latitude')::numeric) IS NOT NULL LIMIT 100`,
       [SILENT_MINUTES, FRESH],
     );
     let told = 0;

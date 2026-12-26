@@ -1,5 +1,5 @@
 /**
- * Routes (signed in, under /api/v1): one vehicle, many stops. Part of the "Shipments" module.
+ * Routes (signed in, under /api/v1): one vehicle, many stops.
  *
  *   GET  /routes, /routes/:id                                    shipments.view
  *   GET  /routes/waiting      POST /routes/preview, /suggest, /routes   shipments.assign
@@ -11,20 +11,18 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { ListRoutesQuery, PreviewRouteDto, SaveRouteDto, SuggestRoutesDto, WaitingQuery } from './routes.dto';
 import { RoutesService, Sees } from './routes.service';
 
 @ApiTags('Routes')
 @ApiBearerAuth()
-@RequireModule('routes')
 @Controller('routes')
 export class RoutesController {
   constructor(private readonly routes: RoutesService, private readonly access: AccessService) {}
   private scope = (user: AuthUser, key = 'shipments.assign') => this.access.requireScope(user, key);
   private sees = async (user: AuthUser): Promise<Sees> => {
     const access = await this.access.getAccess(user.tenantId, user.userId);
-    return { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view'), costs: access.has('costs.view') };
+    return { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view') };
   };
 
   @Get() @RequirePermission('shipments.view') @ApiOperation({ summary: 'Routes, newest day first, with how far along each is' })
@@ -37,9 +35,9 @@ export class RoutesController {
     return this.routes.waiting(user.tenantId, q, await this.scope(user));
   }
 
-  @Post('preview') @RequirePermission('shipments.assign') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The best order, times, load and warnings. Saves nothing' })
+  @Post('preview') @RequirePermission('shipments.assign') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The best order, times and warnings. Saves nothing' })
   async preview(@CurrentUser() user: AuthUser, @Body() dto: PreviewRouteDto) {
-    return this.routes.preview(user.tenantId, dto, await this.scope(user), await this.sees(user));
+    return this.routes.preview(user.tenantId, dto, await this.scope(user));
   }
 
   @Post('suggest') @RequirePermission('shipments.assign') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Which waiting deliveries to put together for a day, with which vehicle and driver, and why. Saves nothing' })
@@ -52,7 +50,7 @@ export class RoutesController {
     return this.routes.create(user, dto, await this.scope(user));
   }
 
-  @Get(':id') @RequirePermission('shipments.view') @ApiOperation({ summary: 'One route: stops, times, load, and what really happened' })
+  @Get(':id') @RequirePermission('shipments.view') @ApiOperation({ summary: 'One route: stops, times, and what really happened' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.routes.get(user.tenantId, id, await this.scope(user, 'shipments.view'), await this.sees(user));
   }

@@ -15,14 +15,14 @@ const billable = (s: Terms) => plus(atDoor(s) ? 0 : (s.charge ?? 0), s.waitingCh
 const ON_INVOICES = `(SELECT coalesce(sum(x.amount), 0) FROM sales_invoice_lines x JOIN sales_invoices v ON v.id = x.invoice_id AND v.status <> 'void' WHERE x.tenant_id = s.tenant_id AND x.shipment_id = s.id)`;
 
 /** Every delivery with a customer ($1 is the tenant), and what is left to invoice (`left_over`). `day` is when it arrived. */
-export const DELIVERIES = `SELECT s.id, s.tenant_id, s.number, s.status::text AS status, s.branch_id, s.order_id, coalesce(o.customer_partner_id, s.customer_partner_id) AS customer_partner_id, s.charge, s.waiting_charge, s.fee_from,
+export const DELIVERIES = `SELECT s.id, s.tenant_id, s.number, s.status::text AS status, s.branch_id, s.customer_partner_id, s.charge, s.waiting_charge, s.fee_from,
     coalesce(s.destination_address->>'city', s.destination_address->>'line1') AS place, (s.delivered_at AT TIME ZONE t.timezone)::date AS day, s.created_at, ${ON_INVOICES} AS invoiced,
     CASE WHEN s.fee_from IN ('receiver', 'goods') THEN 0 ELSE coalesce(s.charge, 0) END + coalesce(s.waiting_charge, 0) - ${ON_INVOICES} AS left_over
-  FROM shipments s JOIN organisation_settings t ON t.tenant_id = s.tenant_id LEFT JOIN orders o ON o.id = s.order_id
- WHERE s.tenant_id = $1 AND s.source_type::text <> 'transfer' AND s.status::text <> 'cancelled'`;
+  FROM shipments s JOIN organisation_settings t ON t.tenant_id = s.tenant_id
+ WHERE s.tenant_id = $1 AND s.status::text <> 'cancelled'`;
 
-export interface Billable { id: string; number: string; status: string; branchId: string; orderId: string | null; customerPartnerId: string | null; charge: number | null; waitingCharge: number | null; feeFrom: string | null; place: string | null; day: string | null; invoiced: number }
-export const BILLABLE = `d.id, d.number, d.status, d.branch_id AS "branchId", d.order_id AS "orderId", d.customer_partner_id AS "customerPartnerId", d.charge::float8 AS charge, d.waiting_charge::float8 AS "waitingCharge", d.fee_from AS "feeFrom", d.place, d.day::text AS day, d.invoiced::float8 AS invoiced`;
+export interface Billable { id: string; number: string; status: string; branchId: string; customerPartnerId: string | null; charge: number | null; waitingCharge: number | null; feeFrom: string | null; place: string | null; day: string | null; invoiced: number }
+export const BILLABLE = `d.id, d.number, d.status, d.branch_id AS "branchId", d.customer_partner_id AS "customerPartnerId", d.charge::float8 AS charge, d.waiting_charge::float8 AS "waitingCharge", d.fee_from AS "feeFrom", d.place, d.day::text AS day, d.invoiced::float8 AS invoiced`;
 
 /** What the form shows of one. `price` can be changed there until something of it is invoiced. */
 export const forForm = (d: Billable) => ({ id: d.id, number: d.number, status: d.status, place: d.place, day: d.day, price: atDoor(d) ? null : d.charge, waiting: d.waitingCharge, left: Math.max(minus(billable(d), d.invoiced), 0), fixed: atDoor(d) || d.invoiced > 0 });

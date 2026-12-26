@@ -12,17 +12,15 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
-import { SettingsService } from '../settings/settings.service';
 import { FleetMapQuery } from '../tracking/tracking.controller';
 import { RoadViewsService } from './road-views.service';
 import { HandleDto, ZoneDto } from './road.dto';
 import { RoadService } from './road.service';
 
-@ApiTags('Command centre') @ApiBearerAuth() @RequireModule('shipments')
+@ApiTags('Command centre') @ApiBearerAuth()
 @Controller('road')
 export class RoadController {
-  constructor(private readonly road: RoadService, private readonly views: RoadViewsService, private readonly access: AccessService, private readonly settings: SettingsService) {}
+  constructor(private readonly road: RoadService, private readonly views: RoadViewsService, private readonly access: AccessService) {}
 
   @Get('attention') @RequirePermission('vehicles.view') @ApiOperation({ summary: 'Everything that needs somebody, worst first' })
   async attention(@CurrentUser() user: AuthUser, @Query() q: FleetMapQuery) {
@@ -35,11 +33,11 @@ export class RoadController {
     return this.views.ahead(user.tenantId, await this.access.requireScope(user, 'shipments.view'), q.branchId);
   }
 
-  @Get('trips/:id') @RequirePermission('shipments.view') @ApiOperation({ summary: "One trip's story: speed, stops, papers, money, messages" })
+  @Get('trips/:id') @RequirePermission('shipments.view') @ApiOperation({ summary: "One trip's story: speed, stops, messages" })
   async story(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     const all = await this.access.getAccess(user.tenantId, user.userId);
     return this.views.story(user.tenantId, id, await this.access.requireScope(user, 'shipments.view'), {
-      costs: all.has('costs.view') && (await this.settings.isModuleEnabled(user.tenantId, 'costs')), vehicles: all.has('vehicles.view'), drivers: all.has('drivers.view'),
+      vehicles: all.has('vehicles.view'), drivers: all.has('drivers.view'),
     });
   }
 
@@ -49,7 +47,7 @@ export class RoadController {
   }
 }
 
-@ApiTags('Zones on the map') @ApiBearerAuth() @RequireModule('shipments')
+@ApiTags('Zones on the map') @ApiBearerAuth()
 @Controller('map-zones')
 export class ZonesController {
   constructor(private readonly road: RoadService, private readonly access: AccessService) {}

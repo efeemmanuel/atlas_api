@@ -1,7 +1,7 @@
 /** Request DTOs for delivery links and proof of delivery. */
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -51,12 +51,6 @@ export class ReceiveDto extends WhereDto {
 
   @ApiPropertyOptional({ example: 'Bisi Adeyemi' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   receiverName?: string;
-
-  @ApiPropertyOptional({ example: 'NG 448812', description: 'The number on the seal of the doors' }) @IsOptional() @IsString() @MaxLength(40) @Transform(trim)
-  sealNumber?: string;
-
-  @ApiPropertyOptional({ description: 'The seal was broken or gone' }) @IsOptional() @IsBoolean()
-  sealBroken?: boolean;
 
   @ApiPropertyOptional({ type: PaidDto, description: 'What was paid at the door, when there was something to collect' }) @IsOptional() @ValidateNested() @Type(() => PaidDto)
   paid?: PaidDto;

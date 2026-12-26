@@ -8,35 +8,24 @@ import { Point } from '../tracking/traffic.service';
 
 export interface Place { shipmentId: string; kind: 'pickup' | 'drop'; lat: number; lng: number }
 export interface Leg { km: number; minutes: number }
-/** Speeds learned from the business's own vehicles, by square of about 1 km ("lat|lng" in hundredths of a degree). */
-export type Speeds = Map<string, number>;
-
 const ROAD_KMH = 40;
 /** A road is longer than the straight line. */
 const ROAD_FACTOR = 1.33;
 const EXACT = 10;
 
-export function leg([lat1, lng1]: Point, [lat2, lng2]: Point, speeds: Speeds = new Map()): Leg & { known: number } {
-  const straight = kmBetween(lat1, lng1, lat2, lng2);
-  const steps = Math.min(200, Math.max(1, Math.ceil(straight)));
-  let minutes = 0, known = 0;
-  for (let i = 0; i < steps; i++) {
-    const at = (i + 0.5) / steps;
-    const speed = speeds.get(`${Math.floor((lat1 + (lat2 - lat1) * at) * 100)}|${Math.floor((lng1 + (lng2 - lng1) * at) * 100)}`);
-    if (speed) known++;
-    minutes += (((straight * ROAD_FACTOR) / steps) / (speed ?? ROAD_KMH)) * 60;
-  }
-  return { km: straight * ROAD_FACTOR, minutes, known: known / steps };
+export function leg([lat1, lng1]: Point, [lat2, lng2]: Point): Leg {
+  const km = kmBetween(lat1, lng1, lat2, lng2) * ROAD_FACTOR;
+  return { km, minutes: (km / ROAD_KMH) * 60 };
 }
 
 /** The numbers of the stops in the order they are best visited, leaving from `start` and, when given, ending at `end`. */
-export function bestOrder(start: Point, stops: Place[], end: Point | null, speeds: Speeds = new Map()): number[] {
+export function bestOrder(start: Point, stops: Place[], end: Point | null): number[] {
   const n = stops.length;
   if (n < 2) return stops.map((_, i) => i);
   const at = stops.map((s): Point => [s.lat, s.lng]);
-  const between = at.map((a) => at.map((b) => leg(a, b, speeds).minutes));
-  const first = at.map((a) => leg(start, a, speeds).minutes);
-  const last = at.map((a) => (end ? leg(a, end, speeds).minutes : 0));
+  const between = at.map((a) => at.map((b) => leg(a, b).minutes));
+  const first = at.map((a) => leg(start, a).minutes);
+  const last = at.map((a) => (end ? leg(a, end).minutes : 0));
   /** What has to be visited before each stop. */
   const before = stops.map((s) => (s.kind === 'drop' ? stops.findIndex((x) => x.kind === 'pickup' && x.shipmentId === s.shipmentId) : -1));
   return n <= EXACT ? exact(n, between, first, last, before) : improve(n, between, first, last, before);

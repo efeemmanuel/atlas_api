@@ -1,4 +1,4 @@
-/** Request DTOs for partners (customers and suppliers) and their addresses. */
+/** Request DTOs for clients and their addresses. */
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -20,7 +20,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { AddressType, PartnerStatus, PartnerTier, PartnerType, UPDATES_BY, UpdatesBy } from '../entities/partner.entity';
+import { AddressType, PartnerStatus, PartnerType, UPDATES_BY, UpdatesBy } from '../entities/partner.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const lower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
@@ -88,15 +88,6 @@ export class CreatePartnerDto {
   @IsOptional() @IsEnum(PartnerType)
   type?: PartnerType;
 
-  @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean()
-  isCustomer?: boolean;
-
-  @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean()
-  isSupplier?: boolean;
-
-  @ApiPropertyOptional({ enum: PartnerTier }) @IsOptional() @IsEnum(PartnerTier)
-  tier?: PartnerTier;
-
   @ApiPropertyOptional({ example: 'Ngozi Eze' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   contactPerson?: string;
 
@@ -146,13 +137,6 @@ export class CheckDuplicateDto {
 export class ListPartnersQuery {
   @ApiPropertyOptional({ enum: ['name', 'newest', 'code'] }) @IsOptional() @IsIn(['name', 'newest', 'code'])
   sort?: string;
-
-  @ApiPropertyOptional({ enum: ['customer', 'supplier'] })
-  @IsOptional() @IsIn(['customer', 'supplier'])
-  role?: 'customer' | 'supplier';
-
-  @ApiPropertyOptional({ enum: PartnerTier }) @IsOptional() @IsEnum(PartnerTier)
-  tier?: PartnerTier;
 
   @ApiPropertyOptional({ enum: PartnerStatus }) @IsOptional() @IsEnum(PartnerStatus)
   status?: PartnerStatus;

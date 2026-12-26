@@ -24,7 +24,6 @@ import { DriverErrors } from '../drivers/drivers.errors';
 import { Driver, DriverStatus } from '../drivers/entities/driver.entity';
 import { AssignableVehiclesQuery, AssignDriverDto, CreateVehicleDto, DueQuery, ListVehiclesQuery, UpdateVehicleDto } from './dto/vehicle.dto';
 import { Vehicle, VehicleAvailability, VehicleStatus, VehicleType } from './entities/vehicle.entity';
-import { assertNotGivenOut } from './given-out';
 import { DocumentProblem, MaintenanceService, isoDay } from './maintenance.service';
 import { VehicleErrors } from './vehicles.errors';
 
@@ -160,7 +159,6 @@ export class VehiclesService {
     const { tenantId } = user;
     const vehicle = await this.get(tenantId, id, scope);
     if (vehicle.status === VehicleStatus.RETIRED) throw VehicleErrors.retired(vehicle.registrationNumber);
-    if (vehicle.assignedDriverId !== dto.driverId) await assertNotGivenOut(this.vehicles, tenantId, 'vehicle', [id], true);
     const { from, left, name } = await this.vehicles.manager.transaction(async (m) => {
       const now = await m.findOne(Vehicle, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
       const from = now!.assignedDriverId;
@@ -177,7 +175,6 @@ export class VehiclesService {
       if (left && !dto.move) throw VehicleErrors.driverHasVehicle(driver.fullName, left.registrationNumber);
       // Their other vehicle may be in a branch this person doesn't work in.
       if (left && scope !== 'all' && !scope.includes(left.branchId)) throw VehicleErrors.driverHasVehicle(driver.fullName, left.registrationNumber);
-      if (left) await assertNotGivenOut(m, tenantId, 'vehicle', [left.id], true);
       if (left) await m.update(Vehicle, { id: left.id, tenantId }, { assignedDriverId: null, assignedAt: null });
       await m.update(Vehicle, { id, tenantId }, { assignedDriverId: driver.id, assignedAt: new Date() });
       return { from, left, name: driver.fullName };
@@ -217,7 +214,6 @@ export class VehiclesService {
     const v = await this.get(user.tenantId, id, scope);
     if (v.status === VehicleStatus.RETIRED) throw VehicleErrors.retired(v.registrationNumber);
     if (v.availability === VehicleAvailability.ON_TRIP) throw VehicleErrors.onTrip(v.registrationNumber);
-    await assertNotGivenOut(this.vehicles, user.tenantId, 'vehicle', [id]);
     return this.setStatus(user, v, VehicleStatus.RETIRED, 'vehicle.retired');
   }
 

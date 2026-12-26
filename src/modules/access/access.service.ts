@@ -21,7 +21,6 @@ import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { platformAccess } from '../platform/platform-access';
-import { SettingsService } from '../settings/settings.service';
 import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
@@ -51,7 +50,6 @@ export class AccessService implements OnModuleInit {
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Branch) private readonly branches: Repository<Branch>,
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
-    private readonly settings: SettingsService,
     private readonly audit: AuditService,
     @InjectRepository(PlatformAdmin) private readonly platformAdmins: Repository<PlatformAdmin>,
   ) {}
@@ -60,16 +58,15 @@ export class AccessService implements OnModuleInit {
 
   /**
    * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
-   * Support there speaks as Atlas, so it follows their platform permission to answer. Analytics, private details and
+   * Support there speaks as Atlas, so it follows their platform permission to answer. Private details and
    * saving to files each need a platform permission of their own, whatever else they may do.
    */
   private async platformKeys(userId: string): Promise<string[]> {
     const can = (await platformAccess(this.platformAdmins.manager, userId))?.can ?? [];
     if (!can.includes('businesses.enter')) return [];
     return PERMISSION_KEYS.filter((k) => {
-      if (k.endsWith('.export')) return can.includes('businesses.export') && (k !== 'analytics.export' || can.includes('businesses.analytics'));
+      if (k.endsWith('.export')) return can.includes('businesses.export');
       if (k.startsWith('private.')) return can.includes('businesses.private');
-      if (k.startsWith('analytics.')) return can.includes('businesses.analytics');
       if (k.startsWith('support.') && !can.includes('support.reply')) return false;
       return can.includes('businesses.work') || k.endsWith('.view');
     });
@@ -117,10 +114,7 @@ export class AccessService implements OnModuleInit {
   /** For GET /auth/me/permissions: lets the frontend show or hide buttons. */
   async myPermissions(user: AuthUser) {
     const access = await this.getAccess(user.tenantId, user.userId);
-    const on = new Set((await this.settings.listModules(user.tenantId)).filter((m) => m.enabled).map((m) => m.key));
-    // What belongs to a feature this business doesn't have is left out, so every screen works without it.
-    const off = new Set(PERMISSIONS.filter((p) => p.module && !on.has(p.module)).map((p) => p.key));
-    return [...access].filter(([key]) => !off.has(key)).map(([key, branches]) => ({ key, branches }));
+    return [...access].map(([key, branches]) => ({ key, branches }));
   }
 
   /** The branches this person works in, by name: everyone needs them to fill in a form, also without seeing the details of branches. */
@@ -134,14 +128,10 @@ export class AccessService implements OnModuleInit {
 
   // ==================================================================== roles
 
-  /** The permission list, grouped by area, hiding permissions of switched-off modules. */
-  async listPermissions(tenantId: string) {
-    const visible: typeof PERMISSIONS = [];
-    for (const p of PERMISSIONS) {
-      if (!p.module || (await this.settings.isModuleEnabled(tenantId, p.module))) visible.push(p);
-    }
-    const areas = [...new Set(visible.map((p) => p.area))];
-    return areas.map((area) => ({ area, permissions: visible.filter((p) => p.area === area).map(({ key, name, description, needs }) => ({ key, name, description, level: levelOf(key), needs })) }));
+  /** The permission list, grouped by area. */
+  listPermissions() {
+    const areas = [...new Set(PERMISSIONS.map((p) => p.area))];
+    return areas.map((area) => ({ area, permissions: PERMISSIONS.filter((p) => p.area === area).map(({ key, name, description, needs }) => ({ key, name, description, level: levelOf(key), needs })) }));
   }
 
   async listRoles(tenantId: string) {
@@ -293,13 +283,10 @@ export class AccessService implements OnModuleInit {
     );
   }
 
-  /** For a new business: the ready-made roles that fit what it has. */
-  /** `had`: for a business that got more features later, which it had until then. Only roles for the new ones are added. */
-  async createStarterRoles(manager: EntityManager, tenantId: string, modules: string[], had?: string[]): Promise<void> {
-    const names = had ? (await manager.getRepository(Role).findBy({ tenantId })).map((r) => r.name.toLowerCase()) : [];
-    const fits = (r: (typeof STARTER_ROLES)[number]) => (r.module ? modules.includes(r.module) && !had?.includes(r.module) : !had) && !(r.without && modules.includes(r.without));
+  /** For a new business: the ready-made roles. */
+  async createStarterRoles(manager: EntityManager, tenantId: string): Promise<void> {
     await manager.getRepository(Role).save(
-      STARTER_ROLES.filter((r) => fits(r) && !names.includes(r.name.toLowerCase())).map(({ name, description, permissions }) => manager.getRepository(Role).create({ tenantId, name, description, permissions, permissionsVersion: PERMISSIONS_VERSION })),
+      STARTER_ROLES.map(({ name, description, permissions }) => manager.getRepository(Role).create({ tenantId, name, description, permissions, permissionsVersion: PERMISSIONS_VERSION })),
     );
   }
 
