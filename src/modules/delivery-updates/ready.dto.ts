@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class CameDto {
   @ApiProperty({ description: 'Did the rider come?' }) @IsBoolean() came: boolean;
@@ -14,4 +14,8 @@ export class ReadyDto {
 
 export class RegularDto {
   @ApiProperty({ description: 'Tell where it is every so many minutes' }) @IsBoolean() on: boolean;
+}
+
+export class ToTellDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
 }

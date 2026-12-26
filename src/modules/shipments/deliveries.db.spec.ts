@@ -5,6 +5,9 @@ import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
+import { CASH_ENTITIES } from '../cash/cash.entity';
+import { CustomerMessage, TrackingLink } from '../delivery-updates/delivery-update.entity';
+import { CustodyRecord } from '../pod/pod.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Partner } from '../partners/entities/partner.entity';
@@ -43,7 +46,7 @@ describe('Deliveries (real database)', () => {
   const day = (q: object = {}, access: any = ALL, scope: any = 'all') => deliveries.day(T, q as any, access, scope);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_deliveries', [...RIDER_PAY_ENTITIES, SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_deliveries', [...RIDER_PAY_ENTITIES, ...CASH_ENTITIES, CustodyRecord, TrackingLink, CustomerMessage, SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Okoro Riders', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     IKEJA = (await repo(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' })).id;
     LEKKI = (await repo(Branch).save({ tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' })).id;
@@ -90,6 +93,32 @@ describe('Deliveries (real database)', () => {
     // The last two at the same moment.
     await Promise.all([shipments.deliver(user, b.id, {}), shipments.deliver(user, c.id, {})]);
     expect([await free(musa, Driver), await free(bike, Vehicle)]).toEqual(['available', 'available']);
+  });
+
+  it('counts the receivers who were not told yet', async () => {
+    const s = await make({ driverId: musa, vehicleId: bike });
+    await make();
+    expect((await day()).counts).toMatchObject({ all: 2, untold: 1 });
+    await repo(TrackingLink).save({ tenantId: T, shipmentId: s.id, token: 'x', toldAt: new Date() });
+    expect((await day()).counts).toMatchObject({ untold: 0 });
+  });
+
+  it('always names one person for the goods and one for the money', async () => {
+    const who = (id: string, access: any = { has: () => true }, scope: any = 'all') => deliveries.holder(T, id, access, scope);
+    const s = await make({ driverId: musa, vehicleId: bike, charge: 3000, feeFrom: 'receiver', collectGoods: 20000 }), here = await make({ pickup: undefined });
+    expect(await who(s.id)).toEqual({ goods: { with: 'client', name: 'Mama Ngozi', since: null, driverId: null, sure: null }, money: null });
+    expect((await who(here.id)).goods).toMatchObject({ with: 'office', name: 'Ikeja' });
+    await shipments.dispatch(user, s.id, undefined);
+    expect((await who(s.id)).goods).toMatchObject({ with: 'rider', name: 'Musa Sani', driverId: musa, sure: false });
+    await repo(CustodyRecord).save({ tenantId: T, shipmentId: s.id, kind: 'loading_confirmed', actorType: 'delivery_link', lines: [] });
+    expect((await who(s.id)).goods).toMatchObject({ with: 'rider', sure: true });
+    await shipments.deliver(user, s.id, { paid: { amount: 23000, method: 'cash' } } as any);
+    expect(await who(s.id)).toMatchObject({ goods: { with: 'receiver', name: 'Tunde Bello' }, money: { with: 'rider', name: 'Musa Sani', amount: 23000 } });
+    await db.query(`UPDATE cash_collections SET status = 'handing' WHERE shipment_id = $1`, [s.id]);
+    expect((await who(s.id)).money).toMatchObject({ with: 'counting', amount: null });
+    expect(await who(s.id, new Map())).toMatchObject({ goods: { with: 'receiver' }, money: null });
+    await expect(who(s.id, undefined, [LEKKI])).rejects.toMatchObject(code('SHIPMENT_NOT_FOUND'));
+    await expect(deliveries.holder(OTHER, s.id, ALL, 'all')).rejects.toMatchObject(code('SHIPMENT_NOT_FOUND'));
   });
 
   it('says who is out with which vehicle, and for whom, to people who may know', async () => {

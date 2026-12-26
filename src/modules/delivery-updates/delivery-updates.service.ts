@@ -1,6 +1,7 @@
 /**
  * DeliveryUpdatesService: keeps customers told about their deliveries.
  *   link       the receiver's page for a shipment (made the first time it is asked for)
+ *   toTell     today's receivers with the words to send them from somebody's own WhatsApp; told: that was done
  *   log        what the customer was told
  *   sendNow    a person sends where things stand now
  *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings, Deliveries)
@@ -28,7 +29,8 @@ import { asksCode, codeOf, proofOf } from '../pod/code';
 import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
 import { clock, dayWords, sentence, whereSentence, windowOf } from './wording';
-import { mail } from '../templates/mail';
+import { mail, text } from '../templates/mail';
+import { cash } from '../cash/collect';
 
 const MINUTE = 60_000;
 /** Older news than this isn't news: turning the messages on doesn't tell everyone about last week. */
@@ -55,6 +57,7 @@ const STILL_TRUE: Record<Told, string[]> = {
 
 interface Row {
   id: string; tenantId: string; branchId: string; number: string; status: string; dispatchedAt: Date | null; deliveredAt: Date | null; updatedAt: Date; dueBy: string | null; answer: Shipment['customerAnswer']; today: string; hour: number;
+  currency: string; /** To pay at the door. */ pay: number;
   receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
   customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdateWay | 'none' | null; regularOff: boolean;
   business: string; timezone: string; settings: Partial<OperationalSettings>;
@@ -64,7 +67,7 @@ interface Row {
 const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
     (now() AT TIME ZONE o.timezone)::date::text AS today, extract(hour FROM now() AT TIME ZONE o.timezone)::int AS hour, s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
     c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
-    o.trading_name AS business, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
+    o.trading_name AS business, o.currency, (coalesce(s.collect_goods, 0) + CASE WHEN s.fee_from = 'receiver' THEN coalesce(s.charge, 0) ELSE 0 END)::float8 AS pay, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
     (SELECT count(*)::int FROM shipments x WHERE x.tenant_id = s.tenant_id AND x.vehicle_id = s.vehicle_id AND x.id <> s.id AND x.status IN ('dispatched','in_transit')) AS "otherStops"
   FROM shipments s
   JOIN tenants t ON t.id = s.tenant_id
@@ -94,7 +97,42 @@ export class DeliveryUpdatesService {
 
   async link(user: AuthUser, shipmentId: string, scope: BranchScope) {
     const x = await this.find(user.tenantId, shipmentId, scope);
-    return { url: await this.urlFor(x) };
+    return this.shareOf(x, user.hidden);
+  }
+
+  /** The page and the words to send with it. What is to be paid only for whoever may see prices. */
+  private async shareOf(x: Row, hidden: string[] = []) {
+    const url = await this.urlFor(x), asks = asksCode(proofOf({ ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings }));
+    return {
+      url, phone: x.receiverPhone,
+      words: await text(this.db, x.tenantId, 'sms.tracking', {
+        customer: x.receiver?.split(' ')[0] ?? 'there', number: x.number, client: x.customer !== x.receiver ? x.customer : null, link: url,
+        pay: x.pay && !hidden.includes('prices') ? cash(x.pay, x.currency) : null, code: asks ? 'Your 4-digit code is on that page: say it to the rider only when you have your goods.' : null,
+      }),
+    };
+  }
+
+  /** Deliveries of today that have a rider, with the words for their receiver ready; who still has to hear first. A business may do all of it from its own WhatsApp. */
+  async toTell(user: AuthUser, branchId: string | undefined, scope: BranchScope) {
+    const rows: (Row & { toldAt: Date | null; toldBy: string | null; openedAt: Date | null; sent: boolean })[] = await this.db.query(
+      `SELECT z.*, k.told_at AS "toldAt", k.opened_at AS "openedAt", coalesce(u.full_name, pa.full_name) AS "toldBy", EXISTS (SELECT 1 FROM customer_messages m WHERE m.shipment_id = z.id AND m.status = 'sent') AS sent
+         FROM (${SELECT} WHERE s.tenant_id = $1 AND s.status IN ('assigned','ready','dispatched','in_transit') AND (s.dispatched_at IS NOT NULL OR s.expected_delivery_to IS NULL OR s.expected_delivery_to <= (now() AT TIME ZONE o.timezone)::date)
+                  AND c.updates_by IS DISTINCT FROM 'none' AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND ($3::uuid IS NULL OR s.branch_id = $3)) z
+         LEFT JOIN tracking_links k ON k.shipment_id = z.id LEFT JOIN users u ON u.id = k.told_by LEFT JOIN platform_admins pa ON pa.id = k.told_by
+        ORDER BY z."dispatchedAt" NULLS LAST, z.number LIMIT 100`, [user.tenantId, scope === 'all' ? null : scope, branchId ?? null]);
+    const data: object[] = [];
+    // The page opened counts for nothing here: the office may have looked at it.
+    for (const x of rows.sort((a, b) => Number(!!a.toldAt || a.sent) - Number(!!b.toldAt || b.sent))) data.push({ id: x.id, number: x.number, status: x.status, receiver: x.receiver, told: !!x.toldAt || x.sent, toldAt: x.toldAt, toldBy: x.toldBy, openedAt: x.openedAt, sentByAtlas: x.sent, ...(await this.shareOf(x, user.hidden)) });
+    return { data };
+  }
+
+  /** They pressed the button that opens their own WhatsApp. */
+  async told(user: AuthUser, shipmentId: string, scope: BranchScope) {
+    const x = await this.find(user.tenantId, shipmentId, scope);
+    await this.urlFor(x);
+    await this.db.getRepository(TrackingLink).update({ shipmentId: x.id }, { toldAt: new Date(), toldBy: user.userId });
+    await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'shipment.receiver_told', entityType: 'shipment', entityId: x.id, details: { name: x.number } });
+    return { told: true };
   }
 
   async log(tenantId: string, shipmentId: string, scope: BranchScope) {
@@ -111,9 +149,10 @@ export class DeliveryUpdatesService {
         WHERE m.tenant_id = $1 AND m.shipment_id = $2 AND m.audience = 'customer' ORDER BY "at" DESC LIMIT 50`,
       [tenantId, shipmentId],
     );
+    const [shared = null] = await this.db.query(`SELECT k.told_at AS "toldAt", k.opened_at AS "openedAt", coalesce(u.full_name, p.full_name) AS "toldBy" FROM tracking_links k LEFT JOIN users u ON u.id = k.told_by LEFT JOIN platform_admins p ON p.id = k.told_by WHERE k.shipment_id = $1`, [shipmentId]);
     const ops = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
     const automatic = ops.customerUpdates && x.updatesBy !== 'none';
-    return { automatic, channels: x.updatesBy === 'none' ? [] : waysOf(x).map((w) => w.channel), regular: automatic && ops.customerUpdatesEvery ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null, refused: x.updatesBy === 'none', phone: x.receiverPhone ?? x.customerPhone, messages };
+    return { automatic, channels: x.updatesBy === 'none' ? [] : waysOf(x).map((w) => w.channel), regular: automatic && ops.customerUpdatesEvery ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null, refused: x.updatesBy === 'none', shared, phone: x.receiverPhone ?? x.customerPhone, messages };
   }
 
   async sendNow(user: AuthUser, shipmentId: string, scope: BranchScope) {
@@ -236,6 +275,7 @@ export class DeliveryUpdatesService {
   async page(token: string) {
     const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
     const page = await this.pageOf(link?.shipmentId ?? null);
+    if (!link!.openedAt) await this.db.getRepository(TrackingLink).update({ id: link!.id, openedAt: IsNull() }, { openedAt: new Date() });
     const { shipmentId } = link!, [o] = await this.db.query(`SELECT o.settings FROM organisation_settings o JOIN shipments s ON s.tenant_id = o.tenant_id WHERE s.id = $1`, [shipmentId]);
     const asks = asksCode(proofOf({ ...DEFAULT_OPERATIONAL_SETTINGS, ...o.settings })) && !['delivered', 'returned', 'cancelled'].includes(page.status);
     const visit = page.status === 'delivery_failed' ? await this.lastVisit(shipmentId) : null;

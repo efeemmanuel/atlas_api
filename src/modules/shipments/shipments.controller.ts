@@ -121,6 +121,13 @@ export class ShipmentsController {
     return this.shipments.list(user.tenantId, q, await this.scope(user, VIEW));
   }
 
+  @Get('shipments/:id/holder')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Who has the goods, and the money collected for them, now' })
+  async holder(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.deliveries.holder(user.tenantId, id, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, VIEW), user.hidden);
+  }
+
   @Get('shipments/:id')
   @RequirePermission(VIEW)
   @ApiOperation({ summary: 'One shipment with lines and events' })

@@ -59,6 +59,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - `modules/tracking` keeps positions; `modules/road` is what happens on the way: `road_events` holds visits, long stops, detours, "will be late" and what the rider reports. One row is one thing with a start and an end. The rider is asked first,
   the office hears it only without an answer. An SOS stays until somebody handles it. A web page only sends a position while it is open: say so, never call it live when it isn't.
 - `modules/delivery-updates` tells receivers once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
+- A business can tell receivers from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
+- `shipments/holder.ts` says who has the goods and the money of a delivery now, worked out, never stored.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
 
 ## Words, messages and private details

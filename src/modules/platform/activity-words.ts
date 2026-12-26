@@ -95,6 +95,7 @@ const DID: Record<string, string> = {
   'route.sent': 'sent out the route {it}',
   'shipment.delivered_without_code': 'marked {it} as delivered without the code',
   'rider_page.renewed': 'gave {it} a new address for their page',
+  'shipment.receiver_told': 'sent the receiver of {it} their page',
   'shipment.receiver_said_came': 'got an answer of the receiver, if the rider came with {it}',
   'shipment.customer_answered': 'got an answer of the receiver about {it}',
   'shipment.truck_changed': 'changed the vehicle, or who goes along, of {it}',

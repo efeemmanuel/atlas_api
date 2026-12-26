@@ -25,6 +25,17 @@ export class TrackingLink extends TenantBaseEntity {
   /** Nobody hears any more every so many minutes where this one is: the customer or the office stopped it. */
   @Column({ name: 'regular_off', default: false })
   regularOff: boolean;
+
+  /** Somebody sent the receiver this address from their own phone. Atlas can't see that, only that they pressed the button. */
+  @Column({ name: 'told_at', type: 'timestamptz', nullable: true })
+  toldAt: Date | null;
+
+  @Column({ name: 'told_by', type: 'uuid', nullable: true })
+  toldBy: string | null;
+
+  /** The first time the page was opened. */
+  @Column({ name: 'opened_at', type: 'timestamptz', nullable: true })
+  openedAt: Date | null;
 }
 
 @Entity('customer_messages')

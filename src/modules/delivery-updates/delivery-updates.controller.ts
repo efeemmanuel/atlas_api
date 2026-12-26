@@ -4,18 +4,20 @@
  *   POST /shipments/:id/customer-updates        pod.record       tell them now where things stand
  *   PUT  /shipments/:id/customer-updates        pod.record       hear every so many minutes where it is: on or off
  *   POST /shipments/:id/tracking-link           pod.record       the customer's own page (always the same address)
+ *   POST /shipments/:id/told                    pod.record       somebody sent it from their own WhatsApp
+ *   GET  /receivers/to-tell                     pod.record       today's receivers, with the words to send
  *   POST /track/:token/ready                    no sign-in; the customer says if somebody can receive it
  *   POST /track/:token/regular                  no sign-in; the customer stops those messages, or wants them again
  *   GET  /track/:token                          no sign-in; the token is the key; rate-limited
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { CameDto, ReadyDto, RegularDto } from './ready.dto';
+import { CameDto, ReadyDto, RegularDto, ToTellDto } from './ready.dto';
 import { DeliveryUpdatesService } from './delivery-updates.service';
 
 @ApiTags('Customer updates')
@@ -49,12 +51,34 @@ export class DeliveryUpdatesController {
     return this.updates.regular(user, id, dto.on, await this.access.requireScope(user, 'pod.record'));
   }
 
+  @Post('told')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: 'Somebody sent the receiver their page from their own WhatsApp' })
+  async told(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.updates.told(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+
   @Post('tracking-link')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('pod.record')
   @ApiOperation({ summary: "The customer's own page for this delivery" })
   async link(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.updates.link(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+}
+
+@ApiTags('Customer updates')
+@ApiBearerAuth()
+@Controller('receivers')
+export class ReceiversController {
+  constructor(private readonly updates: DeliveryUpdatesService, private readonly access: AccessService) {}
+
+  @Get('to-tell')
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: "Today's receivers with their page and the words to send, who has not heard yet first" })
+  async toTell(@CurrentUser() user: AuthUser, @Query() dto: ToTellDto) {
+    return this.updates.toTell(user, dto.branchId, await this.access.requireScope(user, 'pod.record'));
   }
 }
 

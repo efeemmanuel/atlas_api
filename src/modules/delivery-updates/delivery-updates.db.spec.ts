@@ -76,6 +76,28 @@ describe('Customer updates (real database)', () => {
   afterEach(() => jest.restoreAllMocks());
   afterAll(() => db?.destroy());
 
+  it('has the words ready for somebody who sends them from their own WhatsApp, and remembers who was told', async () => {
+    const a = await trip({ receiverName: 'Kemi Ojo', receiverPhone: '+2348031112299', charge: 3000, feeFrom: 'receiver', collectGoods: 20000 }), b = await trip({ status: 'assigned', dispatchedAt: null }), later = await trip({ status: 'assigned', dispatchedAt: null, expectedDeliveryTo: '2099-01-01' });
+    await trip({ status: 'draft', dispatchedAt: null });
+    const list = async (u: any = user(), scope: any = 'all') => (await updates.toTell(u, undefined, scope)).data as any[];
+    const [first, second, ...none] = await list();
+    expect([first.id, second.id, none]).toEqual([a.id, b.id, []]);
+    expect(first).toMatchObject({ told: false, phone: '+2348031112299' });
+    expect(first.words).toBe(`Hello Kemi, Bello Riders is bringing your delivery from Mama Ngozi Stores. Follow it here: ${first.url} Please have ₦23,000 ready. Your 4-digit code is on that page: say it to the rider only when you have your goods.`);
+    expect((await list({ ...user(), hidden: ['prices'] }))[0].words).not.toMatch(/₦/);
+    await settings({ customerUpdates: false, deliveryCode: false });
+    expect(second.words && (await list())[1].words).not.toMatch(/code/);
+    await updates.told(user(), a.id, 'all');
+    await updates.page(first.url.split('/').pop());
+    expect((await list()).map((x) => [x.id, x.told, !!x.openedAt])).toEqual([[b.id, false, false], [a.id, true, true]]);
+    expect((await updates.log(T, a.id, 'all')).shared).toMatchObject({ toldAt: expect.any(Date), openedAt: expect.any(Date) });
+    expect(await list({ ...user(), tenantId: OTHER })).toEqual([]);
+    expect(await list(user(), [OTHER])).toEqual([]);
+    await repo(Partner).update(customer.id, { updatesBy: 'none' });
+    expect(await list()).toEqual([]);
+    expect((await updates.link(user(), later.id, 'all')).url).toMatch(/\/t\//);
+  });
+
   it('asks TomTom with the kind of vehicle, keeps the road, and does not ask again too soon', async () => {
     env.TOMTOM_API_KEY = 'secret-key';
     const points = Array.from({ length: 900 }, (_, i) => ({ latitude: 6.45 + i / 10_000, longitude: 3.39 }));

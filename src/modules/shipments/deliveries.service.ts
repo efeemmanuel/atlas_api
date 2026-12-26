@@ -7,6 +7,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { SettingsService } from '../settings/settings.service';
+import { holderOf } from './holder';
+import { ShipmentErrors } from './shipments.errors';
 import { DayQuery } from './dto/shipment.dto';
 
 const OPEN = `('draft','assigned','ready','dispatched','in_transit','delivery_failed')`;
@@ -36,6 +38,13 @@ export class DeliveriesService {
     );
   }
 
+  /** Who has the goods and the money of one delivery now. */
+  async holder(tenantId: string, id: string, access: Map<string, BranchScope>, scope: BranchScope, hidden: string[] = []) {
+    const x = await holderOf(this.db, tenantId, id, scope, { money: access.has('cash.view') && !hidden.includes('prices'), riders: access.has('drivers.view'), clients: access.has('partners.view') });
+    if (!x) throw ShipmentErrors.notFound();
+    return x;
+  }
+
   async day(tenantId: string, q: DayQuery, access: Map<string, BranchScope>, scope: BranchScope, hidden: string[] = []) {
     const term = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     /** Names only for people who may see those records. */
@@ -48,6 +57,7 @@ export class DeliveriesService {
                s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.pickup_address AS "pickupAddress", s.destination_address AS "destinationAddress", s.provider_name AS provider,
                CASE WHEN $5 THEN c.name END AS customer, CASE WHEN $6 THEN w.id END AS "driverId", coalesce(CASE WHEN $6 THEN w.full_name END, s.truck_driver) AS driver, CASE WHEN $7 THEN v.id END AS "vehicleId", coalesce(CASE WHEN $7 THEN v.registration_number END, s.truck_plate) AS vehicle, coalesce(CASE WHEN $7 THEN v.type::text END, s.truck_type) AS "vehicleType",
                a.arrives_at AS "arrivesAt",
+               s.status IN ('assigned','ready','dispatched','in_transit') AND c.updates_by IS DISTINCT FROM 'none' AND NOT EXISTS (SELECT 1 FROM tracking_links tl WHERE tl.shipment_id = s.id AND tl.told_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM customer_messages cm WHERE cm.shipment_id = s.id AND cm.status = 'sent') AS untold,
                nullif(coalesce(s.collect_goods, 0) + CASE WHEN s.fee_from = 'receiver' THEN coalesce(s.charge, 0) ELSE 0 END, 0)::float8 AS "collectAtDoor",
                (SELECT coalesce(json_agg(json_build_object('name', coalesce(x.description, 'Item ' || x.line_number), 'quantity', coalesce(x.quantity_loaded, x.quantity_planned)::float) ORDER BY x.line_number), '[]')
                   FROM shipment_lines x WHERE x.shipment_id = s.id AND x.tenant_id = $1) AS items
@@ -64,7 +74,7 @@ export class DeliveriesService {
     const withTerm = term ? [...params, term] : params;
     const [{ proofOfDeliveryRequired }, [counts], data] = await Promise.all([
       this.settings.getOperational(tenantId),
-      this.db.query(`${all} SELECT count(*)::int AS "all", ${Object.entries(SHOW).map(([k, w]) => `count(*) FILTER (WHERE ${w})::int AS ${k}`).join(', ')}, count(*) FILTER (WHERE d.status = 'draft')::int AS unassigned FROM d WHERE ${search}`, withTerm),
+      this.db.query(`${all} SELECT count(*)::int AS "all", ${Object.entries(SHOW).map(([k, w]) => `count(*) FILTER (WHERE ${w})::int AS ${k}`).join(', ')}, count(*) FILTER (WHERE d.status = 'draft')::int AS unassigned, count(*) FILTER (WHERE d.untold)::int AS untold FROM d WHERE ${search}`, withTerm),
       this.db.query(
         `${all} SELECT d.*, ${LATE} AS late FROM d WHERE ${search} AND ${q.show ? SHOW[q.show] : 'true'}
          ORDER BY CASE d.status WHEN 'draft' THEN 0 WHEN 'delivery_failed' THEN 1 WHEN 'assigned' THEN 2 WHEN 'ready' THEN 2 WHEN 'delivered' THEN 4 WHEN 'returned' THEN 4 ELSE 3 END, d."dueBy" NULLS LAST, d."createdAt" LIMIT ${MOST}`,
