@@ -45,7 +45,7 @@ export class RoadViewsService {
     const list: Attention[] = events.map((e) => {
       const long = span((Date.now() - new Date(e.startedAt).getTime()) / 60_000);
       const clock = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: e.timezone }).format(new Date(d));
-      const driver = e.answer ? `The driver said: ${REASON_WORDS[e.answer as Reason]}${e.answerNote ? `, "${e.answerNote}"` : ''}.` : e.askedAt ? 'The driver was asked why. No answer yet.' : "The driver's page isn't open, so nobody was asked yet.";
+      const driver = e.answer ? `The rider said: ${REASON_WORDS[e.answer as Reason]}${e.answerNote ? `, "${e.answerNote}"` : ''}.` : e.askedAt ? 'The rider was asked why. No answer yet.' : "The rider's page isn't open, so nobody was asked yet.";
       const kind = e.kind === 'visit' ? 'danger' : (e.kind as RoadKind);
       const why = kind === 'danger' ? `In ${e.place} for ${long}.` : kind === 'late_ahead' ? `Arrives about ${clock(e.arrivesAt)}, deliveries are taken until ${clock(e.closing)}.` : ['stopped', 'off_route'].includes(kind) ? `For ${long}. ${driver}` : (e.note ?? (Date.now() - new Date(e.startedAt).getTime() < 60_000 ? 'Reported just now.' : `Reported ${long} ago.`));
       return { id: e.id, kind, tone: ['sos', 'accident', 'breakdown', 'danger'].includes(kind) ? 'bad' : e.answer ? 'info' : 'warn', title: `${e.truck}: ${kind === 'danger' ? 'in a danger area' : kind === 'sos' ? 'SOS' : WORDS[kind].toLowerCase()}`, why, at: e.startedAt, itemId: e.vehicleId ?? e.shipmentId, shipmentId: e.shipmentId, eventId: kind === 'danger' ? null : e.id };
@@ -94,7 +94,7 @@ export class RoadViewsService {
     const [s] = await this.db.query(
       `SELECT s.id, s.number, s.status, s.branch_id AS "branchId", s.vehicle_id AS "vehicleId", s.driver_id AS "driverId", s.dispatched_at AS "leftAt", s.delivered_at AS "deliveredAt", d.licence_expires_at::text AS licence
          FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 WHERE s.tenant_id = $1 AND s.id = $2`, [tenantId, shipmentId]);
-    if (!s || (scope !== 'all' && !scope.includes(s.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (!s || (scope !== 'all' && !scope.includes(s.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' });
     const [trail, steps, road, told, papers] = await Promise.all([
       this.db.query(`SELECT latitude::float AS lat, longitude::float AS lng, extract(epoch FROM seen_at)::float AS at FROM vehicle_trail WHERE tenant_id = $1 AND shipment_id = $2 AND seen_at >= coalesce($3::timestamptz, 'epoch') ORDER BY seen_at`, [tenantId, shipmentId, s.leftAt]) as Promise<Point[]>,
       this.db.query(`SELECT e.to_status AS status, e.note, e.occurred_at AS at, u.full_name AS by FROM shipment_events e LEFT JOIN users u ON u.id = e.actor_id AND u.tenant_id = $1 WHERE e.tenant_id = $1 AND e.shipment_id = $2 ORDER BY e.occurred_at`, [tenantId, shipmentId]) as Promise<any[]>,
@@ -112,15 +112,15 @@ export class RoadViewsService {
       ...steps.map((e) => ({ at: e.at, kind: 'step', title: `status:${e.status}`, detail: [e.note, e.by].filter(Boolean).join('. ') || null, minutes: null, handled: null })),
       ...road.map((e) => ({
         at: e.started_at, kind: e.kind === 'visit' && e.danger ? 'danger' : e.kind, title: e.kind === 'visit' ? `At ${e.place}` : WORDS[e.kind as RoadKind],
-        detail: [e.note, e.answer && `The driver said: ${REASON_WORDS[e.answer as Reason]}${e.answer_note ? `, "${e.answer_note}"` : ''}`].filter(Boolean).join('. ') || null,
+        detail: [e.note, e.answer && `The rider said: ${REASON_WORDS[e.answer as Reason]}${e.answer_note ? `, "${e.answer_note}"` : ''}`].filter(Boolean).join('. ') || null,
         minutes: ['visit', 'stopped', 'off_route'].includes(e.kind) ? minutes([e]) : null, handled: e.handled_at ? { by: e.handledName ?? 'Somebody', note: e.handled_note } : null,
       })),
-      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? 'Message to the customer' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
+      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? 'Message to the receiver' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     return {
       number: s.number, leftAt: s.leftAt, deliveredAt: s.deliveredAt, ...speeds(trail, !['dispatched', 'in_transit'].includes(s.status)), kmDriven: Math.round(trail.reduce((n, p, i) => n + (i ? kmBetween(trail[i - 1].lat, trail[i - 1].lng, p.lat, p.lng) : 0), 0) * 10) / 10,
       stoppedMinutes: minutes(stood.filter((e) => e.kind === 'stopped')), waitedMinutes: minutes(stood.filter((e) => e.kind === 'visit')),
-      papers: papers && [...papers, ...(may.drivers && s.licence ? [{ name: "Driver's licence", expiresAt: s.licence }] : [])], timeline,
+      papers: papers && [...papers, ...(may.drivers && s.licence ? [{ name: "Rider's licence", expiresAt: s.licence }] : [])], timeline,
     };
   }
 }

@@ -56,7 +56,7 @@ describe('Messages (real database)', () => {
     await db.getRepository(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: new Date('2030-01-01T13:30:00Z'), kmLeft: 3, source: 'traffic', checkedAt: new Date() } as any);
     const then = await messages.compose(ada, 'customer', 'all', s.id);
     expect(then.ready.find((r) => r.id === 'late')!.text).toMatch(/^Your delivery is running late. Sorry about that. We now expect it about 2:30\spm.$/);
-    expect((await messages.compose(ada, 'team', 'all', s.id)).ready.find((r) => r.id === 'check')!.text).toBe('Please check on KJA-1. Call the driver, Sani, and tell me what you find.');
+    expect((await messages.compose(ada, 'team', 'all', s.id)).ready.find((r) => r.id === 'check')!.text).toBe('Please check on KJA-1. Call the rider, Sani, and tell me what you find.');
   });
 
   it('writes to the customer with the link to follow it, by the way that was chosen', async () => {

@@ -6,7 +6,7 @@ export const VehicleErrors = {
   driverHasVehicle: (name: string, reg: string) =>
     new ConflictException({ code: 'DRIVER_HAS_VEHICLE', message: `${name} already has ${reg}.` }),
 
-  driverNotActive: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_NOT_ACTIVE', message: `${name} isn't an active driver.` }),
+  driverNotActive: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_NOT_ACTIVE', message: `${name} isn't an active rider.` }),
 
   notFound: () => new NotFoundException({ code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' }),
 
@@ -27,7 +27,7 @@ export const VehicleErrors = {
   onTrip: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: `${reg} is on a trip.` }),
 
   onTripManual: () =>
-    new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: '"On trip" is set by shipments. It can\'t be changed by hand.' }),
+    new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: '"On trip" is set by deliveries. It can\'t be changed by hand.' }),
 
   unavailable: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_UNAVAILABLE', message: `${reg} is marked unavailable.` }),
 

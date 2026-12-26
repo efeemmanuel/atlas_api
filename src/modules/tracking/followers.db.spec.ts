@@ -165,7 +165,7 @@ describe('Rented trucks and following a load (real database)', () => {
     await db.query(`UPDATE shipment_watch SET apart_since = now() - interval '6 minutes'`);
     await followers.watch();
     await followers.watch();
-    expect(told).toEqual([expect.objectContaining({ to: [ada.userId, owner], title: `${s.number}: the truck and Musa Sani are 20 km apart` })]);
+    expect(told).toEqual([expect.objectContaining({ to: [ada.userId, owner], title: `${s.number}: the vehicle and Musa Sani are 20 km apart` })]);
     // Hours later it is old news.
     await db.query(`UPDATE vehicle_positions SET seen_at = now() - interval '1 hour'`);
     await db.query(`UPDATE shipment_watch SET seen_at = now() - interval '1 hour'`);

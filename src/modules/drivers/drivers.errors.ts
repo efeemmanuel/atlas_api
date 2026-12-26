@@ -6,7 +6,7 @@ export const displayDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export const DriverErrors = {
-  notFound: () => new NotFoundException({ code: 'DRIVER_NOT_FOUND', message: 'Driver not found.' }),
+  notFound: () => new NotFoundException({ code: 'DRIVER_NOT_FOUND', message: 'Rider not found.' }),
 
   licenceTaken: (licence: string, usedBy?: string) =>
     new ConflictException({
@@ -33,11 +33,11 @@ export const DriverErrors = {
   onTripManual: () =>
     new UnprocessableEntityException({
       code: 'DRIVER_ON_TRIP',
-      message: '"On trip" is set by shipments. It can\'t be changed by hand.',
+      message: '"On trip" is set by deliveries. It can\'t be changed by hand.',
     }),
 
   suspensionReasonRequired: () =>
-    new BadRequestException({ code: 'SUSPENSION_REASON_REQUIRED', message: 'Give a reason for suspending this driver.' }),
+    new BadRequestException({ code: 'SUSPENSION_REASON_REQUIRED', message: 'Give a reason for suspending this rider.' }),
 
   alreadySuspended: (name: string) => new ConflictException({ code: 'DRIVER_ALREADY_SUSPENDED', message: `${name} is already suspended.` }),
 

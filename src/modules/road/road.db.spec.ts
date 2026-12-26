@@ -163,7 +163,7 @@ describe('On the road (real database)', () => {
     expect(told).toEqual([]);
     await older(40);
     await road.watch();
-    expect(told).toMatchObject([{ detail: expect.stringContaining('The driver said: resting or eating. It is still so.') }]);
+    expect(told).toMatchObject([{ detail: expect.stringContaining('The rider said: resting or eating. It is still so.') }]);
   });
 
   it('says nothing about standing still at the customer or a warehouse, or when it is switched off', async () => {
@@ -276,7 +276,7 @@ describe('On the road (real database)', () => {
     await db.query(`INSERT INTO vehicle_document_types VALUES ($1,'Insurance')`, [id(0xf2)]);
     await db.query(`INSERT INTO vehicle_documents VALUES ($1,$2,$3,$4,'current')`, [T, V, id(0xf2), day(-1)]);
     const story = await views.story(T, s.id, 'all', { vehicles: true, drivers: true });
-    expect(story).toMatchObject({ stoppedMinutes: 45, waitedMinutes: 0, papers: [{ name: 'Insurance' }, { name: "Driver's licence" }] });
+    expect(story).toMatchObject({ stoppedMinutes: 45, waitedMinutes: 0, papers: [{ name: 'Insurance' }, { name: "Rider's licence" }] });
     expect(story.timeline.map((x) => x.kind).sort()).toEqual(['step', 'stopped']);
     expect(await views.story(T, s.id, 'all', { vehicles: false, drivers: false })).toMatchObject({ papers: null });
   });

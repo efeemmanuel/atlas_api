@@ -29,11 +29,11 @@ const NEWS_MINUTES = 60;
 const ENDED = ['delivered', 'returned', 'cancelled'];
 
 export const WORDS: Record<RoadKind, string> = {
-  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The customer can't receive it",
+  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The receiver can't receive it",
   breakdown: 'Breakdown', accident: 'Accident', checkpoint: 'Held at a checkpoint', bad_road: 'Bad road', police: 'Stopped by the police', other: 'Problem on the road',
 };
 export const REASON_WORDS: Record<Reason, string> = {
-  rest: 'resting or eating', fuel: 'buying fuel', traffic: 'in traffic', checkpoint: 'at a checkpoint', road_closed: 'the road is closed', customer: 'waiting for a customer', other: 'something else',
+  rest: 'resting or eating', fuel: 'buying fuel', traffic: 'in traffic', checkpoint: 'at a checkpoint', road_closed: 'the road is closed', customer: 'waiting for the receiver', other: 'something else',
 };
 export const span = (minutes: number) => { const m = Math.max(0, Math.round(minutes)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
 
@@ -115,9 +115,9 @@ export class RoadService {
       `SELECT coalesce(v.registration_number, s.truck_plate) AS plate, coalesce(d.full_name, s.truck_driver) AS driver FROM shipments s LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 WHERE s.id = $2`,
       [tenantId, shipmentId],
     );
-    const name = who[0]?.driver ?? 'The driver';
+    const name = who[0]?.driver ?? 'The rider';
     const title = sos ? `SOS from ${name}, ${who[0]?.plate ?? shipment.number}` : `${WORDS[dto.kind]}: ${who[0]?.plate ?? shipment.number}`;
-    const detail = [dto.note, sos ? 'Call the driver now.' : `Reported by ${name} on ${shipment.number}.`, lat == null ? 'The phone gave no position.' : ''].filter(Boolean).join(' ');
+    const detail = [dto.note, sos ? 'Call the rider now.' : `Reported by ${name} on ${shipment.number}.`, lat == null ? 'The phone gave no position.' : ''].filter(Boolean).join(' ');
     const to = await officeOf(this.db, tenantId, shipmentId, null);
     // An emergency is for everybody who can act on it, not only whoever sent the truck off.
     if (sos) to.push(...(await holdersOf(this.db, tenantId, 'road.handle', shipment.branchId)).map((h) => h.id));
@@ -269,11 +269,11 @@ export class RoadService {
     const clock = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: x.timezone }).format(new Date(d));
     if (x.kind === 'visit') {
       if (leaving) return { title: `${x.truck} left ${x.place}`, detail: `${x.number} was there ${span((new Date(x.endedAt).getTime() - new Date(x.startedAt).getTime()) / 60_000)}, until ${clock(x.endedAt)}.` };
-      return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the driver and ask if all is well.' : ''}` };
+      return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the rider and ask if all is well.' : ''}` };
     }
-    if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the customer before they ask.` };
-    if (x.kind === 'not_ready') return { title: `${x.number}: the customer can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
-    const why = x.answer ? `The driver said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the driver on their phone and got no answer.' : "The driver's page isn't open, so nobody was asked yet.";
+    if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the receiver before they ask.` };
+    if (x.kind === 'not_ready') return { title: `${x.number}: the receiver can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
+    const why = x.answer ? `The rider said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the rider on their phone and got no answer.' : "The rider's page isn't open, so nobody was asked yet.";
     return { title: x.kind === 'stopped' ? `${x.truck} has been standing still for ${long}` : `${x.truck} left the planned road`, detail: `${x.number}. ${why} Call and ask.` };
   }
 }

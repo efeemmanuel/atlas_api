@@ -50,7 +50,7 @@ export class TruckDto {
   @ApiPropertyOptional({ example: '08031234567' }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
   truckDriverPhone?: string | null;
 
-  @ApiPropertyOptional({ example: 'sani@example.com' }) @IsOptional() @IsEmail({}, { message: "Enter the driver's email like name@example.com." }) @MaxLength(254) @Transform(trim)
+  @ApiPropertyOptional({ example: 'sani@example.com' }) @IsOptional() @IsEmail({}, { message: "Enter the rider's email like name@example.com." }) @MaxLength(254) @Transform(trim)
   truckDriverEmail?: string | null;
 
   @ApiPropertyOptional({ description: 'The user who follows the load (GET /following/people)' }) @IsOptional() @IsUUID()
@@ -103,7 +103,7 @@ export class CreateDeliveryDto {
   @ApiPropertyOptional({ example: 20000, description: 'Collected from the receiver for the goods; owed to the customer' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
   collectGoods?: number;
 
-  @ApiPropertyOptional({ description: 'With vehicleId: gives it to this driver straight away (needs shipments.assign)' }) @IsOptional() @IsUUID()
+  @ApiPropertyOptional({ description: 'With vehicleId: gives it to this rider straight away (needs shipments.assign)' }) @IsOptional() @IsUUID()
   driverId?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
@@ -126,7 +126,7 @@ export class DayQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   branchId?: string;
 
-  @ApiPropertyOptional({ description: 'Number, receiver, customer, driver or address' }) @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  @ApiPropertyOptional({ description: 'Number, receiver, client, rider or address' }) @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
   q?: string;
 
   @ApiPropertyOptional({ enum: DAY_VIEWS }) @IsOptional() @IsIn(DAY_VIEWS)
@@ -157,7 +157,7 @@ export class UpdateShipmentDto {
 }
 
 export class ChangeTruckDto extends TruckDto {
-  @ApiPropertyOptional({ example: 'The first truck broke down at Ore' }) @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
+  @ApiPropertyOptional({ example: 'The first vehicle broke down at Ore' }) @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
   note?: string;
 }
 
@@ -171,7 +171,7 @@ export class AssignShipmentDto extends TruckDto {
   @ApiPropertyOptional({ description: 'Internal' }) @IsOptional() @IsUUID()
   vehicleId?: string;
 
-  @ApiPropertyOptional({ example: 'GIG Logistics', description: 'External; the name of the truck driver when left out' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
+  @ApiPropertyOptional({ example: 'GIG Logistics', description: 'External; the name of the rider when left out' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   providerName?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
@@ -190,13 +190,13 @@ export class QuantityLineDto {
 }
 
 export class DispatchShipmentDto {
-  @ApiPropertyOptional({ type: [QuantityLineDto], description: 'Loaded per shipment line; lines left out are loaded in full' })
+  @ApiPropertyOptional({ type: [QuantityLineDto], description: 'Loaded per delivery line; lines left out are loaded in full' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => QuantityLineDto)
   lines?: QuantityLineDto[];
 }
 
 export class DeliverShipmentDto {
-  @ApiPropertyOptional({ type: [QuantityLineDto], description: 'Delivered per shipment line; lines left out are delivered in full' })
+  @ApiPropertyOptional({ type: [QuantityLineDto], description: 'Delivered per delivery line; lines left out are delivered in full' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => QuantityLineDto)
   lines?: QuantityLineDto[];
 
@@ -252,7 +252,7 @@ export class CreateShipmentReasonDto {
 export const SHIPMENT_SORTS = ['newest', 'oldest', 'delivery', 'number'] as const;
 
 export class ListShipmentsQuery {
-  @ApiPropertyOptional({ example: 'SHP-0001', description: 'Shipment number or receiver' }) @IsOptional() @IsString() @MaxLength(100) @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiPropertyOptional({ example: 'SHP-0001', description: 'Delivery number or receiver' }) @IsOptional() @IsString() @MaxLength(100) @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   q?: string;
 
   @ApiPropertyOptional({ enum: ShipmentStatus }) @IsOptional() @IsEnum(ShipmentStatus)
@@ -264,7 +264,10 @@ export class ListShipmentsQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   driverId?: string;
 
-  @ApiPropertyOptional({ description: 'Open shipments past their delivery window' })
+  @ApiPropertyOptional({ description: 'The client who sent it' }) @IsOptional() @IsUUID()
+  customerId?: string;
+
+  @ApiPropertyOptional({ description: 'Open deliveries past their delivery window' })
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()
   late?: boolean;
 
@@ -280,7 +283,7 @@ export class ListShipmentsQuery {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   vehicleId?: string;
 
-  @ApiPropertyOptional({ enum: ['internal', 'external'], description: 'Own driver or an outside provider' }) @IsOptional() @IsIn(['internal', 'external'])
+  @ApiPropertyOptional({ enum: ['internal', 'external'], description: 'Own rider or an outside provider' }) @IsOptional() @IsIn(['internal', 'external'])
   carrier?: 'internal' | 'external';
 
   @ApiPropertyOptional({ enum: SHIPMENT_SORTS, default: 'newest' }) @IsOptional() @IsIn(SHIPMENT_SORTS)

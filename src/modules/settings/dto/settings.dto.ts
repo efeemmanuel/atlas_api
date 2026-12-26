@@ -32,7 +32,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ example: 2, description: 'Note when a load is this many km from its planned road; 0 = never' }) @IsOptional() @IsInt() @Min(0) @Max(50) offRouteKm?: number;
   @ApiPropertyOptional({ example: 10, description: 'Minutes the driver has to say why, before the office hears' }) @IsOptional() @IsInt() @Min(0) @Max(120) askDriverMinutes?: number;
   @ApiPropertyOptional({ description: 'Tell the office when a load reaches its customer' }) @IsOptional() @IsBoolean() tellArrivals?: boolean;
-  @ApiPropertyOptional({ example: 18, description: 'The last hour customers take deliveries' }) @IsOptional() @IsInt() @Min(1) @Max(24) deliveriesUntil?: number;
+  @ApiPropertyOptional({ example: 18, description: 'The last hour receivers take deliveries' }) @IsOptional() @IsInt() @Min(1) @Max(24) deliveriesUntil?: number;
   @ApiPropertyOptional({ enum: ['receiver', 'goods', 'client', 'paid'], description: 'Who usually pays for a delivery' }) @IsOptional() @IsIn(['receiver', 'goods', 'client', 'paid']) feeFrom?: 'receiver' | 'goods' | 'client' | 'paid';
   @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
   @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;
@@ -40,8 +40,8 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: APPROVAL_CHOICES, description: 'When a second person has to agree; auto follows the size of the team' }) @IsOptional() @IsIn([...APPROVAL_CHOICES]) approvals?: ApprovalChoice;
   @ApiPropertyOptional({ description: 'Cash is counted twice from this amount on; 0 = always' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) cashSecondCountFrom?: number;
   @ApiPropertyOptional({ description: "A delivery is only closed with the code the receiver has" }) @IsOptional() @IsBoolean() deliveryCode?: boolean;
-  @ApiPropertyOptional({ description: 'Tell customers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
-  @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell customers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
+  @ApiPropertyOptional({ description: 'Tell receivers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
+  @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell receivers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
   @ApiPropertyOptional({ enum: UPDATE_EVERY, description: 'Minutes between two messages about where it is; 0 = off' }) @IsOptional() @IsIn(UPDATE_EVERY) customerUpdatesEvery?: number;
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
 }

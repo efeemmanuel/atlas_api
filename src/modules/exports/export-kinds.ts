@@ -45,7 +45,7 @@ export const KINDS: Record<ExportName, ExportKind> = {
   customers: { ...partner, title: 'Clients' },
   cash: {
     title: 'Cash on delivery', area: 'cash', query: ListCollectionsQuery, names: { branches: ['branchId'] },
-    columns: [text('Delivery', 'shipment'), text('Receiver', 'receiver'), text('Branch', (r, n) => n('branches', r.branchId)), text('Driver', 'who'), text('Client', 'client'), day('Collected on', 'at'), number('To collect', 'expected'), number('Collected', 'collected'), status('How', 'method'), text('Note', 'note'),
+    columns: [text('Delivery', 'shipment'), text('Receiver', 'receiver'), text('Branch', (r, n) => n('branches', r.branchId)), text('Rider', 'who'), text('Client', 'client'), day('Collected on', 'at'), number('To collect', 'expected'), number('Collected', 'collected'), status('How', 'method'), text('Note', 'note'),
       number('Kept for the delivery', 'feeKept'), number('For the client', 'forClient'), status('With', 'status'), text('Given in as', 'handover'), text('Paid to the client as', 'payout')],
   },
   invoices: {
@@ -54,14 +54,14 @@ export const KINDS: Record<ExportName, ExportKind> = {
   },
   shipments: {
     title: 'Deliveries', area: 'shipments', query: ListShipmentsQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },
-    columns: [text('Number', 'number'), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), text('Outside vehicle', 'truckPlate'), text('Outside rider', 'truckDriver'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
+    columns: [text('Number', 'number'), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), text('Outside vehicle', 'truckPlate'), text('Outside rider', 'truckDriver'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
   },
   routes: {
     title: 'Routes', area: 'shipments', query: ListRoutesQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },
-    columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Driver', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Deliveries', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
+    columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Deliveries', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
   },
   drivers: {
-    title: 'Drivers', area: 'drivers', query: ListDriversQuery, names: { branches: ['branchId'] },
+    title: 'Riders', area: 'drivers', query: ListDriversQuery, names: { branches: ['branchId'] },
     columns: [text('Code', 'code'), text('Name', 'fullName'), text('Phone', 'phone'), text('Email', 'email'), text('Licence number', 'licenceNumber'), text('Licence class', 'licenceClass'), day('Licence expires', 'licenceExpiresAt'), status('Employment', 'employmentType'), text('Branch', (r, n) => n('branches', r.branchId)), status('Availability', 'availability'), status()],
   },
   vehicles: {

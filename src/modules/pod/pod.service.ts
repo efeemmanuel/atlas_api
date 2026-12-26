@@ -204,7 +204,7 @@ export class PodService {
     const link = await this.findLink(this.links.manager, token);
     if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
     const [who] = await this.dataSource.query(`SELECT coalesce(d.full_name, s.truck_driver) AS name FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id WHERE s.id = $1 AND s.tenant_id = $2`, [link.shipmentId, link.tenantId]);
-    await agree(this.dataSource, { tenantId: link.tenantId, linkId: link.id, name: who?.name ?? 'The driver' }, 'location', version);
+    await agree(this.dataSource, { tenantId: link.tenantId, linkId: link.id, name: who?.name ?? 'The rider' }, 'location', version);
     return { agreed: true };
   }
 

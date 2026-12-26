@@ -32,8 +32,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'files.upload', area: 'Settings', name: 'Upload files', description: 'Attach photos, receipts and documents.' },
 
   { key: 'templates.view', area: 'Message templates', name: 'View message templates', description: 'See the words of every email and SMS Atlas sends for the business, and what was sent by hand.', from: ['settings.manage'], since: 16 },
-  { key: 'templates.manage', area: 'Message templates', name: 'Design message templates', description: 'Write and design emails and SMS, choose which one goes out, and try them. Owners are told when words to customers change.', from: ['settings.manage'], since: 16, needs: ['templates.view'] },
-  { key: 'templates.send', area: 'Message templates', name: 'Send own messages', description: 'Send a message somebody wrote to customers or colleagues, now or on a chosen day. Each one is recorded.', from: ['settings.manage'], since: 16, needs: ['templates.view'] },
+  { key: 'templates.manage', area: 'Message templates', name: 'Design message templates', description: 'Write and design emails and SMS, choose which one goes out, and try them. Owners are told when words to clients and receivers change.', from: ['settings.manage'], since: 16, needs: ['templates.view'] },
+  { key: 'templates.send', area: 'Message templates', name: 'Send own messages', description: 'Send a message somebody wrote to clients or colleagues, now or on a chosen day. Each one is recorded.', from: ['settings.manage'], since: 16, needs: ['templates.view'] },
 
   { key: 'integrations.view', area: 'Integrations', name: 'View integrations', description: 'See which outside services are connected and whether they are working. Keys are never shown.', from: ['integrations.manage'] },
   { key: 'integrations.manage', area: 'Integrations', name: 'Manage integrations', description: 'Connect, test, switch off and remove email, SMS and file storage services.' },
@@ -56,8 +56,8 @@ export const PERMISSIONS: PermissionDef[] = [
 
   // Whoever doesn't hold these gets dots (or nothing) instead, everywhere: private-details.ts.
   { key: 'private.customers', area: 'Private details', name: "See clients' and receivers' phones and emails", description: 'Without this they show as dots on every screen and in every file, also on deliveries.', since: 3, fromAny: ['partners.view', 'shipments.view', 'chain.view'] },
-  { key: 'private.staff', area: 'Private details', name: "See staff and drivers' phones and emails", description: 'Without this they show as dots, emergency contacts too. People always see their own.', since: 3, fromAny: ['employees.view', 'drivers.view', 'shipments.view'] },
-  { key: 'private.numbers', area: 'Private details', name: 'See licence, tax and document numbers', description: "Driver's licences, tax numbers of clients, and vehicle papers. Expiry dates always show.", since: 3, fromAny: ['partners.view', 'drivers.view', 'vehicles.view'] },
+  { key: 'private.staff', area: 'Private details', name: "See staff and riders' phones and emails", description: 'Without this they show as dots, emergency contacts too. People always see their own.', since: 3, fromAny: ['employees.view', 'drivers.view', 'shipments.view'] },
+  { key: 'private.numbers', area: 'Private details', name: 'See licence, tax and document numbers', description: "Riders' licences, tax numbers of clients, and vehicle papers. Expiry dates always show.", since: 3, fromAny: ['partners.view', 'drivers.view', 'vehicles.view'] },
   { key: 'private.prices', area: 'Private details', name: 'See prices and totals', description: 'What deliveries cost clients, and money collected at the door.', since: 3, fromAny: ['dashboard.view'] },
   { key: 'private.servicing', area: 'Private details', name: 'See what servicing cost', description: 'The cost of each service and repair on a vehicle.', since: 3, fromAny: ['vehicles.view', 'vehicles.maintenance'] },
 
@@ -77,18 +77,18 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'shipments.view', area: 'Deliveries', name: 'View deliveries', description: 'See deliveries, their progress and proof of delivery.' },
   { key: 'shipments.manage', area: 'Deliveries', name: 'Create and edit deliveries', description: 'Add deliveries and change their details.' },
-  { key: 'shipments.assign', area: 'Deliveries', name: 'Assign drivers and vehicles', description: 'Choose who carries a delivery: a driver and vehicle, or a transport company.', from: ['shipments.manage'] },
+  { key: 'shipments.assign', area: 'Deliveries', name: 'Assign riders and vehicles', description: 'Choose who carries a delivery: a rider and vehicle, or somebody from outside.', from: ['shipments.manage'] },
   { key: 'shipments.dispatch', area: 'Deliveries', name: 'Send deliveries out', description: 'Mark a delivery ready, dispatched and on the road.', from: ['shipments.manage'] },
   { key: 'shipments.deliver', area: 'Deliveries', name: 'Record delivery results', description: 'Mark a delivery delivered, failed, retried or returned, and note delays.', from: ['shipments.manage'] },
   { key: 'shipments.cancel', area: 'Deliveries', name: 'Cancel deliveries', description: 'Stop a delivery that will not go out.', from: ['shipments.manage'] },
   { key: 'shipments.reasons', area: 'Deliveries', name: 'Manage delivery reasons', description: 'Add to the list of reasons for failed and late deliveries.', from: ['shipments.manage'] },
-  { key: 'messages.send', area: 'Deliveries', name: 'Write to customers and colleagues', description: 'Send a message about a delivery: to the customer by WhatsApp, email or SMS, or to a colleague in Atlas.', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
-  { key: 'road.handle', area: 'Deliveries', name: 'Handle problems on the road', description: 'Write down what was done about a long stop, a detour, a breakdown or an SOS. They also hear when a driver presses SOS.', since: 17, from: ['shipments.dispatch'], needs: ['shipments.view'] },
+  { key: 'messages.send', area: 'Deliveries', name: 'Write to clients, receivers and colleagues', description: 'Send a message about a delivery: to the client or receiver by WhatsApp, email or SMS, or to a colleague in Atlas.', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
+  { key: 'road.handle', area: 'Deliveries', name: 'Handle problems on the road', description: 'Write down what was done about a long stop, a detour, a breakdown or an SOS. They also hear when a rider presses SOS.', since: 17, from: ['shipments.dispatch'], needs: ['shipments.view'] },
   { key: 'road.zones', area: 'Deliveries', name: 'Manage zones on the map', description: 'Mark places and danger areas, and choose who hears when a vehicle gets there.', since: 17, from: ['shipments.manage'], needs: ['vehicles.view'] },
   { key: 'shipments.export', area: 'Deliveries', name: 'Save deliveries to a file', description: 'Download deliveries as an Excel or CSV file. Each download is recorded.', since: 3, needs: ['shipments.view'] },
 
-  { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links drivers and receivers use to confirm loading and delivery.' },
-  { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the customer can't give the code. It needs a reason, and the customer and the owners are told.", since: 8, needs: ['shipments.view'] },
+  { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links riders and receivers use to confirm loading and delivery.' },
+  { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the receiver can't give the code. It needs a reason, and the receiver and the owners are told.", since: 8, needs: ['shipments.view'] },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', from: ['pod.record'] },
 
   { key: 'chain.view', area: 'Proof of delivery', name: 'Check that no record was changed', description: 'Every delivery record is chained to the one before it, so a change afterwards shows.' },
@@ -101,19 +101,19 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'vehicles.import', area: 'Vehicles', name: 'Import vehicles', description: 'Add many vehicles at once from a spreadsheet.', from: ['vehicles.manage'] },
   { key: 'vehicles.export', area: 'Vehicles', name: 'Save vehicles to a file', description: 'Download vehicles as an Excel or CSV file. Each download is recorded.', since: 3, needs: ['vehicles.view'] },
 
-  { key: 'cash.view', area: 'Cash on delivery', name: 'View cash on delivery', description: 'See what each driver holds, what was given in, what is missing and what each client is owed.', since: 20, needs: ['private.prices', 'shipments.view'] },
-  { key: 'cash.receive', area: 'Cash on delivery', name: 'Take cash from drivers', description: 'Count the cash a driver gives in, and write down when they bring what was missing. Somebody else counts it again.', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.view', area: 'Cash on delivery', name: 'View cash on delivery', description: 'See what each rider holds, what was given in, what is missing and what each client is owed.', since: 20, needs: ['private.prices', 'shipments.view'] },
+  { key: 'cash.receive', area: 'Cash on delivery', name: 'Take cash from riders', description: 'Count the cash a rider gives in, and write down when they bring what was missing. Somebody else counts it again.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.confirm', area: 'Cash on delivery', name: 'Count cash a second time', description: 'Count cash after somebody else did, without seeing their number, and say whether a transfer is in the bank.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.payout', area: 'Cash on delivery', name: 'Pay clients what was collected', description: 'Write down that a client got the money collected for them.', since: 20, needs: ['cash.view', 'private.prices'] },
-  { key: 'cash.forgive', area: 'Cash on delivery', name: 'Let off missing cash and put amounts right', description: 'Not ask a driver for what is missing, change an amount typed wrong at the door, or take back a payment to a client. The owners are told each time.', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.forgive', area: 'Cash on delivery', name: 'Let off missing cash and put amounts right', description: 'Not ask a rider for what is missing, change an amount typed wrong at the door, or take back a payment to a client. The owners are told each time.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.export', area: 'Cash on delivery', name: 'Save cash on delivery to a file', description: 'Download what was collected as an Excel or CSV file. Each download is recorded.', since: 20, needs: ['cash.view'] },
 
-  { key: 'drivers.view', area: 'Drivers', name: 'View drivers', description: 'See drivers, their licences and availability.' },
-  { key: 'drivers.manage', area: 'Drivers', name: 'Add and edit drivers', description: 'Add drivers, change their details and mark them available or not.' },
-  { key: 'drivers.suspend', area: 'Drivers', name: 'Suspend drivers', description: 'Stop a driver being given trips, or let them drive again.', from: ['drivers.manage'] },
-  { key: 'drivers.deactivate', area: 'Drivers', name: 'Deactivate drivers', description: 'Take a driver off the list for good.', from: ['drivers.manage'] },
-  { key: 'drivers.import', area: 'Drivers', name: 'Import drivers', description: 'Add many drivers at once from a spreadsheet.', from: ['drivers.manage'] },
-  { key: 'drivers.export', area: 'Drivers', name: 'Save drivers to a file', description: 'Download drivers as an Excel or CSV file. Each download is recorded.', since: 3, needs: ['drivers.view'] },
+  { key: 'drivers.view', area: 'Riders', name: 'View riders', description: 'See riders, their licences and availability.' },
+  { key: 'drivers.manage', area: 'Riders', name: 'Add and edit riders', description: 'Add riders, change their details and mark them available or not.' },
+  { key: 'drivers.suspend', area: 'Riders', name: 'Suspend riders', description: 'Stop a rider being given trips, or let them drive again.', from: ['drivers.manage'] },
+  { key: 'drivers.deactivate', area: 'Riders', name: 'Deactivate riders', description: 'Take a rider off the list for good.', from: ['drivers.manage'] },
+  { key: 'drivers.import', area: 'Riders', name: 'Import riders', description: 'Add many riders at once from a spreadsheet.', from: ['drivers.manage'] },
+  { key: 'drivers.export', area: 'Riders', name: 'Save riders to a file', description: 'Download riders as an Excel or CSV file. Each download is recorded.', since: 3, needs: ['drivers.view'] },
 
   { key: 'dashboard.view', area: 'Dashboard and reports', name: 'View the dashboard', description: "See the home screen with today's numbers.", from: ['reports.view'] },
   { key: 'reports.view', area: 'Dashboard and reports', name: 'View reports', description: 'Open the report tables.' },

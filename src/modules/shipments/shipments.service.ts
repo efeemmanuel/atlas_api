@@ -88,6 +88,7 @@ export class ShipmentsService {
       ...(statuses.length ? { status: In(statuses) } : q.status ? { status: q.status } : {}),
       ...(q.driverId && { driverId: q.driverId }),
       ...(q.vehicleId && { vehicleId: q.vehicleId }),
+      ...(q.customerId && { customerPartnerId: q.customerId }),
       ...(q.carrier && { provision: q.carrier as Provision }),
       ...(q.late && { status: In(OPEN), expectedDeliveryTo: LessThan(today()) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
@@ -276,14 +277,14 @@ export class ShipmentsService {
     const from = s.status;
     s.status = from === S.DRAFT ? S.ASSIGNED : from;
     await manager.save(s);
-    await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Driver and vehicle assigned' : `Provider: ${[s.providerName !== s.truckDriver && s.providerName, truckWords(s)].filter(Boolean).join(', ')}`);
+    await this.addEvent(manager, user, s.id, from, s.status, s.provision === Provision.INTERNAL ? 'Rider and vehicle assigned' : `Provider: ${[s.providerName !== s.truckDriver && s.providerName, truckWords(s)].filter(Boolean).join(', ')}`);
   }
 
   /** The truck broke down, or somebody else goes along: also while the goods are on the road. */
   async changeTruck(user: AuthUser, id: string, { note, ...dto }: ChangeTruckDto, scope: BranchScope = 'all') {
     const before = await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
-      if (!OPEN.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'given another truck');
+      if (!OPEN.includes(s.status)) throw ShipmentErrors.invalidStatus(s.number, s.status, 'given another vehicle');
       const { followedBy, truckPlate, truckDriver } = s;
       if (s.provision === Provision.EXTERNAL) await this.setTruck(manager, s, dto);
       // Hired without a company: the driver stood in for it, so the next driver does too.

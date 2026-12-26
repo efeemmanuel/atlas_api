@@ -47,7 +47,7 @@ export class TrackingController {
   @ApiOperation({ summary: 'The goods on a picked vehicle, and the road it takes' })
   async trip(@CurrentUser() user: AuthUser, @Param('shipmentId', ParseUUIDPipe) id: string) {
     const trip = await this.tracking.trip(user.tenantId, await this.access.requireScope(user, 'shipments.view'), id);
-    if (!trip) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (!trip) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' });
     return trip;
   }
 

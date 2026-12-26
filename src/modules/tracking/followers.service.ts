@@ -91,7 +91,7 @@ export class FollowersService {
         WHERE s.tenant_id = $1 AND s.id = $2`,
       [tenantId, id],
     );
-    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' });
     const onRoad = ON_ROAD.includes(x.status);
     const last = Math.max(...[x.seenAt, x.wSeenAt].filter(Boolean).map((d) => new Date(d).getTime()), 0);
     const live = Date.now() - last <= SILENT_MINUTES * 60_000;
@@ -142,7 +142,7 @@ export class FollowersService {
       if (!taken.length) continue;
       const hours = Math.max(1, Math.floor((Date.now() - new Date(x.last).getTime()) / 3600_000));
       const long = hours === 1 ? 'an hour' : `${hours} hours`;
-      const detail = `${x.heard ? `The last position came ${long} ago.` : `It left ${long} ago and nobody has shared a position yet.`} Often the page was only closed. Call ${x.truck ?? 'the driver'} and ask.`;
+      const detail = `${x.heard ? `The last position came ${long} ago.` : `It left ${long} ago and nobody has shared a position yet.`} Often the page was only closed. Call ${x.truck ?? 'the rider'} and ask.`;
       await this.notices.tell(x.tenantId, await officeOf(this.db, x.tenantId, x.id, x.followedBy), { title: `No signal from ${x.number}`, detail, href: `/shipments/${x.id}` });
       if (x.followedBy) await this.notices.tell(x.tenantId, [x.followedBy], { title: `Where is ${x.number}?`, detail: 'The office has not seen it for a while. Open this page to share your position.', href: '/following' });
       told++;
@@ -173,7 +173,7 @@ export class FollowersService {
         const taken = await this.db.createQueryBuilder().update(ShipmentWatch).set({ apartToldAt: new Date() }).where('shipment_id = :id AND apart_told_at IS NULL', { id: x.id }).execute();
         if (!taken.affected) continue;
         const who = [...(await officeOf(this.db, x.tenantId, x.id, x.followedBy)), ...(await ownersOf(this.db, x.tenantId))];
-        await this.notices.tell(x.tenantId, who, { title: `${x.number}: the truck and ${x.follower} are ${Math.round(km)} km apart`, detail: 'Both phones were heard just now, from different places. Call them both.', href: `/shipments/${x.id}` });
+        await this.notices.tell(x.tenantId, who, { title: `${x.number}: the vehicle and ${x.follower} are ${Math.round(km)} km apart`, detail: 'Both phones were heard just now, from different places. Call them both.', href: `/shipments/${x.id}` });
         told++;
       }
     }

@@ -114,7 +114,7 @@ describe('Invoices and payments (real database)', () => {
       expect(email.html).not.toContain('<b>');
       expect(sms.subject).toMatch(/500\.00 to pay by .*https:\/\/atlas\.example\.com\/i\/[\w-]{32}$/);
       await repo(Partner).update(shop.id, { email: null });
-      expect((await sending.send(bisi, i.id, 'invoice', ['email'], 'all')).results).toMatchObject([{ sent: false, problem: 'This customer has no email address yet.' }]);
+      expect((await sending.send(bisi, i.id, 'invoice', ['email'], 'all')).results).toMatchObject([{ sent: false, problem: 'This client has no email address yet.' }]);
       expect((await sending.share(bisi, i.id, 'invoice', 'all')).ways).toMatchObject([{ by: 'email', problem: expect.stringContaining('no email') }, { by: 'sms', problem: null }, { by: 'whatsapp', problem: 'Not connected yet.' }]);
     });
 

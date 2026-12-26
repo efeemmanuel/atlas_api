@@ -13,7 +13,7 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
     asked: false,
     title: 'Terms and privacy',
     body: [
-      'Atlas is used by your business to follow deliveries from pickup to the customer.',
+      'Atlas is used by your business to follow deliveries from pickup to the receiver.',
       'What we keep about you: your name, email, phone number and job, when you sign in, and what you record or change in Atlas.',
       'Why: so your business can see who did what with its goods, and to keep your account safe.',
       'Who sees it: people in your business whose role allows it, and the Atlas team when they help your business.',

@@ -76,7 +76,7 @@ describe('Dashboard and reports (real database)', () => {
     expect(d.shipments).toMatchObject({ active: 2, onTheRoad: 1, pending: 1, failed: 1, deliveredInPeriod: 4 });
     expect(d.alerts).toMatchObject({ open: 2 });
     expect(d.activity).toHaveLength(2);
-    expect(d.activity.map((a: any) => `${a.actor} ${a.did}`).sort()).toEqual(['Ada Okafor planned the route', 'Ngozi Eze dispatched the shipment']);
+    expect(d.activity.map((a: any) => `${a.actor} ${a.did}`).sort()).toEqual(['Ada Okafor planned the route', 'Ngozi Eze dispatched the delivery']);
     expect(JSON.stringify(d.activity)).not.toContain('details');
     expect(d.shipments.link).toBe('/shipments');
   });

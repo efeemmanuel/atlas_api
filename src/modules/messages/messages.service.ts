@@ -120,7 +120,7 @@ export class MessagesService {
     if (channel === 'whatsapp' && !trip) throw MessageErrors.whatsappNeedsDelivery();
     const { phone, email } = this.reach(customer, trip);
     const to = channel === 'email' ? email : phone;
-    if (!to) throw MessageErrors.notSent(channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.');
+    if (!to) throw MessageErrors.notSent(channel === 'email' ? 'There is no email address for this person.' : 'There is no phone number for this person.');
     // Without a customer record the delivery stands in for the person.
     const personId = customer?.id ?? trip!.id;
     await this.notTwice(user.tenantId, personId, text);

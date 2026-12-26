@@ -162,7 +162,7 @@ export class RoutesService {
     const leave = (c: Cargo, why: string) => { left.push({ id: c.id, number: c.number, receiver: c.receiver, dueBy: c.dueBy, why }); return false; };
     const cargo = waiting.filter((c) => {
       if (c.routeId) return false;
-      if (c.driverId) return leave(c, 'Already given to a driver.');
+      if (c.driverId) return leave(c, 'Already given to a rider.');
       if (c.dueBy && c.dueBy > dto.day) return leave(c, 'Due on a later day.');
       if (placesOf(c).some((p) => p.lat === null)) return leave(c, 'Its address is not on the map yet.');
       return true;
@@ -195,7 +195,7 @@ export class RoutesService {
     }));
     routes.sort((a, b) => b.shipmentIds.length - a.shipmentIds.length || b.saves.km - a.saves.km);
     for (const t of trips.filter((x) => !x.taken)) for (const id of t.loads) {
-      leave(cargo.find((x) => x.id === id)!, !crews.vehicles ? 'No vehicle is free that day.' : !crews.drivers ? 'No driver is free that day.' : t.minutes > hours * 60 ? `Takes longer than ${hours} hours there and back.` : 'No driver and vehicle left for it.');
+      leave(cargo.find((x) => x.id === id)!, !crews.vehicles ? 'No vehicle is free that day.' : !crews.drivers ? 'No rider is free that day.' : t.minutes > hours * 60 ? `Takes longer than ${hours} hours there and back.` : 'No rider and vehicle left for it.');
     }
     return { start, routes, left, free: { vehicles: crews.vehicles, drivers: crews.drivers }, saves: { km: routes.reduce((t, r) => t + r.saves.km, 0), minutes: routes.reduce((t, r) => t + r.saves.minutes, 0) } };
   }

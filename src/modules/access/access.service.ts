@@ -121,9 +121,8 @@ export class AccessService implements OnModuleInit {
   async myBranches(user: AuthUser) {
     const scopes = [...(await this.getAccess(user.tenantId, user.userId)).values()];
     const mine = scopes.includes('all') ? null : [...new Set(scopes.flat())];
-    return this.branches.find({
-      where: { tenantId: user.tenantId, ...(mine && { id: In(mine) }) }, order: { isDefault: 'DESC', name: 'ASC' }, select: { id: true, code: true, name: true, status: true, isDefault: true },
-    });
+    const rows = await this.branches.find({ where: { tenantId: user.tenantId, ...(mine && { id: In(mine) }) }, order: { isDefault: 'DESC', name: 'ASC' } });
+    return rows.map(({ id, code, name, status, isDefault, address }) => ({ id, code, name, status, isDefault, latitude: address?.latitude ?? null, longitude: address?.longitude ?? null }));
   }
 
   // ==================================================================== roles

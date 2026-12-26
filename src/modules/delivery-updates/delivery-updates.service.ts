@@ -1,13 +1,13 @@
 /**
  * DeliveryUpdatesService: keeps customers told about their deliveries.
- *   link       the customer's page for a shipment (made the first time it is asked for)
+ *   link       the receiver's page for a shipment (made the first time it is asked for)
  *   log        what the customer was told
  *   sendNow    a person sends where things stand now
  *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings, Deliveries)
- *   page       what the customer's page shows, no sign-in
+ *   page       what the receiver's page shows, no sign-in
  *   regular    switches the messages about where it is (every so many minutes) off or on for one delivery
- * Which way: the customer's own choice, else every way the business ticked. Only orders have customers; transfers don't.
- *   ready      the customer's answer to "will somebody be there?", asked the day before
+ * Which way: the receiver's own choice, else every way the business ticked. Only orders have customers; transfers don't.
+ *   ready      the receiver's answer to "will somebody be there?", asked the day before
  */
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -118,8 +118,8 @@ export class DeliveryUpdatesService {
   async sendNow(user: AuthUser, shipmentId: string, scope: BranchScope) {
     const x = await this.find(user.tenantId, shipmentId, scope);
     const moment = NOW[x.status];
-    if (!moment) throw new ConflictException({ code: 'NOTHING_TO_TELL', message: "There is nothing to tell the customer until the goods leave." });
-    if (x.updatesBy === 'none') throw new ConflictException({ code: 'CUSTOMER_REFUSED', message: 'This customer chose not to get messages. You can still share the tracking link yourself.' });
+    if (!moment) throw new ConflictException({ code: 'NOTHING_TO_TELL', message: "There is nothing to tell the receiver until the goods leave." });
+    if (x.updatesBy === 'none') throw new ConflictException({ code: 'CUSTOMER_REFUSED', message: 'This person chose not to get messages. You can still share the tracking link yourself.' });
     const [last] = await this.db.query(`SELECT 1 FROM customer_messages WHERE shipment_id = $1 AND moment = 'by_hand' AND created_at > now() - interval '1 minute'`, [x.id]);
     if (last) throw new ConflictException({ code: 'JUST_SENT', message: 'A message was sent less than a minute ago.' });
     const sent = await this.send(x, moment, user.userId);
@@ -199,7 +199,7 @@ export class DeliveryUpdatesService {
   /** One attempt. `again`: the service was only busy or away. */
   private async post(x: Row, m: Way & { text: string; moment: Told }): Promise<{ problem: string | null; again?: boolean }> {
     const { channel, to, text } = m;
-    if (!to) return { problem: channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.' };
+    if (!to) return { problem: channel === 'email' ? 'There is no email address for this person.' : 'There is no phone number for this person.' };
     const d = { name: x.receiver ?? x.customer ?? 'there', number: x.number, business: x.business, text, url: await this.urlFor(x) };
     const arrives = /between .+? and [^.]+/.exec(text)?.[0];
     const words = channel === 'whatsapp' ? null : await mail(this.db, x.tenantId, `${channel === 'sms' ? 'sms' : 'update'}.${m.moment}`, { customer: d.name, number: d.number, business: d.business, message: text, arrives, link: d.url });
@@ -230,7 +230,7 @@ export class DeliveryUpdatesService {
     await this.db.getRepository(CustomerMessage).update({ id, status: 'sending' }, { status: 'failed', problem: reason.slice(0, 400) });
   }
 
-  // ========================================================= the customer's page
+  // ========================================================= the receiver's page
 
   async page(token: string) {
     const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
@@ -315,7 +315,7 @@ export class DeliveryUpdatesService {
 
   private async find(tenantId: string, id: string, scope: BranchScope): Promise<Row> {
     const [x] = await this.db.query(`${SELECT} WHERE s.tenant_id = $1 AND s.id = $2`, [tenantId, id]);
-    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' });
     return x;
   }
 
