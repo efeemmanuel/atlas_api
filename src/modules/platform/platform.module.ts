@@ -42,5 +42,6 @@ import { TenantInsightsService } from './tenant-insights.service';
   ],
   controllers: [PlatformController, PlatformTeamController],
   providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService, TenantInsightsService, PlatformActivityService],
+  exports: [PlatformTenantsService],
 })
 export class PlatformModule {}
