@@ -1,4 +1,6 @@
 /** Deliveries without an order, and the day's list, against a real Postgres database (atlas_test_deliveries). */
+import { randomUUID } from 'crypto';
+import { BUS_ENTITIES, BusLine, BusTrip, Terminal } from '../passengers/bus.entity';
 import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
@@ -48,7 +50,7 @@ describe('Direct deliveries (real database)', () => {
   const day = (q: object = {}, access: any = ALL, scope: any = 'all') => deliveries.day(T, q as any, access, scope);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_deliveries', [...WAYBILL_ENTITIES, SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, ...HIRE_ENTITIES, TenantModule, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, Branch, Driver, Vehicle, Location, Order, Partner, Product, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_deliveries', [...BUS_ENTITIES, ...WAYBILL_ENTITIES, SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, ...HIRE_ENTITIES, TenantModule, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, Branch, Driver, Vehicle, Location, Order, Partner, Product, OrganisationSettings, TenantSequence]);
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Okoro Riders', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     IKEJA = (await repo(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' })).id;
     LEKKI = (await repo(Branch).save({ tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' })).id;
@@ -112,6 +114,13 @@ describe('Direct deliveries (real database)', () => {
     await shipments.deliver(user, a.id, {});
     await shipments.deliver(user, b.id, {});
     expect((await withNow(db, T, 'vehicle', rows, all))[0].now).toBeNull();
+    // The same for a bus on the way with passengers.
+    const [from, to] = await db.getRepository(Terminal).save([{ tenantId: T, branchId: randomUUID(), name: 'Jibowu', city: 'Lagos' }, { tenantId: T, branchId: randomUUID(), name: 'Utako', city: 'Abuja' }]);
+    const line = await db.getRepository(BusLine).save({ tenantId: T, fromId: from.id, toId: to.id, fare: 1, minutes: 60 });
+    const trip = await db.getRepository(BusTrip).save({ tenantId: T, number: 'TRP-1', lineId: line.id, branchId: from.branchId, toBranchId: to.branchId, departsAt: new Date(), minutes: 60, fare: 1, seats: 14, vehicleId: van, driverId: musa, status: 'departed', departedAt: new Date() });
+    expect((await withNow(db, T, 'vehicle', rows, all))[1].now).toMatchObject({ driver: { name: 'Musa Sani' }, trip: { id: trip.id, to: 'Utako', passengers: 0 } });
+    expect((await withNow(db, T, 'driver', [{ id: musa }], new Map([['drivers.view', 'all']])))[0].now).toEqual({ driver: { id: musa, name: 'Musa Sani' } });
+    await db.getRepository(BusTrip).delete(trip.id);
   });
 
   it('gives a vehicle to one driver to keep, and moves them only when asked', async () => {

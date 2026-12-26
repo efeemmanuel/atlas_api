@@ -15,9 +15,10 @@ import { ListVehiclesQuery } from '../vehicles/dto/vehicle.dto';
 import { MeasureKey } from '../analytics/measures';
 import { ListCollectionsQuery } from '../cash/cash.dto';
 import { ListHiresQuery } from '../hires/hires.dto';
+import { ListTripsQuery } from '../passengers/passengers.dto';
 import { AnalyticsQuery, RankQuery, TripsQuery } from '../analytics/analytics.dto';
 
-export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'stock', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'cash', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
+export const EXPORTS = ['products', 'customers', 'suppliers', 'locations', 'orders', 'shipments', 'stock', 'drivers', 'vehicles', 'employees', 'delivery-costs', 'invoices', 'hires', 'bus-trips', 'cash', 'routes', 'plans', 'process-counts', 'analytics', 'analytics-list', 'analytics-trips', 'analytics-processes'] as const;
 export type ExportName = (typeof EXPORTS)[number];
 
 type Row = Record<string, any>;
@@ -85,6 +86,10 @@ export const KINDS: Record<ExportName, ExportKind> = {
   hires: {
     title: 'Vehicles given out', area: 'hires', module: 'hires', query: ListHiresQuery, names: { branches: ['branchId'] },
     columns: [text('Number', 'number'), text('Vehicle', 'vehicle'), status('Type', 'vehicleType'), status('Given to a', 'to'), text('Who has it', 'who'), text('Branch', (r, n) => n('branches', r.branchId)), day('Since', 'startsOn'), day('Should be back', 'endsOn'), day('Came back', 'endedOn'), number('Amount', 'amount'), status('Every', 'every'), number('Owes now', 'owed'), number('Of that late', 'late'), day('Late since', 'lateSince'), text('Currency', 'currency'), status()],
+  },
+  'bus-trips': {
+    title: 'Trips', area: 'passengers', module: 'passengers', query: ListTripsQuery, names: { branches: ['branchId'] },
+    columns: [text('Number', 'number'), text('From', (r) => r.from.name), text('To', (r) => r.to.name), text('Branch', (r, n) => n('branches', r.branchId)), day('Leaves', 'departsAt'), text('Bus', (r) => r.vehicle?.registration), text('Driver', (r) => r.driver?.name), number('Seats', 'seats'), number('Sold', 'sold'), number('On the bus', 'boarded'), secret('Fare', 'fare'), day('Left', 'departedAt'), day('Arrived', 'arrivedAt'), status()],
   },
   invoices: {
     title: 'Invoices', area: 'invoices', module: 'invoices', query: ListInvoicesQuery, names: { branches: ['branchId'] },

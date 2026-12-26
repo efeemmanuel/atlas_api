@@ -3,6 +3,7 @@
  *   GET  /terminals, /bus-routes                       passengers.view
  *   POST, PUT /terminals(/:id), /bus-routes(/:id)      passengers.plan
  *   GET  /bus-trips, /bus-trips/:id                    passengers.view     both ends of the trip
+ *   GET  /bus-trips/summary, /bus-trips/money         passengers.view     (money: also private.prices; one's own unless passengers.refund)
  *   POST /bus-trips, PATCH /bus-trips/:id, POST …/cancel          passengers.plan
  *   POST /bus-trips/:id/boarding, /depart, /arrive     passengers.run
  *   POST /bus-trips/:id/tickets, PATCH …/:ticket, POST …/:ticket/pay, /cancel (a paid one: passengers.refund)     passengers.sell
@@ -17,7 +18,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
-import { BoardDto, ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PayTicketDto, ReasonDto, SellDto, TerminalDto } from './passengers.dto';
+import { BoardDto, ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PayTicketDto, ReasonDto, SellDto, TerminalDto, TicketMoneyQuery } from './passengers.dto';
 import { PassengersService } from './passengers.service';
 
 const Id = (name = 'id') => Param(name, ParseUUIDPipe);
@@ -52,6 +53,12 @@ export class PassengersController {
 
   @Post('bus-trips') @RequirePermission('passengers.plan') @ApiOperation({ summary: 'Plan a trip, or the same one for some days' })
   async plan(@CurrentUser() user: AuthUser, @Body() dto: NewTripDto) { return this.bus.plan(user, dto, await this.scope(user, 'plan')); }
+
+  @Get('bus-trips/summary') @RequirePermission('passengers.view') @ApiOperation({ summary: 'Today at a glance' })
+  async summary(@CurrentUser() user: AuthUser, @Query() q: TicketMoneyQuery) { return this.bus.summary(user.tenantId, q.branchId, await this.scope(user, 'view')); }
+
+  @Get('bus-trips/money') @RequirePermission('passengers.view', 'private.prices') @ApiOperation({ summary: 'Ticket money per person. Your own, unless you may pay money back' })
+  async money(@CurrentUser() user: AuthUser, @Query() q: TicketMoneyQuery) { return this.bus.money(user, q, await this.scope(user, 'view')); }
 
   @Get('bus-trips/:id') @RequirePermission('passengers.view') @ApiOperation({ summary: 'One trip with its passenger list, and what you can do' })
   get(@CurrentUser() user: AuthUser, @Id() id: string) { return this.seen(user, id); }

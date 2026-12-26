@@ -56,6 +56,12 @@ export class ListTripsQuery {
   @ApiPropertyOptional({ default: 25 }) @Type(() => Number) @IsInt() @Min(1) @Max(100) limit: number = 25;
 }
 
+export class TicketMoneyQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?: string;
+  @ApiPropertyOptional({ description: 'First day, YYYY-MM-DD. Left out: today' }) @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
+  @ApiPropertyOptional({ description: 'Last day, YYYY-MM-DD. Left out: today' }) @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
+}
+
 export class PassengerDto {
   @ApiPropertyOptional({ description: 'Left out: the first free one' }) @IsOptional() @IsInt() @Min(1) seat?: number;
   @ApiProperty() @Trim() @IsString() @Length(2, 120) name: string;

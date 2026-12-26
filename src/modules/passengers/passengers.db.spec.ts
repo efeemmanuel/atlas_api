@@ -106,6 +106,24 @@ describe('Passenger transport (real database)', () => {
     expect((await sell(x, ['Tunde Ade']))[0].seat).toBe(1);
   });
 
+  it('says who holds how much ticket money, and shows a seller only their own', async () => {
+    const x = await trip();
+    const [ngozi] = await sell(x, ['Ngozi Eze', 'Tunde Ade']);
+    await bus.sell(ada, x, { passengers: [{ name: 'Bola Kareem' }], paidBy: 'transfer' }, 'all');
+    await bus.cancelTicket(ada, x, ngozi.id, 'Changed plans', 'all'); // Ada gives back what Kemi took
+    const all = await bus.money(ada, {}, 'all');
+    expect(all).toMatchObject({ everybody: true, tickets: 3, cash: 30000, transfer: 15000, back: 15000, cashLeft: 15000 });
+    expect(all.people.map((p) => [p.name, p.cash, p.back, p.cashLeft])).toEqual([['Ada Eze', 0, 15000, -15000], ['Kemi Ojo', 30000, 0, 30000]]);
+    const own = await bus.money(kemi, {}, 'all');
+    expect([own.everybody, own.people.map((p) => p.name)]).toEqual([false, ['Kemi Ojo']]);
+    expect((await bus.money(ada, {}, [PHC])).people).toEqual([]);
+    expect((await bus.money({ ...ada, tenantId: OTHER }, {}, 'all')).people).toEqual([]);
+    expect(await bus.summary(T, undefined, 'all')).toMatchObject({ onTheWay: 0, late: 0, toRefund: 0, currency: 'NGN' });
+    await bus.cancel(ada, x, 'The bus broke down', 'all');
+    expect(await bus.summary(T, LAG, 'all')).toMatchObject({ toRefund: 2 });
+    expect(await bus.summary(T, PHC, 'all')).toMatchObject({ toRefund: 0 });
+  });
+
   it('a cancelled trip says how many still get their money back', async () => {
     const x = await trip(), [k] = await sell(x, ['Ngozi Eze', 'Tunde Ade']);
     await bus.cancel(ada, x, 'The bus broke down', 'all');

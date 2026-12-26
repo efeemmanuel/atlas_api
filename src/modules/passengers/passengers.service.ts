@@ -22,13 +22,15 @@ import { SettingsService } from '../settings/settings.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { BusLine, BusTicket, BusTrip, BusTripStatus, Terminal } from './bus.entity';
 import { BusErrors } from './passengers.errors';
-import { ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PassengerDto, SellDto, TerminalDto } from './passengers.dto';
+import { ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PassengerDto, SellDto, TerminalDto, TicketMoneyQuery } from './passengers.dto';
 
 const PG_UNIQUE_VIOLATION = '23505';
 const DAY = 24 * 3_600_000;
 const OPEN: BusTripStatus[] = ['scheduled', 'boarding'];
 const ENDED: Record<string, string> = { departed: 'has left already', arrived: 'has arrived already', cancelled: 'was cancelled' };
 const covers = (scope: BranchScope, ...branches: string[]) => scope === 'all' || branches.some((b) => scope.includes(b));
+/** Branches allowed by both; null is every branch. */
+const both = (a: string[] | null, b: BranchScope) => (b === 'all' ? a : a === null ? b : a.filter((x) => b.includes(x)));
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const unique = (e: unknown) => e instanceof QueryFailedError && (e.driverError as { code?: string })?.code === PG_UNIQUE_VIOLATION;
 
@@ -119,6 +121,41 @@ export class PassengersService {
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${FROM} WHERE ${w}`, params);
     const data = await this.db.query(`SELECT ${TRIP} ${FROM} WHERE ${w} ORDER BY t.departs_at ${q.from || OPEN.includes(q.status!) ? 'ASC' : 'DESC'}, t.number LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
     return { data, total, page: q.page, limit: q.limit };
+  }
+
+  /** Today at a glance: the trips, how full they are, and what still has to be done. */
+  async summary(tenantId: string, branchId: string | undefined, scope: BranchScope) {
+    const { timezone, currency } = await this.settings.getOrganisation(tenantId);
+    const [r] = await this.db.query(
+      `WITH mine AS (SELECT t.*, (t.departs_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date AS today, (SELECT count(*)::int FROM bus_tickets k WHERE k.trip_id = t.id AND k.status <> 'cancelled') AS sold
+                       FROM bus_trips t WHERE t.tenant_id = $1 AND ($3::uuid[] IS NULL OR t.branch_id = ANY($3) OR t.to_branch_id = ANY($3)))
+       SELECT count(*) FILTER (WHERE today AND status <> 'cancelled')::int AS trips, coalesce(sum(sold) FILTER (WHERE today AND status <> 'cancelled'), 0)::int AS sold, coalesce(sum(seats) FILTER (WHERE today AND status <> 'cancelled'), 0)::int AS seats,
+              count(*) FILTER (WHERE status = 'departed')::int AS "onTheWay", count(*) FILTER (WHERE status IN ('scheduled', 'boarding') AND departs_at < now())::int AS late,
+              (SELECT count(*)::int FROM bus_tickets k JOIN mine m ON m.id = k.trip_id WHERE m.status = 'cancelled' AND k.status <> 'cancelled' AND k.paid_at IS NOT NULL) AS "toRefund" FROM mine`,
+      [tenantId, timezone, this.within(scope, branchId)]);
+    return { ...r, currency };
+  }
+
+  /**
+   * Ticket money per person: what each took in and gave back. Who can't pay money back sees only their own line.
+   * Somebody who gave cash back holds that much less, also when a colleague had sold the ticket.
+   */
+  async money(user: Pick<AuthUser, 'tenantId' | 'userId'>, q: TicketMoneyQuery, scope: BranchScope) {
+    const { timezone, currency } = await this.settings.getOrganisation(user.tenantId);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: timezone }), from = q.from ?? today, to = q.to ?? today;
+    const all = (await this.access.getAccess(user.tenantId, user.userId)).get('passengers.refund');
+    const within = this.within(scope, q.branchId);
+    const rows: { id: string | null; name: string; tickets: number; cash: number; transfer: number; card: number; back: number; cashLeft: number }[] = await this.db.query(
+      `SELECT x.who AS id, coalesce((SELECT u.full_name FROM users u WHERE u.id = x.who), 'Atlas team') AS name, count(*) FILTER (WHERE x.fare > 0)::int AS tickets,
+              ${['cash', 'transfer', 'card'].map((w) => `coalesce(sum(x.fare) FILTER (WHERE x.way = '${w}' AND x.fare > 0), 0)::float8 AS ${w}`).join(', ')},
+              coalesce(-sum(x.fare) FILTER (WHERE x.fare < 0), 0)::float8 AS back, coalesce(sum(x.fare) FILTER (WHERE x.way = 'cash'), 0)::float8 AS "cashLeft"
+         FROM (SELECT k.paid_to AS who, k.paid_by AS way, k.fare, k.paid_at AS at, k.trip_id FROM bus_tickets k WHERE k.tenant_id = $1 AND k.paid_at IS NOT NULL
+               UNION ALL SELECT k.refunded_by, k.paid_by, -k.fare, k.refunded_at, k.trip_id FROM bus_tickets k WHERE k.tenant_id = $1 AND k.refunded_at IS NOT NULL) x
+         JOIN bus_trips t ON t.id = x.trip_id
+        WHERE (x.at AT TIME ZONE $2)::date BETWEEN $3::date AND $4::date AND ($5::uuid[] IS NULL OR t.branch_id = ANY($5)) AND ($6::uuid IS NULL OR x.who = $6) GROUP BY x.who ORDER BY 2`,
+      [user.tenantId, timezone, from, to, all ? both(within, all) : within, all ? null : user.userId]);
+    const sum = (k: 'cash' | 'transfer' | 'card' | 'back' | 'cashLeft') => rows.reduce((n, r) => n + Math.round(r[k] * 100), 0) / 100;
+    return { from, to, currency, everybody: !!all, people: rows, tickets: rows.reduce((n, r) => n + r.tickets, 0), cash: sum('cash'), transfer: sum('transfer'), card: sum('card'), back: sum('back'), cashLeft: sum('cashLeft') };
   }
 
   /** One trip with its passengers and what this person may do with it. */
@@ -269,7 +306,7 @@ export class PassengersService {
       for (const p of passengers) {
         made.push(await m.save(m.create(BusTicket, {
           tenantId: t.tenantId, number: await this.sequences.next(t.tenantId, 'TKT', m), tripId: id, ...person(p), name: p.name, seat: p.seat ?? free(), fare: t.fare,
-          paidBy: paidBy ?? null, paidAt: paidBy ? new Date() : null, token: randomBytes(24).toString('base64url'), soldBy: user.userId,
+          paidBy: paidBy ?? null, paidAt: paidBy ? new Date() : null, paidTo: paidBy ? user.userId : null, token: randomBytes(24).toString('base64url'), soldBy: user.userId,
         })));
       }
       await this.recordTrip(m, user, 'bus_ticket.sold', t, { tickets: made.map((k) => k.number).join(', ') });
@@ -298,7 +335,7 @@ export class PassengersService {
       this.assertOpen(t);
       if (k.status === 'cancelled') throw BusErrors.ticketClosed();
       if (k.paidAt) throw BusErrors.paidAlready();
-      await m.save(Object.assign(k, { paidBy, paidAt: new Date() }));
+      await m.save(Object.assign(k, { paidBy, paidAt: new Date(), paidTo: user.userId }));
       await this.recordTrip(m, user, 'bus_ticket.paid', t, { tickets: k.number });
     });
   }
@@ -321,7 +358,7 @@ export class PassengersService {
         const s = (await this.access.getAccess(user.tenantId, user.userId)).get('passengers.refund');
         if (!s || !covers(s, t.branchId)) throw BusErrors.mayNotRefund();
       }
-      await m.save(Object.assign(k, { status: 'cancelled', cancelReason: reason, refunded: !!k.paidAt }));
+      await m.save(Object.assign(k, { status: 'cancelled', cancelReason: reason, ...(k.paidAt && { refunded: true, refundedAt: new Date(), refundedBy: user.userId }) }));
       await this.recordTrip(m, user, k.paidAt ? 'bus_ticket.refunded' : 'bus_ticket.cancelled', t, { tickets: k.number, reason });
       return k.paidAt ? `${k.number} of ${t.number} was cancelled and paid back` : null;
     });
@@ -338,7 +375,7 @@ export class PassengersService {
     if (new Date(t.arrivedAt ?? t.arrivesAt).getTime() < Date.now() - 2 * DAY) throw BusErrors.ticketNotFound();
     const org = await this.settings.getOrganisation(k.tenantId);
     return {
-      business: { name: org.tradingName, phone: org.contactPhone ?? null, currency: org.currency, timezone: org.timezone },
+      business: { name: org.tradingName, logoUrl: org.logoUrl ?? null, brandColor: org.brandColor ?? null, phone: org.contactPhone ?? null, currency: org.currency, timezone: org.timezone },
       ticket: { number: k.number, seat: k.seat, name: k.name, fare: k.fare, paid: !!k.paidAt, status: k.status, refunded: k.refunded },
       trip: {
         number: t.number, status: t.status, late: t.late, departsAt: t.departsAt, departedAt: t.departedAt, arrivedAt: t.arrivedAt,
@@ -351,6 +388,8 @@ export class PassengersService {
   }
 
   // =================================================================== helpers
+
+  private within = (scope: BranchScope, branchId?: string) => (branchId ? (covers(scope, branchId) ? [branchId] : []) : scope === 'all' ? null : scope);
 
   private async ends(tenantId: string, fromId: string, toId: string) {
     const found = await this.db.getRepository(Terminal).findBy({ tenantId, id: In([fromId, toId]) });

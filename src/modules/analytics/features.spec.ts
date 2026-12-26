@@ -23,6 +23,7 @@ describe('figures follow the features a business has on', () => {
   it('rent and cash come with their own feature; profit on orders only without invoices', () => {
     const seen = (...on: string[]) => MEASURE_KEYS.filter((k) => maySee(withFeatures(everyone, new Set(on), moduleOf), k));
     expect(seen('hires')).toEqual(['hireCharged', 'hirePaid']);
+    expect(seen('passengers')).toEqual(['ticketMoney', 'passengers', 'emptySeats']);
     expect(seen('cash')).toEqual(['cashCollected', 'cashForClients', 'cashShort']);
     expect(seen('orders')).toContain('orderProfit');
     expect(seen('orders', 'invoices')).not.toContain('orderProfit');

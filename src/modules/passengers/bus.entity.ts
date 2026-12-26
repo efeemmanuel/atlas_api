@@ -76,11 +76,15 @@ export class BusTicket extends TenantBaseEntity {
   @Column({ type: 'numeric', precision: 14, scale: 2, transformer: quantity }) fare: number;
   @Column({ name: 'paid_by', type: 'varchar', length: 10, nullable: true }) paidBy: PaidBy | null;
   @Column({ name: 'paid_at', type: 'timestamptz', nullable: true }) paidAt: Date | null;
+  /** Who took the money: it is with them until they bring it in. */
+  @Column({ name: 'paid_to', type: 'uuid', nullable: true }) paidTo: string | null;
   /** missed: had a seat, but the bus left without them. */
   @Column({ type: 'varchar', length: 10, default: 'booked' }) status: 'booked' | 'boarded' | 'missed' | 'cancelled';
   @Column({ name: 'cancel_reason', type: 'varchar', length: 300, nullable: true }) cancelReason: string | null;
   /** The money went back to them. */
   @Column({ default: false }) refunded: boolean;
+  @Column({ name: 'refunded_at', type: 'timestamptz', nullable: true }) refundedAt: Date | null;
+  @Column({ name: 'refunded_by', type: 'uuid', nullable: true }) refundedBy: string | null;
   /** The key to their own page. */
   @Index({ unique: true }) @Column({ length: 43 }) token: string;
   @Column({ name: 'sold_by', type: 'uuid', nullable: true }) soldBy: string | null;

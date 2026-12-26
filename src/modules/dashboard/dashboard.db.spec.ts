@@ -3,6 +3,7 @@
  * Records are inserted directly; the point is that every figure matches what is stored, and only
  * for the branches the user may see.
  */
+import { BUS_ENTITIES } from '../passengers/bus.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { PlatformRole } from '../platform/entities/platform-role.entity';
 import { DataSource } from 'typeorm';
@@ -40,7 +41,7 @@ describe('Dashboard and reports (real database)', () => {
   let musa: Driver;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_dashboard', [TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, Tenant, User, Invitation, stub('locations'), stub('products'), stub('process_runs'), PlatformAdmin, PlatformRole]);
+    db = await openTestDb('atlas_test_dashboard', [...BUS_ENTITIES, TenantModule, Branch, Order, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, DeliveryCost, Alert, AuditLog, Tenant, User, Invitation, stub('locations'), stub('products'), stub('process_runs'), PlatformAdmin, PlatformRole]);
     dashboard = new DashboardService(db);
     reports = new ReportsService(db, dashboard);
 

@@ -46,6 +46,10 @@ export const MEASURES = all({
   /** Vehicles given out: what the payment days asked for, and what came in. */
   hireCharged: { sum: of('amount', 'hire.charged'), part: 'costs', feature: 'hires', needs: [PRICES] },
   hirePaid: { sum: of('amount', 'hire.paid'), part: 'costs', feature: 'hires', needs: [PRICES] },
+  /** Passenger transport: tickets paid less what went back, who travelled, and the seats that left empty. */
+  ticketMoney: { sum: `(coalesce(sum(t.amount) FILTER (WHERE t.kind = 'ticket.paid'), 0) - coalesce(sum(t.amount) FILTER (WHERE t.kind = 'ticket.refunded'), 0))::float8`, part: 'costs', feature: 'passengers', needs: [PRICES] },
+  passengers: { sum: of('count', 'bus.trip'), part: 'costs', feature: 'passengers' },
+  emptySeats: { sum: of('quantity', 'bus.trip'), part: 'costs', feature: 'passengers' },
   /** Cash on delivery that reached the office, the part of it that is the clients', and what was missing when it was counted. */
   cashCollected: { sum: of('amount', 'cash.collected'), part: 'costs', feature: 'cash', needs: [PRICES] },
   cashForClients: { sum: of('amount', 'cash.for_client'), part: 'costs', feature: 'cash', needs: [PRICES] },

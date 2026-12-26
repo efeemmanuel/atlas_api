@@ -49,7 +49,7 @@ describe('Ask Atlas (real database)', () => {
     const analytics = new AnalyticsService(db);
     today = (await analytics.context(T, 'all', {})).today;
     lookups = new LookupsService(db, { getAccess: async () => rights } as any, { enabledModules: async () => modules } as any, analytics, new InsightsService(analytics), {} as any, {} as any, { summary: async (c: any, amounts: boolean) => { seen = { branches: c.branches, amounts }; return { amounts, now: { closed: 4, days: 6 }, templates: [{ name: 'Rice', closed: 4, days: 6.04, came: 400, missing: 5, share: 0.0125 }], steps: [], places: null }; } } as any,
-      new CashService(db, {} as any, {} as any, {} as any, {} as any), new HiresService(db, {} as any, {} as any, {} as any, {} as any, {} as any));
+      new CashService(db, {} as any, {} as any, {} as any, {} as any), new HiresService(db, {} as any, {} as any, {} as any, {} as any, {} as any), {} as any);
     const ai = { ask: async (_t: string, prompt: string, o: any) => { asked.push({ prompt, system: o.system }); if (!connected) throw new Error('NOT_CONNECTED'); const r = replies.shift(); if (r instanceof Error) throw r; return { text: typeof r === 'string' ? r : JSON.stringify(r) }; } };
     s = new AssistantService(repo(AssistantQuestion), lookups, ai as any, { resolve: async () => (connected ? { provider: 'anthropic' } : null) } as any, { record: jest.fn() } as any);
   });

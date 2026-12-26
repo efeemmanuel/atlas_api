@@ -1,4 +1,5 @@
 /** Early warnings against a real Postgres database (atlas_test_warnings): what the rules find, who sees it, and how it ends. */
+import { BUS_ENTITIES, BusLine, BusTicket, BusTrip, Terminal } from '../passengers/bus.entity';
 import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { TRIP_ENTITIES } from '../trips/trip.entity';
@@ -50,7 +51,7 @@ describe('Early warnings (real database)', () => {
   const keys = async () => (await w.list(user(), {})).data.map((x: any) => x.title);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_warnings', [ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook, EveningSummary, Shipment, ShipmentLine, ProcessVersion, Recipe, MessageTemplate, ...ROAD_ENTITIES, ...TRIP_ENTITIES]);
+    db = await openTestDb('atlas_test_warnings', [...BUS_ENTITIES, ProcessRun, ProcessRunStep, ProcessCount, ProcessGoods, Tenant, User, Role, RoleAssignment, Branch, PlatformAdmin, OrganisationSettings, TenantModule, DayTotal, TripFact, RoadSpeed, StockBalance, StockMovement, Location, Partner, Product, Driver, Vehicle, Order, OrderLine, SalesInvoice, SalesInvoiceLine, SalesPayment, DeliveryCost, CostType, EarlyWarning, WarningLook, EveningSummary, Shipment, ShipmentLine, ProcessVersion, Recipe, MessageTemplate, ...ROAD_ENTITIES, ...TRIP_ENTITIES]);
     for (const name of ['Eze Foods', 'Okoro Foods']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -163,6 +164,25 @@ describe('Early warnings (real database)', () => {
     await w.look(T);
     expect((await keys()).sort()).toEqual(['A count of Rice week waits for approval.', 'Counts keep coming up short at Ikeja Store.', 'Goods of Last month are still in the warehouse.', 'Rice week is stuck at "Count".']);
     await repo(TenantModule).delete({ tenantId: T, moduleKey: 'plans' });
+  });
+
+  it('buses: one that never arrived, passengers without their money back, a way that leaves empty', async () => {
+    rights.set('passengers.view', 'all').set('passengers.refund', 'all');
+    await repo(TenantModule).save({ tenantId: T, moduleKey: 'passengers', enabled: true });
+    const [a, b] = await repo(Terminal).save([{ tenantId: T, branchId: LAGOS, name: 'Jibowu', city: 'Lagos' }, { tenantId: T, branchId: KANO, name: 'Sabon Gari', city: 'Kano' }]);
+    const line = await repo(BusLine).save({ tenantId: T, fromId: a.id, toId: b.id, fare: 15000, minutes: 600 });
+    const ago = (h: number) => new Date(Date.now() - h * 3_600_000);
+    const bus = (n: number, more: object) => repo(BusTrip).save({ tenantId: T, number: `TRP-${n}`, lineId: line.id, branchId: LAGOS, toBranchId: KANO, departsAt: ago(30), minutes: 600, fare: 15000, seats: 10, ...more });
+    await bus(1, { status: 'departed', departedAt: ago(30) });
+    const off = await bus(2, { status: 'cancelled' });
+    await repo(BusTicket).save({ tenantId: T, tripId: off.id, number: 'TKT-1', seat: 1, name: 'Ngozi Eze', fare: 15000, paidBy: 'cash', paidAt: ago(40), token: 'x1' });
+    await w.look(T);
+    expect((await keys()).sort()).toEqual(['One passenger of a cancelled trip still has no money back.', 'TRP-1 should have arrived 20 hours ago.']);
+    for (let n = 3; n < 7; n++) await bus(n, { status: 'arrived', departedAt: ago(30), arrivedAt: ago(20) });
+    await w.look(T);
+    expect(await keys()).toContain('Buses from Jibowu to Sabon Gari leave with most seats empty.');
+    for (const e of [BusTicket, BusTrip, BusLine, Terminal]) await repo(e).createQueryBuilder().delete().execute();
+    await repo(TenantModule).delete({ tenantId: T, moduleKey: 'passengers' });
   });
 
   it('each branch its own; what is about the whole business only for who sees all of it', async () => {

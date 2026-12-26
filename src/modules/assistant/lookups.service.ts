@@ -16,6 +16,7 @@ import { AccessMap, withFeatures } from '../analytics/rights';
 import { daysBetween } from '../billing/days';
 import { CashService } from '../cash/cash.service';
 import { HiresService } from '../hires/hires.service';
+import { PassengersService } from '../passengers/passengers.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { MatchingService } from '../matching/matching.service';
 import { WatchService } from '../processes/watch.service';
@@ -25,11 +26,11 @@ export interface Found { name: string; title: string; period?: string; headers: 
 export type Args = Record<string, unknown>;
 export interface Asker { user: AuthUser; access: Map<string, BranchScope>; held: AccessMap; modules: Set<string>; branchId?: string; c: Context }
 
-const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'orderProfit', 'deliveryCosts', 'deliveryIncome', 'deliveryProfit', 'service', 'hireCharged', 'hirePaid', 'cashCollected', 'cashForClients', 'cashShort', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
+const MONEY: MeasureKey[] = ['orderValue', 'discounts', 'invoiced', 'paid', 'goodsCost', 'unknownCost', 'profit', 'orderProfit', 'deliveryCosts', 'deliveryIncome', 'deliveryProfit', 'service', 'hireCharged', 'hirePaid', 'ticketMoney', 'cashCollected', 'cashForClients', 'cashShort', 'missingValue', 'damagedValue', 'foundValue', 'extraMaterials'];
 export const SAY: Record<MeasureKey, string> = {
   orders: 'Orders', cancelled: 'Cancelled orders', units: 'Units sold', orderValue: 'Order value', discounts: 'Discounts', invoiced: 'Charged to customers', paid: 'Paid by customers', goodsCost: 'Cost of the goods sold', unknownCost: 'Charged for goods without a cost price',
   profit: 'Profit on goods', orderProfit: 'Profit on orders', delivered: 'Deliveries', late: 'Late deliveries', failed: 'Failed deliveries', deliveryCosts: 'Delivery costs', deliveryIncome: 'Charged for deliveries', deliveryProfit: 'Profit on deliveries', fuel: 'Litres of fuel', waitingHours: 'Hours waiting at customers', service: 'Vehicle service', made: 'Units made', bought: 'Units received', missing: 'Units missing', damaged: 'Units damaged', found: 'Units found',
-  hireCharged: 'Asked for vehicles given out', hirePaid: 'Paid for vehicles given out', cashCollected: 'Cash collected at the door', cashForClients: 'Of that cash, for clients', cashShort: 'Cash missing when counted',
+  hireCharged: 'Asked for vehicles given out', hirePaid: 'Paid for vehicles given out', ticketMoney: 'Ticket money, less what went back', passengers: 'Passengers who travelled', emptySeats: 'Seats that left empty', cashCollected: 'Cash collected at the door', cashForClients: 'Of that cash, for clients', cashShort: 'Cash missing when counted',
   missingValue: 'Missing goods in money', damagedValue: 'Damaged goods in money', foundValue: 'Found goods in money', unvalued: 'Lost units without a cost price', extraMaterials: 'Material used above the recipe',
 };
 const RANKS: Record<Dimension, string> = { products: 'Products', customers: 'Customers', branches: 'Branches', warehouses: 'Warehouses', reasons: 'Reasons goods were lost' };
@@ -53,6 +54,7 @@ export class LookupsService {
     private readonly watch: WatchService,
     private readonly cash: CashService,
     private readonly hires: HiresService,
+    private readonly bus: PassengersService,
   ) {}
 
   async asker(user: AuthUser, branchId?: string): Promise<Asker> {
@@ -252,6 +254,21 @@ export class LookupsService {
         return {
           name: 'given_out', title: 'Vehicles given out', headers: ['Who', 'Vehicle', 'Pays', 'Owes', 'Of that late', 'Late since'], href: '/vehicles/given-out', rows: r.data.filter((h) => h.status === 'running' || h.owed).map((h) => [h.who ?? '', h.status === 'running' ? h.vehicle : `${h.vehicle} (came back)`, `${this.money(a, h.amount)} a ${h.every}`, this.money(a, h.owed), this.money(a, h.late), h.lateSince ? this.day(h.lateSince) : '']),
           note: r.total ? `${t.running} out now. ${this.money(a, t.owed)} owed in all, ${this.money(a, t.late)} of it late.` : 'No vehicle is given out.',
+        };
+      },
+    },
+    bus_trips: {
+      needs: (a) => a.held.has('passengers.view'),
+      help: () => 'Passenger trips of today and the next days: when each bus leaves, how many seats are sold and free, the bus, the driver, and whether it is late or on the way.',
+      run: async (a) => {
+        const r = await this.bus.list(a.user, { branchId: a.branchId, from: a.c.today, page: 1, limit: ROWS }, a.access.get('passengers.view')!);
+        const vehicles = a.held.has('vehicles.view'), drivers = a.held.has('drivers.view');
+        const WORDS: Record<string, string> = { scheduled: 'planned', boarding: 'boarding', departed: 'on the way', arrived: 'arrived', cancelled: 'cancelled' };
+        const at = (d: string | Date) => new Date(d).toLocaleString('en-GB', { timeZone: a.c.timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        return {
+          name: 'bus_trips', title: 'Trips from today', headers: ['Trip', 'From', 'To', 'Leaves', 'Seats sold', 'Seats free', 'Status', ...(vehicles ? ['Bus'] : []), ...(drivers ? ['Driver'] : [])], href: '/trips',
+          rows: r.data.map((t: any) => [t.number, t.from.name, t.to.name, at(t.departsAt), t.sold, t.seats - t.sold, t.late ? 'should have left' : WORDS[t.status], ...(vehicles ? [t.vehicle?.registration ?? 'none yet'] : []), ...(drivers ? [t.driver?.name ?? 'none yet'] : [])]),
+          note: r.total ? `${r.total} from today on.` : 'No trip is planned from today on.',
         };
       },
     },

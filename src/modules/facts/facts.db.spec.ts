@@ -1,4 +1,5 @@
 /** The permanent figures, against a real Postgres database (atlas_test_facts), with sums small enough to check by hand. */
+import { BUS_ENTITIES, BusLine, BusTicket, BusTrip, Terminal } from '../passengers/bus.entity';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { SalesInvoice, SalesInvoiceLine, SalesPayment } from '../invoices/invoice.entity';
@@ -45,7 +46,7 @@ describe('Permanent figures (real database)', () => {
   const seen = (s: any, at: string, lat: number) => repo(VehicleTrail).insert({ tenantId: s.tenantId, shipmentId: s.id, vehicleId: s.vehicleId, latitude: lat, longitude: 3.355, seenAt: new Date(at) });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_facts', [Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
+    db = await openTestDb('atlas_test_facts', [...BUS_ENTITIES, Tenant, OrganisationSettings, Order, OrderLine, StockMovement, StockAdjustment, CostType, DeliveryCost, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehicleTrail, Vehicle, ServiceRecord, Location, Product, ProductionReceipt, SalesInvoice, SalesInvoiceLine, SalesPayment, DayTotal, TripFact, RoadSpeed, FactProgress, TripMoney, RoadEvent, ...CASH_ENTITIES, ...HIRE_ENTITIES]);
     facts = new FactsService(db);
     for (const name of ['Eze Foods', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), country: 'NG' });
@@ -59,6 +60,17 @@ describe('Permanent figures (real database)', () => {
     for (const e of [DayTotal, TripFact, RoadSpeed, FactProgress, OrderLine, Order, StockMovement, DeliveryCost, ShipmentArrival, VehicleTrail, ShipmentLine, Shipment]) await repo(e).createQueryBuilder().delete().execute();
   });
   afterAll(() => db?.destroy());
+
+  it('counts passengers, empty seats and ticket money, less what went back', async () => {
+    const [a, b] = await repo(Terminal).save([{ tenantId: T, branchId: BRANCH, name: 'Jibowu', city: 'Lagos' }, { tenantId: T, branchId: BRANCH, name: 'Utako', city: 'Abuja' }]);
+    const line = await repo(BusLine).save({ tenantId: T, fromId: a.id, toId: b.id, fare: 15000, minutes: 600 });
+    const at = new Date('2026-11-10T08:00:00Z');
+    const t = await repo(BusTrip).save({ tenantId: T, number: 'TRP-1', lineId: line.id, branchId: BRANCH, toBranchId: BRANCH, departsAt: at, minutes: 600, fare: 15000, seats: 14, driverId: DRIVER, status: 'departed', departedAt: at });
+    const ticket = (n: number, more: object) => repo(BusTicket).save({ tenantId: T, tripId: t.id, number: `TKT-${n}`, seat: n, name: 'Ngozi Eze', fare: 15000, paidBy: 'cash', paidAt: new Date('2026-11-09T10:00:00Z'), token: `t${n}`, ...more });
+    await ticket(1, { status: 'boarded' }); await ticket(2, { status: 'boarded' }); await ticket(3, { status: 'cancelled', refunded: true, refundedAt: at }); await ticket(4, { status: 'missed', paidBy: null, paidAt: null });
+    await facts.refresh();
+    expect([(await totals('ticket.paid'))[0], (await totals('ticket.refunded'))[0], (await totals('bus.trip'))[0]]).toMatchObject([{ day: '2026-11-09', count: 3, amount: 45000, reason: 'cash' }, { day: '2026-11-10', amount: 15000 }, { day: '2026-11-10', driverId: DRIVER, count: 2, quantity: 12 }]);
+  });
 
   it('takes along what vehicles given out and cash on delivery bring in', async () => {
     const of = async (kind: string) => (await totals(kind)).reduce((t: number, x: any) => t + x.amount, 0);
