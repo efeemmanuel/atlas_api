@@ -66,6 +66,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - The receiver answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the same page for whoever the client sends it to: never the code, never a question.
 - A place where a delivery was handed over with the code is remembered for that address (`learnFromDoor`), without the rider's name. `riders.best` suggests who should carry it and says why; a person picks.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
+- `riders.best`: how far somebody is, is measured to the pickup, from the newest place of today: their phone, else their last delivery, else their branch, and it always says which. Without the address on the map (`missing`) it names nobody.
 
 ## AI
 - `modules/integrations` holds the AI service like any other: the business picks one from `providers.ts` and types the model and key; `.env` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`) is the fallback for all.
