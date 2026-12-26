@@ -4,7 +4,7 @@ Project Atlas: software for dispatch companies in Nigeria (about 5 to 50 riders)
 your money, even when the network is bad." NestJS 11, TypeORM 0.3, Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-frontend`.
 
 Atlas does one thing: deliveries for other people. No stock, orders, production, haulage, passengers or sector packs: they were taken out on purpose
-(the full version is kept on `feature/bus-driver-link`). Don't bring them back without asking the owner.
+(the full version is kept on `archive/full-version`). Don't bring them back without asking the owner.
 
 Words: the **client** (seller) sends goods and pays us; the **receiver** gets them; the **rider** is the driver of any vehicle. In code a client is a `partner`, a delivery a `shipment`.
 
