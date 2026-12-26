@@ -115,7 +115,7 @@ export class RoadViewsService {
         detail: [e.note, e.answer && `The rider said: ${REASON_WORDS[e.answer as Reason]}${e.answer_note ? `, "${e.answer_note}"` : ''}`].filter(Boolean).join('. ') || null,
         minutes: ['visit', 'stopped', 'off_route'].includes(e.kind) ? minutes([e]) : null, handled: e.handled_at ? { by: e.handledName ?? 'Somebody', note: e.handled_note } : null,
       })),
-      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? 'Message to the receiver' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
+      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? m.who ? `Message to ${m.who}` : 'Message about the delivery' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     return {
       number: s.number, leftAt: s.leftAt, deliveredAt: s.deliveredAt, ...speeds(trail, !['dispatched', 'in_transit'].includes(s.status)), kmDriven: Math.round(trail.reduce((n, p, i) => n + (i ? kmBetween(trail[i - 1].lat, trail[i - 1].lng, p.lat, p.lng) : 0), 0) * 10) / 10,

@@ -1,5 +1,6 @@
 /**
- * The delivery code: 4 digits that only the receiver sees (on their tracking page, or by SMS), and gives to the rider once the goods are there.
+ * The delivery code: 4 digits that the client gets when the rider sets off and passes on to the receiver (or the receiver sees
+ * themselves, when the business tells receivers directly), who says it to the rider once the goods are there. Never shown to the rider or the office.
  * It is worked out from the delivery and the server's own key, so it is nowhere in the database for anybody to look up.
  */
 import { createHmac } from 'crypto';

@@ -82,13 +82,13 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'shipments.deliver', area: 'Deliveries', name: 'Record delivery results', description: 'Mark a delivery delivered, failed, retried or returned, and note delays.', from: ['shipments.manage'] },
   { key: 'shipments.cancel', area: 'Deliveries', name: 'Cancel deliveries', description: 'Stop a delivery that will not go out.', from: ['shipments.manage'] },
   { key: 'shipments.reasons', area: 'Deliveries', name: 'Manage delivery reasons', description: 'Add to the list of reasons for failed and late deliveries.', from: ['shipments.manage'] },
-  { key: 'messages.send', area: 'Deliveries', name: 'Write to clients, receivers and colleagues', description: 'Send a message about a delivery: to the client or receiver by WhatsApp, email or SMS, or to a colleague in Atlas.', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
+  { key: 'messages.send', area: 'Deliveries', name: 'Write to clients and colleagues', description: 'Send a message about a delivery: to the client by WhatsApp, email or SMS, or to a colleague in Atlas.', since: 17, from: ['pod.record'], needs: ['shipments.view'] },
   { key: 'road.handle', area: 'Deliveries', name: 'Handle problems on the road', description: 'Write down what was done about a long stop, a detour, a breakdown or an SOS. They also hear when a rider presses SOS.', since: 17, from: ['shipments.dispatch'], needs: ['shipments.view'] },
   { key: 'road.zones', area: 'Deliveries', name: 'Manage zones on the map', description: 'Mark places and danger areas, and choose who hears when a vehicle gets there.', since: 17, from: ['shipments.manage'], needs: ['vehicles.view'] },
   { key: 'shipments.export', area: 'Deliveries', name: 'Save deliveries to a file', description: 'Download deliveries as an Excel or CSV file. Each download is recorded.', since: 3, needs: ['shipments.view'] },
 
   { key: 'pod.record', area: 'Proof of delivery', name: 'Send delivery links', description: 'Create the links riders and receivers use to confirm loading and delivery.' },
-  { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the receiver can't give the code. It needs a reason, and the receiver and the owners are told.", since: 8, needs: ['shipments.view'] },
+  { key: 'pod.nocode', area: 'Proof of delivery', name: 'Deliver without the code', description: "Close a delivery when the receiver can't give the code. It needs a reason, and the client (or the receiver, when you tell them directly) and the owners are told.", since: 8, needs: ['shipments.view'] },
   { key: 'pod.correct', area: 'Proof of delivery', name: 'Correct proof of delivery', description: 'Fix a mistake in a delivery record. The original is always kept.', from: ['pod.record'] },
 
   { key: 'chain.view', area: 'Proof of delivery', name: 'Check that no record was changed', description: 'Every delivery record is chained to the one before it, so a change afterwards shows.' },

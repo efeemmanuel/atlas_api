@@ -5,7 +5,8 @@
  *   PUT  /shipments/:id/customer-updates        pod.record       hear every so many minutes where it is: on or off
  *   POST /shipments/:id/tracking-link           pod.record       the customer's own page (always the same address)
  *   POST /shipments/:id/told                    pod.record       somebody sent it from their own WhatsApp
- *   GET  /receivers/to-tell                     pod.record       today's receivers, with the words to send
+ *   GET  /receivers/to-tell                     pod.record       today's clients (or receivers), with the words to send
+ *   POST /receivers/clients/:id/told            pod.record       somebody sent a client their page of today
  *   POST /track/:token/ready                    no sign-in; the customer says if somebody can receive it
  *   POST /track/:token/regular                  no sign-in; the customer stops those messages, or wants them again
  *   GET  /track/:token                          no sign-in; the token is the key; rate-limited
@@ -76,9 +77,17 @@ export class ReceiversController {
 
   @Get('to-tell')
   @RequirePermission('pod.record')
-  @ApiOperation({ summary: "Today's receivers with their page and the words to send, who has not heard yet first" })
+  @ApiOperation({ summary: "Today's clients (or receivers, when they are told directly) with their page and the words to send, who has not heard yet first" })
   async toTell(@CurrentUser() user: AuthUser, @Query() dto: ToTellDto) {
     return this.updates.toTell(user, dto.branchId, await this.access.requireScope(user, 'pod.record'));
+  }
+
+  @Post('clients/:id/told')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('pod.record')
+  @ApiOperation({ summary: 'Somebody sent a client their page of today from their own WhatsApp' })
+  async toldClient(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.updates.toldClient(user, id, await this.access.requireScope(user, 'pod.record'));
   }
 }
 

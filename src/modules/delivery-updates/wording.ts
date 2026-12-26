@@ -19,8 +19,9 @@ export function clock(from: Date, to: Date, timeZone: string) {
 export const dayWords = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day));
 
 /** Where it is now. What nobody knows is left out; with other stops first there is no time to name. */
-export function whereSentence(w: { place: string | null; km: number | null; when: string; /** Deliveries that come first; null: nobody knows. */ before: number | null }) {
-  const far = w.km === null ? '' : w.km < 1 ? 'less than 1 km from you' : `about ${Math.round(w.km)} km from you`;
+export function whereSentence(w: { place: string | null; km: number | null; when: string; /** Deliveries that come first; null: nobody knows. */ before: number | null; /** Told to the client: who it goes to. */ goesTo?: string | null }) {
+  const them = w.goesTo ?? 'you';
+  const far = w.km === null ? '' : w.km < 1 ? `less than 1 km from ${them}` : `about ${Math.round(w.km)} km from ${them}`;
   const at = [w.place && `near ${w.place}`, far].filter(Boolean).join(', ');
   return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.before === null ? ' The rider has other stops too.' : w.before ? ` ${w.before === 1 ? '1 other delivery comes' : `${w.before} other deliveries come`} first.` : ''}${at ? '' : ' See on the page where it is now.'}`;
 }
@@ -42,3 +43,23 @@ export function sentence(moment: UpdateMoment, when: string) {
       return 'We could not deliver it this time. Did the rider come? Please tell us on this page.';
   }
 }
+
+/** The same, to the client: about their own customer, who only hears it from them. */
+export function clientSentence(moment: UpdateMoment, when: string, goesTo: string) {
+  switch (moment) {
+    case 'ready':
+      return `We plan to bring it to ${goesTo}${when && ` on ${when}`}. Will somebody be there to receive it? Please ask them and answer on the page.`;
+    case 'on_the_way':
+      return `It is on the way to ${goesTo}${when && `, expected ${when}`}.`;
+    case 'delayed':
+      return `It will reach ${goesTo} later than we said${when && `, now expected ${when}`}. Sorry about that.`;
+    case 'nearby':
+      return `It is almost at ${goesTo}. Please ask them to be ready.`;
+    case 'delivered':
+      return `It has been delivered to ${goesTo}. Thank you.`;
+    case 'failed':
+      return `We could not deliver it to ${goesTo} this time. Did the rider come? Please ask them and tell us on this page.`;
+  }
+}
+/** Added while it goes out, never kept with the message: the office reads what was sent, and may not read the code. */
+export const codeSentence = (number: string, code: string) => `Code for ${number}: ${code}, share it with your customer. They say it to the rider when they have their goods.`;

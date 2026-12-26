@@ -100,7 +100,7 @@ describe('Deliveries (real database)', () => {
     expect([await free(musa, Driver), await free(bike, Vehicle)]).toEqual(['available', 'available']);
   });
 
-  it('counts the receivers who were not told yet', async () => {
+  it('counts the clients who were not told yet, once each', async () => {
     const s = await make({ driverId: musa, vehicleId: bike });
     await make();
     expect((await day()).counts).toMatchObject({ all: 2, untold: 1 });

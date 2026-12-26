@@ -6,6 +6,7 @@
  *   watch         run every minute: long stops, leaving the planned road, arriving too late, and telling people
  * These are facts with a time and a place. Nothing here says that anybody did something wrong.
  */
+import { TELLS_RECEIVERS } from '../delivery-updates/told-to';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
@@ -235,7 +236,7 @@ export class RoadService {
     const rows: any[] = await this.db.query(
       `SELECT e.id, e.tenant_id AS "tenantId", e.kind, e.note, e.place, e.place_kind AS "placeKind", e.danger, e.tell, e.started_at AS "startedAt", e.ended_at AS "endedAt", e.asked_at AS "askedAt", e.answer, e.told_at AS "toldAt",
               s.id AS "shipmentId", s.number, s.followed_by AS "followedBy", coalesce(v.registration_number, s.truck_plate, s.number) AS truck, a.arrives_at AS "arrivesAt", o.timezone, ${CLOSING} AS closing,
-              coalesce((o.settings->>'tellArrivals')::boolean, true) AS arrivals,
+              coalesce((o.settings->>'tellArrivals')::boolean, true) AS arrivals, ${TELLS_RECEIVERS} AS receivers,
               EXISTS (SELECT 1 FROM road_events x WHERE x.shipment_id = e.shipment_id AND x.kind = 'late_ahead' AND x.id <> e.id AND x.told_at IS NOT NULL) AS said
          FROM road_events e JOIN shipments s ON s.id = e.shipment_id AND s.tenant_id = e.tenant_id JOIN tenants t ON t.id = e.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = e.tenant_id
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id
@@ -272,8 +273,8 @@ export class RoadService {
       if (leaving) return { title: `${x.truck} left ${x.place}`, detail: `${x.number} was there ${span((new Date(x.endedAt).getTime() - new Date(x.startedAt).getTime()) / 60_000)}, until ${clock(x.endedAt)}.` };
       return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the rider and ask if all is well.' : ''}` };
     }
-    if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the receiver before they ask.` };
-    if (x.kind === 'never_came') return { title: `${x.number}: the receiver says nobody came`, detail: `${x.note} Call them both.` };
+    if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the client before they ask.` };
+    if (x.kind === 'never_came') return { title: `${x.number}: the ${x.receivers ? 'receiver' : 'client'} says nobody came`, detail: `${x.note} Call them both.` };
     if (x.kind === 'not_ready') return { title: `${x.number}: the receiver can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
     const why = x.answer ? `The rider said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the rider on their phone and got no answer.' : "The rider's page isn't open, so nobody was asked yet.";
     return { title: x.kind === 'stopped' ? `${x.truck} has been standing still for ${long}` : `${x.truck} left the planned road`, detail: `${x.number}. ${why} Call and ask.` };

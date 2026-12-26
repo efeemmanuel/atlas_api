@@ -51,7 +51,12 @@ export interface OperationalSettings {
   cashSecondCountFrom: number;
   /** A delivery is only closed with the code the receiver has. */
   deliveryCode: boolean;
-  /** Messages to customers about their deliveries: on or off, the ways (one or more), and when. */
+  /**
+   * Off: codes, updates and questions about a delivery go to the client, who tells their own customer. On: Atlas writes to the receiver itself.
+   * Whoever sends something about a delivery reads this (`toldTo` in delivery-updates/told-to.ts), never assumes it.
+   */
+  tellReceivers: boolean;
+  /** Messages about deliveries: on or off, the ways (one or more), and when. */
   customerUpdates: boolean;
   customerUpdatesBy: UpdateWay[];
   customerUpdatesWhen: UpdateMoment[];
@@ -87,7 +92,8 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   approvals: 'auto',
   cashSecondCountFrom: 0,
   deliveryCode: true,
-  customerUpdates: false,
+  tellReceivers: false,
+  customerUpdates: true,
   customerUpdatesBy: ['email'],
   customerUpdatesWhen: [...UPDATE_MOMENTS],
   customerUpdatesEvery: 0,

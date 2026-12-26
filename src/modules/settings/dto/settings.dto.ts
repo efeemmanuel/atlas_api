@@ -44,7 +44,8 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: APPROVAL_CHOICES, description: 'When a second person has to agree; auto follows the size of the team' }) @IsOptional() @IsIn([...APPROVAL_CHOICES]) approvals?: ApprovalChoice;
   @ApiPropertyOptional({ description: 'Cash is counted twice from this amount on; 0 = always' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) cashSecondCountFrom?: number;
   @ApiPropertyOptional({ description: "A delivery is only closed with the code the receiver has" }) @IsOptional() @IsBoolean() deliveryCode?: boolean;
-  @ApiPropertyOptional({ description: 'Tell receivers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
+  @ApiPropertyOptional({ description: 'On: Atlas writes to receivers itself. Off: everything goes to the client' }) @IsOptional() @IsBoolean() tellReceivers?: boolean;
+  @ApiPropertyOptional({ description: 'Send messages about deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
   @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell receivers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
   @ApiPropertyOptional({ enum: UPDATE_EVERY, description: 'Minutes between two messages about where it is; 0 = off' }) @IsOptional() @IsIn(UPDATE_EVERY) customerUpdatesEvery?: number;
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];

@@ -64,6 +64,8 @@ export class SettingsController {
       feeFrom: rules.feeFrom,
       /** A delivery is only closed with the receiver's code. */
       deliveryCode: rules.deliveryCode,
+      /** Messages about deliveries go to the receiver; otherwise to the client. */
+      tellReceivers: rules.tellReceivers,
       /** When a second person has to agree: none, important or all. */
       approvals: await this.settings.approvals(user.tenantId),
     };

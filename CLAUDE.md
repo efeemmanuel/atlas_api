@@ -41,9 +41,11 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services constructed by hand. TypeScript can't see mistakes inside SQL text: run what you change.
 
 ## Deliveries
+- Who is told: dispatch company, client, the client's own customer. Everything about a delivery goes to the client unless the business turned on `tellReceivers`: read it with `toldTo` (`delivery-updates/told-to.ts`), never assume it. A client gets the code when the rider sets off,
+  in a message that always goes; the code is added while sending and never kept in `customer_messages`.
 - `modules/shipments`: a delivery has a client, a receiver, a place, items in words, a price (`charge`) and who pays it (`feeFrom`). Several can share one rider and vehicle; the crew is free only after the last one (`freeCrew`).
   Everything that leaves goes through `dispatchIn`. A rider on record is a driver; somebody outside is a name with a phone or email (`rider`).
-- `modules/pod` is proof of delivery and the rider's link (no sign-in). The receiver's code is worked out (`pod/code.ts`), never stored: only the receiver's page and an SMS to them may say it.
+- `modules/pod` is proof of delivery and the rider's link (no sign-in). The receiver's code is worked out (`pod/code.ts`), never stored: only the page of whoever is told (`toldTo`: the client, or the receiver) and a message to them may say it. Never the rider or the office.
   Without it the rider takes a photo and the owners hear it. A visit without a delivery is a `failed_visits` row; a receiver who says nobody came is `never_came` in "Needs attention". `rider_pages` is a rider's own page: `<page token>.<delivery id>` opens one delivery there as a delivery link.
   What a phone kept without network comes with `ref` (sent twice, counts once) and `ago` (`whenItWas`); a code that is wrong then, with a photo, is `wrong_code` and told, not refused. `modules/custody` keeps the chain of records (`chain.service.ts`: changing one later shows in `/chain/verify`).
 - `modules/cash` is money collected at the door. `cash_collections` has one row per delivery, written in the same transaction that delivers it (`collectAtDoor`; without `paid` nothing is delivered).
@@ -53,17 +55,18 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Cash a rider holds is never set off against their pay. Seen only with `cash.riders`. Salaries stay outside Atlas.
 - `modules/day/close.ts` counts what is still open. The "Close the day" page and the evening summary both use it, so they can never say different things.
 - Clients' invoices charge deliveries through `invoices/deliveries.ts`: price plus waiting, less what is on invoices that count, never what was paid at the door. Whatever changes a delivery's price, payer or client asks `assertInvoiceFits` first.
-- `modules/client-links` is a client's own page without signing in (`/client-page/:token`). What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
+- `modules/client-links` is a client's own page (`/client-page/:token`). `client_days` is the address that goes out: one a day, open for 48 hours. After that `client-access.ts` asks for their phone number and a code (`client_sessions`); money, earlier days and files only then.
+  `closed_at` cuts a client off, and messages never open the page again by themselves. `client-steps.ts` says what happened, without blaming a rider. What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
 - When a second person has to agree is decided in one place, `access/approvals.ts`, never in a service of its own. It follows the size of the team until the business chooses.
 - `modules/routes`: one vehicle, one day, many deliveries. `planner.ts` finds the order (exact up to ten stops), never AI; `suggest.ts` groups waiting deliveries, a person accepts. It starts at a branch (its place on the map).
   Times come from TomTom (`TrafficService`, the one place that asks it) or a guess from the distance; `source` says which, and screens must show it.
 - `modules/tracking` keeps positions; `modules/road` is what happens on the way: `road_events` holds visits, long stops, detours, "will be late" and what the rider reports. One row is one thing with a start and an end. The rider is asked first,
   the office hears it only without an answer. An SOS stays until somebody handles it. A web page only sends a position while it is open: say so, never call it live when it isn't.
-- `modules/delivery-updates` tells receivers once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
-- A business can tell receivers from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
+- `modules/delivery-updates` tells the client (or the receiver) once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
+- A business can tell them from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.client_page` (one message per client) or `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
 - `shipments/holder.ts` says who has the goods and the money of a delivery now, worked out, never stored.
 - `tracking/arrivals.service.ts`: every minute, the order and the time of what a rider has with them: the shortest trip from where the phone is (`dropOrder`), never AI. `stops_before` says how many come first; null or `heard` false: say it is a guess.
-- The receiver answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the same page for whoever the client sends it to: never the code, never a question.
+- The receiver, or the client for them, answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the page for whoever the client sends it to: one delivery, never the code, never a question, and once it ended only how.
 - A place where a delivery was handed over with the code is remembered for that address (`learnFromDoor`), without the rider's name. `riders.best` suggests who should carry it and says why; a person picks.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
 

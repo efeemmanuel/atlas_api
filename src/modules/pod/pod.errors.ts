@@ -11,9 +11,11 @@ export const PodErrors = {
     new ConflictException({ code: 'SHIPMENT_INVALID_STATUS', message: `This delivery is ${status.replace('_', ' ')}; that step isn't open now.` }),
   receiverLinkOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the rider confirms loading.' }),
   driverOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the rider can do this.' }),
+  noClient: () => new UnprocessableEntityException({ code: 'NO_CLIENT', message: 'This delivery has no client to send the code to. Take a photo instead, or call the office.' }),
+  receiversNotTold: () => new ConflictException({ code: 'RECEIVERS_NOT_TOLD', message: 'Your business tells the client, not the receiver. Turn on "Tell receivers directly" in Settings, Deliveries, to send receivers a link.' }),
   noReceiverPhone: () => new UnprocessableEntityException({ code: 'RECEIVER_PHONE_MISSING', message: "This delivery has no receiver phone number to send the code to." }),
   noCustomerPhone: () => new UnprocessableEntityException({ code: 'CUSTOMER_PHONE_MISSING', message: "The code goes only to a number saved for the customer, and this customer has none. Ask the office to add it." }),
-  codeRequired: () => new BadRequestException({ code: 'CODE_REQUIRED', message: 'Ask the receiver for the 4-digit code on their delivery page.' }),
+  codeRequired: () => new BadRequestException({ code: 'CODE_REQUIRED', message: 'Ask the receiver for their 4-digit code.' }),
   codeInvalid: (left: number) => new BadRequestException({ code: 'CODE_INVALID', message: `That code is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left.` }),
   codeAttemptsExceeded: () =>
     new HttpException({ code: 'CODE_ATTEMPTS_EXCEEDED', message: 'Too many wrong codes. Take a photo instead, or call the office.' }, HttpStatus.TOO_MANY_REQUESTS),

@@ -46,7 +46,7 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
 
 describe("A rider's page, and a phone without network (real database)", () => {
   let db: DataSource, T: string, shipments: ShipmentsService, pod: PodService, pages: RiderPageService, musa: Driver, sani: Driver, plate: string;
-  const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS };
+  const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
   const later: any[] = [];
   let code = '';
   const user = () => ({ ...ada, tenantId: T });

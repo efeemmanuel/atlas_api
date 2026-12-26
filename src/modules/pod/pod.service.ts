@@ -13,7 +13,7 @@
  *   confirmLoading driver confirms loaded quantities (custody record)
  *   agree          the driver ticks that sharing their position is fine; without it none is taken
  *   position       where the driver's phone is, while the goods are on the road
- *   sendCode       the receiver's 4-digit code by SMS, for whoever has no internet (5 wrong tries per link; logged in dev when no SMS provider)
+ *   sendCode       the 4-digit code again, to the client (who passes it on) or, when they are told directly, to the receiver (5 wrong tries per link; logged in dev when no SMS provider)
  *   failed         the driver was there but couldn't deliver: the reason, where they stood and a photo; the receiver is asked if they came
  *   receive        quantities per line (shortages need a reason) + proof as the business requires;
  *                  delivers the shipment and closes the link
@@ -47,6 +47,7 @@ import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, PodLineDto, Posit
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole, RiderPage } from './pod.entity';
 import { toCollect } from '../cash/collect';
 import { asksCode, codeOf, proofOf } from './code';
+import { toldTo } from '../delivery-updates/told-to';
 import { PodErrors } from './pod.errors';
 import { agree, assertAgreed, toAgree } from '../consent/consent';
 import { mail, text } from '../templates/mail';
@@ -99,7 +100,8 @@ export class PodService {
     const shipment = await this.shipments.get(user.tenantId, shipmentId, scope);
     const open = role === LinkRole.DRIVER ? [...LOADING_OPEN, S.IN_TRANSIT] : RECEIVING_OPEN;
     if (!open.includes(shipment.status)) throw ShipmentErrors.invalidStatus(shipment.number, shipment.status, `given a ${role} link`);
-    const hours = (await this.settings.getOperational(user.tenantId)).deliveryLinkHours;
+    const ops = await this.settings.getOperational(user.tenantId), hours = ops.deliveryLinkHours;
+    if (role === LinkRole.RECEIVER && toldTo(ops) === 'client') throw PodErrors.receiversNotTold();
     const page = role === LinkRole.DRIVER && shipment.driverId ? await riderPage(this.dataSource, user.tenantId, shipment.driverId) : null;
     const token = page ? `${page.token}.${shipmentId}` : randomBytes(32).toString('base64url');
     const link = await this.dataSource.transaction(async (manager) => {
@@ -199,6 +201,8 @@ export class PodService {
         ? { is: shipment.customerAnswer, person: shipment.customerPerson, phone: shipment.customerPersonPhone, note: shipment.customerNote, day: shipment.customerDay, before: shipment.customerBefore } : null,
       lines: shipment.lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, product: l.description, planned: l.quantityPlanned, loaded: l.quantityLoaded })),
       proof: { required: proofOf(ops) !== 'none', method: proofOf(ops) },
+      /** Who has the code and can be sent it again: the client, or the receiver. */
+      codeWith: toldTo(ops),
       /** What to choose from when it can't be delivered. */
       failures: link.role === LinkRole.DRIVER ? (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name })) : [],
       /** What the receiver still has to pay here. */
@@ -297,17 +301,34 @@ export class PodService {
     return this.road.report(await this.shipments.get(link.tenantId, link.shipmentId), dto);
   }
 
-  /** The code by SMS, the same one their page shows. In dev, when it couldn't be sent, it is logged. */
+  /** The code again, the same one their page shows: to the client, or by SMS to the receiver when the business tells receivers itself. In dev, when it couldn't be sent, it is logged. */
   async sendCode(token: string) {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     if (!RECEIVING_OPEN.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
+    const code = this.codeOf(shipment.id);
+    if (toldTo(await this.settings.getOperational(link.tenantId)) === 'client') {
+      const sent = await this.toClient(shipment, 'code', { number: shipment.number, code });
+      if (!sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number}, to the client: ${code}`);
+      return { sent, to: 'the client', who: 'client' as const };
+    }
     const to = shipment.receiverPhone;
     if (!to) throw PodErrors.noReceiverPhone();
-    const code = this.codeOf(shipment.id);
     const r = await this.messaging.sms(link.tenantId, to, await text(this.dataSource, link.tenantId, 'sms.code', { number: shipment.number, code }));
     if (!r.sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number} to ${to}: ${code}`);
-    return { sent: r.sent, to: maskPhone(to) };
+    return { sent: r.sent, to: maskPhone(to), who: 'receiver' as const };
+  }
+
+  /** By email and by SMS, whatever they have: somebody stands at the door. False when neither went. */
+  private async toClient(s: Shipment, what: 'code' | 'no_code', values: Record<string, string>) {
+    const [c] = s.customerPartnerId ? await this.dataSource.query('SELECT name, phone, email FROM partners WHERE id = $1 AND tenant_id = $2', [s.customerPartnerId, s.tenantId]) : [];
+    if (!c) throw PodErrors.noClient();
+    const all = { ...values, customer: c.name }, quiet = () => ({ sent: false });
+    const sent = await Promise.all([
+      c.email && mail(this.dataSource, s.tenantId, `client.${what}`, all).then((m) => this.messaging.email(s.tenantId, c.email, m.subject, m.html)).catch(quiet),
+      c.phone && text(this.dataSource, s.tenantId, `sms.client_${what}`, all).then((t) => this.messaging.sms(s.tenantId, c.phone, t)).catch(quiet),
+    ]);
+    return sent.some((r) => r?.sent);
   }
 
   private codeOf(shipmentId: string) {
@@ -328,13 +349,14 @@ export class PodService {
     return { failed: true as const, number: s.number };
   }
 
-  /** A delivery was closed without the code: the customer and the owners hear it, so a wrong one comes out. */
+  /** A delivery was closed without the code: the client (or the receiver) and the owners hear it, so a wrong one comes out. */
   async deliveredWithoutCode(tenantId: string, shipmentId: string, by: string | null, reason: string): Promise<void> {
     const shipment = await this.shipments.get(tenantId, shipmentId);
     const [who] = await this.dataSource.query(`SELECT o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2::uuid) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
     await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: by ? `By ${who?.by ?? 'somebody from Atlas'}: ${reason}` : `The rider took a photo. ${reason}`, href: `/shipments/${shipmentId}`, email: true });
-    const to = shipment.receiverPhone;
-    if (to) await this.messaging.sms(tenantId, to, await text(this.dataSource, tenantId, 'sms.no_code', { number: shipment.number, call: who?.phone ?? 'us' }));
+    const values = { number: shipment.number, call: who?.phone ?? 'us' };
+    if (toldTo(await this.settings.getOperational(tenantId)) === 'client') return void (shipment.customerPartnerId && (await this.toClient(shipment, 'no_code', values)));
+    if (shipment.receiverPhone) await this.messaging.sms(tenantId, shipment.receiverPhone, await text(this.dataSource, tenantId, 'sms.no_code', values));
   }
 
   /** The receiver's confirmation: quantities, proof, and the shipment is delivered. */
