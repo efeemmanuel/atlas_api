@@ -13,7 +13,7 @@ import { fieldsOf, Kind, KINDS, standardDesign } from './kinds';
 export interface Db { query(sql: string, params?: unknown[]): Promise<any> }
 export type Values = Record<string, string | number | null | undefined>;
 const logger = new Logger('Templates');
-const ATLAS_COLOUR = '#0f766e';
+const ATLAS_COLOUR = '#2b5ce6';
 
 export const FIELD = /\{\{\s*([#/]?)\s*(\w+)\s*\}\}/g;
 

@@ -60,8 +60,8 @@ export class OperationalSettingsDto {
 }
 
 class OrganisationFields {
-  @ApiPropertyOptional({ example: '#0F766E', description: 'Brand colour; null = Atlas default' })
-  @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #0F766E.' })
+  @ApiPropertyOptional({ example: '#2B5CE6', description: 'Brand colour; null = Atlas default' })
+  @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #2B5CE6.' })
   brandColor?: string | null;
 
   @ApiPropertyOptional({ example: 'https://res.cloudinary.com/.../logo.png', description: 'Logo URL; null = Atlas logo' })
