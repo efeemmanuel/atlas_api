@@ -163,10 +163,6 @@ export class OrganisationSettings {
   @Column({ name: 'logo_url', type: 'varchar', length: 500, nullable: true })
   logoUrl: string | null;
 
-  /** Appearance: sign-in, password and invitation pages show this business's look too (off = Atlas's own page). */
-  @Column({ name: 'themed_sign_in', default: false })
-  themedSignIn: boolean;
-
   @Column({ length: 5, default: 'en' })
   language: string;
 

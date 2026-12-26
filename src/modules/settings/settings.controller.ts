@@ -5,9 +5,7 @@
  *   GET   /settings/plan                settings.view    plan and limits (set by the platform admin)
  *   GET   /countries                    supported countries and their defaults
  */
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import { Public } from '../../common/decorators/public.decorator';
+import { Body, Controller, Get, Patch } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -38,14 +36,6 @@ export class SettingsController {
   }
 
   /** Anyone signed in: the app needs it to paint the screens. */
-  @Public()
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @Get('sign-in-look/:slug')
-  @ApiOperation({ summary: "Public: a business's look for its sign-in pages, if it switched that on (name, logo, colour; nothing private)" })
-  signInLook(@Param('slug') slug: string) {
-    return this.settings.signInLook({ slug: slug.slice(0, 80).toLowerCase() });
-  }
-
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
@@ -57,9 +47,6 @@ export class SettingsController {
       country: o.country,
       currency: o.currency,
       timezone: o.timezone,
-      themedSignIn: o.themedSignIn,
-      /** For the business's own sign-in link. */
-      slug: await this.settings.slugOf(user.tenantId),
       /** Who usually pays for a delivery, for the form. */
       feeFrom: rules.feeFrom,
       /** A delivery is only closed with the receiver's code. */

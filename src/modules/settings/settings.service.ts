@@ -151,27 +151,6 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
-  async slugOf(tenantId: string): Promise<string | null> {
-    const [t] = await this.dataSource.query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId]);
-    return t?.slug ?? null;
-  }
-
-  /**
-   * What a sign-in page may show before anybody signs in: only when the business switched it on, and only its name and
-   * look (nothing private). By the business's link name, or by its id (an invitation).
-   */
-  async signInLook(by: { slug?: string; tenantId?: string }) {
-    const rows = await this.dataSource.query(
-      `SELECT t.name, t.slug, s.trading_name, s.legal_name, s.brand_color, s.logo_url, s.themed_sign_in
-         FROM tenants t JOIN organisation_settings s ON s.tenant_id = t.id
-        WHERE t.status = 'active' AND (t.slug = $1 OR t.id::text = $2)`,
-      [by.slug ?? null, by.tenantId ?? null],
-    );
-    const r = rows[0];
-    if (!r || !r.themed_sign_in) return { themed: false as const };
-    return { themed: true as const, name: r.trading_name ?? r.legal_name ?? r.name, slug: r.slug, brandColor: r.brand_color, logoUrl: r.logo_url };
-  }
-
   private defaultsFor(tenantId: string, countryCode: string, tradingName: string): Partial<OrganisationSettings> {
     const c = findCountry(countryCode) ?? FALLBACK_COUNTRY;
     return {

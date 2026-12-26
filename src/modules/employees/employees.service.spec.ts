@@ -83,7 +83,7 @@ describe('EmployeesService', () => {
     };
     const byEntity = new Map<unknown, FakeRepo>([[User, users], [Invitation, invitations], [Tenant, tenants]]);
     const dataSource = { query: async () => [], transaction: (work: any) => work({ getRepository: (cls: unknown) => byEntity.get(cls) }) };
-    const settings = { getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone, assertRoom: async () => undefined, signInLook: async () => ({ themed: true, name: 'Chi Foods Ltd', theme: 'midnight' }) };
+    const settings = { getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone, assertRoom: async () => undefined };
     const config = { get: () => 'test' };
     access = {
       isLastActiveAdmin: jest.fn(async () => false),
@@ -203,8 +203,7 @@ describe('EmployeesService', () => {
     it('accepting creates the account in the right business and signs in', async () => {
       await inviteTunde();
       const token = lastToken();
-      // The accept page also gets the business's sign-in look (only there when the business switched it on).
-      expect(await service.previewInvitation(token)).toMatchObject({ businessName: 'Chi Foods Ltd', email: 'tunde@chifoods.com', look: { themed: true, theme: 'midnight' } });
+      expect(await service.previewInvitation(token)).toMatchObject({ businessName: 'Chi Foods Ltd', email: 'tunde@chifoods.com' });
 
       const res: any = await service.acceptInvitation({ token, password: 'Lagos2026secure' });
       expect(res.user).toMatchObject({ tenantId: 't-1', email: 'tunde@chifoods.com', passwordHash: 'hashed:Lagos2026secure' });

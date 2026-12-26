@@ -31,7 +31,7 @@ export const LOCK_MINUTES = 15;
 export const RESET_TOKEN_MINUTES = 30;
 
 // Same reply for every forgot-password request, so nobody can probe which emails exist.
-const FORGOT_PASSWORD_REPLY = 'If an account exists for that email, a password reset link has been sent.';
+const FORGOT_PASSWORD_REPLY = 'If this email has an account, we just sent it a link. Look in your spam folder too.';
 
 /** What the token-issuing endpoints return. */
 export interface AuthTokens {
