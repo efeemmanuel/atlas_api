@@ -34,6 +34,8 @@ const secret = (heading: string, key: string): Column => ({ ...number(heading, k
 const day = (heading: string, key: string) => text(heading, (r) => (r[key] ? (r[key] instanceof Date ? r[key].toISOString() : String(r[key])).slice(0, 10) : ''));
 const words = (v: unknown) => (typeof v === 'string' ? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 const status = (heading = 'Status', key = 'status') => text(heading, (r) => words(r[key]));
+/** Said as on the screens. */
+const DELIVERY: Record<string, string> = { draft: 'Waiting', assigned: 'Has a rider', ready: 'Ready to go', dispatched: 'On the road', in_transit: 'On the road', delivery_failed: 'Not delivered', returned: 'Brought back' };
 const place = (a: Row | null) => (a ? [a.line1, a.line2, a.city, a.state].filter(Boolean).join(', ') : '');
 
 const partner: Pick<ExportKind, 'area' | 'query' | 'names' | 'columns'> = {
@@ -50,11 +52,11 @@ export const KINDS: Record<ExportName, ExportKind> = {
   },
   invoices: {
     title: 'Invoices', area: 'invoices', query: ListInvoicesQuery, names: { branches: ['branchId'] },
-    columns: [text('Number', 'number'), day('Date', 'issuedOn'), day('Pay by', 'dueOn'), text('Customer', 'customer'), text('Branch', (r, n) => n('branches', r.branchId)), text('Status', (r) => (r.overdue ? 'Overdue' : words(r.status))), secret('Total', 'total'), number('Paid', 'paid'), number('Left', 'left'), text('Currency', 'currency')],
+    columns: [text('Number', 'number'), day('Date', 'issuedOn'), day('Pay by', 'dueOn'), text('Client', 'customer'), text('Branch', (r, n) => n('branches', r.branchId)), text('Status', (r) => (r.overdue ? 'Overdue' : words(r.status))), secret('Total', 'total'), number('Paid', 'paid'), number('Left', 'left'), text('Currency', 'currency')],
   },
   shipments: {
     title: 'Deliveries', area: 'shipments', query: ListShipmentsQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },
-    columns: [text('Number', 'number'), text('Branch', (r, n) => n('branches', r.branchId)), status(), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), text('Outside vehicle', 'truckPlate'), text('Outside rider', 'truckDriver'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
+    columns: [text('Number', 'number'), text('Branch', (r, n) => n('branches', r.branchId)), text('Status', (r) => DELIVERY[r.status] ?? words(r.status)), text('Receiver', 'receiverName'), text('Receiver phone', 'receiverPhone'), text('Deliver to', (r) => place(r.destinationAddress)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), text('Transport company', 'providerName'), text('Outside vehicle', 'truckPlate'), text('Outside rider', 'truckDriver'), day('Deliver by', 'expectedDeliveryTo'), day('Dispatched', 'dispatchedAt'), day('Delivered', 'deliveredAt'), text('On time', (r) => (r.onTime == null ? '' : r.onTime ? 'Yes' : 'No'))],
   },
   routes: {
     title: 'Routes', area: 'shipments', query: ListRoutesQuery, names: { branches: ['branchId'], drivers: ['driverId'], vehicles: ['vehicleId'] },

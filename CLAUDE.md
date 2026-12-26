@@ -47,6 +47,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Cash goes rider, hand-over, office: two people count (`cash_handovers`), the second blind (null means hidden, not 0), and different counts close nothing. What is missing stays with whoever carried it; the client is still owed everything.
   A transfer counts only once somebody saw it in the bank. A client is paid only what is in the office. Anything taken back, corrected or let off is told to the owners.
 - Clients' invoices charge deliveries through `invoices/deliveries.ts`: price plus waiting, less what is on invoices that count, never what was paid at the door. Whatever changes a delivery's price, payer or client asks `assertInvoiceFits` first.
+- `modules/client-links` is a client's own page without signing in (`/client-page/:token`). What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
 - When a second person has to agree is decided in one place, `access/approvals.ts`, never in a service of its own. It follows the size of the team until the business chooses.
 - `modules/routes`: one vehicle, one day, many deliveries. `planner.ts` finds the order (exact up to ten stops), never AI; `suggest.ts` groups waiting deliveries, a person accepts. It starts at a branch (its place on the map).
   Times come from TomTom (`TrafficService`, the one place that asks it) or a guess from the distance; `source` says which, and screens must show it.

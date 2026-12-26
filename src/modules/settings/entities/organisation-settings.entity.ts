@@ -70,7 +70,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   askDriverMinutes: 10,
   tellArrivals: true,
   deliveriesUntil: 18,
-  feeFrom: 'client',
+  feeFrom: 'paid',
   eveningSummary: false,
   eveningAt: 19,
   teamSize: null,

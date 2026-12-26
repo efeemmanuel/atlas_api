@@ -234,7 +234,16 @@ export class DeliveryUpdatesService {
 
   async page(token: string) {
     const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
-    const [x] = link
+    return this.pageOf(link?.shipmentId ?? null);
+  }
+
+  /** The same for whoever sent it, from their own page (modules/client-links): nothing there to answer or switch off. */
+  async pageForSender(shipmentId: string) {
+    return { ...(await this.pageOf(shipmentId)), ready: null, regular: null };
+  }
+
+  private async pageOf(shipmentId: string | null) {
+    const [x] = shipmentId
       ? await this.db.query(
           `SELECT s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer, s.customer_day::text AS "answerDay", (now() AT TIME ZONE o.timezone)::date::text AS today, s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.vehicle_id AS "vehicleId",
                   split_part(coalesce(d.full_name, s.truck_driver), ' ', 1) AS driver, coalesce(v.type::text, s.truck_type) AS "vehicleType", coalesce(v.registration_number, s.truck_plate) AS registration,
@@ -246,14 +255,14 @@ export class DeliveryUpdatesService {
                   (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
-             JOIN tracking_links k ON k.shipment_id = s.id
+             LEFT JOIN tracking_links k ON k.shipment_id = s.id
              LEFT JOIN partners c ON c.id = s.customer_partner_id AND c.tenant_id = s.tenant_id
              LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id
              LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
              LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes'
              LEFT JOIN LATERAL (SELECT * FROM vehicle_positions q WHERE q.tenant_id = s.tenant_id AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at AND q.seen_at > now() - $2 * interval '1 minute' ORDER BY q.seen_at DESC LIMIT 1) p ON true
             WHERE s.id = $1`,
-          [link.shipmentId, SILENT_MINUTES],
+          [shipmentId, SILENT_MINUTES],
         )
       : [];
     const ended = x && ['delivered', 'returned', 'cancelled'].includes(x.status);

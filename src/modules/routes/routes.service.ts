@@ -133,8 +133,9 @@ export class RoutesService {
   async preview(tenantId: string, dto: PreviewRouteDto, scope: BranchScope) {
     const { today } = await this.clock(tenantId);
     if (dto.day < today) throw RouteErrors.inPast();
-    const [cargo, start, vehicle] = await Promise.all([
-      this.cargo(this.db.manager, tenantId, dto.shipmentIds, scope, dto.routeId),
+    // First, so that the same mistake always gets the same answer.
+    const cargo = await this.cargo(this.db.manager, tenantId, dto.shipmentIds, scope, dto.routeId);
+    const [start, vehicle] = await Promise.all([
       this.start(tenantId, dto.branchId, scope),
       dto.vehicleId ? this.vehicles.get(tenantId, dto.vehicleId) : null,
     ]);

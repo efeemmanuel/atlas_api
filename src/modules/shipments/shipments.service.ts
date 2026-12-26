@@ -2,6 +2,9 @@
  * ShipmentsService: one delivery, from the request to the door.
  *
  *   createDirect  who asked for it, where it is picked up, where it goes, and who pays
+ *   createMany    a pasted list for one client: all of it, or nothing
+ *   createIn      one of them inside somebody else's transaction (a client's own request, modules/client-links)
+ *   usual         how this client did it last time, so nobody types it again
  *   assign        our own rider and vehicle, or somebody from outside
  *   dispatch      the rider has the goods; rider and vehicle go "on trip"
  *   fail          needs a reason. retry -> on the road again (the rider still has the goods)
@@ -13,7 +16,7 @@
  */
 import { assertInvoiceFits } from '../invoices/deliveries';
 import { statusCounts } from '../../common/summary/status-counts';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, DataSource, EntityManager, FindOptionsWhere, ILike, In, LessThan, Not, Repository } from 'typeorm';
 import { AddressCopy, today } from '../../common/numbers';
@@ -28,6 +31,7 @@ import { VehiclesService } from '../vehicles/vehicles.service';
 import {
   AssignShipmentDto, ChangeTruckDto, TruckDto,
   CreateDeliveryDto,
+  CreateManyDto,
   CreateShipmentReasonDto,
   DeliverShipmentDto,
   ListShipmentsQuery,
@@ -37,6 +41,7 @@ import {
 } from './dto/shipment.dto';
 import { Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentStatus } from './shipment.entity';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
+import type { FeeFrom } from '../cash/cash.entity';
 import { ShipmentErrors } from './shipments.errors';
 
 const S = ShipmentStatus;
@@ -141,17 +146,9 @@ export class ShipmentsService {
   async createDirect(user: AuthUser, dto: CreateDeliveryDto, scope: BranchScope = 'all') {
     const t = user.tenantId;
     if (!!dto.driverId !== !!dto.vehicleId || (dto.rider && dto.driverId)) throw ShipmentErrors.assignmentIncomplete();
-    const [branch] = await this.dataSource.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [dto.branchId, t]);
-    if (!branch || (scope !== 'all' && !scope.includes(dto.branchId))) throw ShipmentErrors.branchNotAllowed();
-    const facts = await this.directFacts(user, dto);
+    await this.assertBranch(t, dto.branchId, scope);
     const id = await this.dataSource.transaction(async (manager) => {
-      const s = await manager.save(
-        manager.create(Shipment, {
-          tenantId: t, number: await this.sequences.next(t, 'SHP', manager), branchId: dto.branchId, createdBy: user.userId, ...facts,
-        }),
-      );
-      await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, description: x.description, quantityPlanned: x.quantity })));
-      await this.addEvent(manager, user, s.id, null, S.DRAFT);
+      const s = await this.createIn(manager, user, dto);
       if (dto.rider) await this.assignIn(manager, user, s, { provision: Provision.EXTERNAL, ...dto.rider });
       else if (dto.driverId) await this.assignIn(manager, user, s, { provision: Provision.INTERNAL, driverId: dto.driverId, vehicleId: dto.vehicleId });
       return s.id;
@@ -159,6 +156,47 @@ export class ShipmentsService {
     const result = await this.get(t, id);
     await this.record(user, 'shipment.created', id, { number: result.number, driverId: result.driverId, vehicleId: result.vehicleId });
     return result;
+  }
+
+  /** The branch is checked by whoever calls. */
+  async createIn(manager: EntityManager, user: AuthUser, dto: CreateDeliveryDto): Promise<Shipment> {
+    const t = user.tenantId, facts = await this.directFacts(user, dto);
+    const s = await manager.save(manager.create(Shipment, { tenantId: t, number: await this.sequences.next(t, 'SHP', manager), branchId: dto.branchId, createdBy: user.userId, ...facts }));
+    await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, description: x.description, quantityPlanned: x.quantity })));
+    await this.addEvent(manager, user, s.id, null, S.DRAFT);
+    return s;
+  }
+
+  async assertBranch(tenantId: string, branchId: string, scope: BranchScope) {
+    const [branch] = await this.dataSource.query(`SELECT 1 FROM branches WHERE id = $1 AND tenant_id = $2 AND status = 'active'`, [branchId, tenantId]);
+    if (!branch || (scope !== 'all' && !scope.includes(branchId))) throw ShipmentErrors.branchNotAllowed();
+  }
+
+  /** A mistake names its row, and nothing is saved until every row is right. */
+  async createMany(user: AuthUser, { deliveries, ...shared }: CreateManyDto, scope: BranchScope = 'all') {
+    await this.assertBranch(user.tenantId, shared.branchId, scope);
+    const made = await this.dataSource.transaction(async (manager) => {
+      const rows: Shipment[] = [];
+      for (const [i, row] of deliveries.entries()) {
+        try {
+          rows.push(await this.createIn(manager, user, { ...shared, ...row }));
+        } catch (e) {
+          if (!(e instanceof HttpException)) throw e;
+          const r = e.getResponse() as { code?: string; message?: string };
+          throw ShipmentErrors.rowWrong(i + 1, row.receiverName, r.message ?? e.message);
+        }
+      }
+      return rows;
+    });
+    await Promise.all(made.map((s) => this.record(user, 'shipment.created', s.id, { number: s.number })));
+    return { count: made.length, numbers: made.map((s) => s.number) };
+  }
+
+  /** Who paid last time and where it was picked up: what most sellers do again. */
+  async usual(tenantId: string, customerId: string): Promise<{ feeFrom: FeeFrom | null; pickup: AddressCopy | null }> {
+    const last = (what: string) => `(SELECT ${what} FROM shipments WHERE tenant_id = $1 AND customer_partner_id = $2 AND ${what} IS NOT NULL AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1)`;
+    const [x] = await this.dataSource.query(`SELECT ${last('fee_from')} AS "feeFrom", ${last('pickup_address')} AS pickup`, [tenantId, customerId]);
+    return x;
   }
 
   /** What the form says, as the delivery keeps it. */

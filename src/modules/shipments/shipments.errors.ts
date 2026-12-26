@@ -9,6 +9,7 @@ export const ShipmentErrors = {
   notDraft: (number: string, status: string) =>
     new ConflictException({ code: 'SHIPMENT_NOT_DRAFT', message: `${number} is ${status.replace('_', ' ')} and can't be edited.` }),
   branchNotAllowed: () => new BadRequestException({ code: 'BRANCH_NOT_ALLOWED', message: "You can't add deliveries for that branch." }),
+  rowWrong: (row: number, name: string, why: string) => new BadRequestException({ code: 'ROW_WRONG', message: `Delivery ${row}, ${name}: ${why}` }),
   customerNotFound: () => new BadRequestException({ code: 'CUSTOMER_NOT_FOUND', message: 'That client was not found.' }),
   assignmentIncomplete: () =>
     new UnprocessableEntityException({ code: 'ASSIGNMENT_INCOMPLETE', message: 'Choose both a rider and a vehicle.' }),

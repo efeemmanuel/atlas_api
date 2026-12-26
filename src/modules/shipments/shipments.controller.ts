@@ -5,6 +5,8 @@
  *   GET  /shipments?status=&branchId=&driverId=&late=true&from=&to=           shipments.view
  *   GET  /deliveries?day=              one day, everything in a row       shipments.view
  *   POST /deliveries                   a new delivery                       shipments.manage
+ *   POST /deliveries/many              a pasted list for one client         shipments.manage
+ *   GET  /deliveries/usual?customerId= how this client did it last time     shipments.manage
  *   GET  /shipments/:id                lines and events                       shipments.view
  *   PATCH /shipments/:id               draft only                             shipments.manage
  *   POST /shipments/:id/assign | ready | dispatch | in-transit | fail | retry | deliver | return | cancel | delay-reason
@@ -19,8 +21,8 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import {
-  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
-  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, UpdateDeliveryDto, UpdateShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, CreateManyDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
+  FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, UpdateDeliveryDto, UpdateShipmentDto, UsualQuery,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
 import { ShipmentErrors } from './shipments.errors';
@@ -75,6 +77,20 @@ export class ShipmentsController {
       if (assign !== 'all' && !assign.includes(dto.branchId)) throw ShipmentErrors.branchNotAllowed();
     }
     return this.shipments.createDirect(user, dto, await this.scope(user));
+  }
+
+  @Post('deliveries/many')
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'Many deliveries at once for one client: all of them, or none' })
+  async createMany(@CurrentUser() user: AuthUser, @Body() dto: CreateManyDto) {
+    return this.shipments.createMany(user, dto, await this.scope(user));
+  }
+
+  @Get('deliveries/usual')
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'Who paid for the last delivery of this client, and where it was picked up' })
+  usual(@CurrentUser() user: AuthUser, @Query() q: UsualQuery) {
+    return this.shipments.usual(user.tenantId, q.customerId);
   }
 
   @Patch('deliveries/:id')

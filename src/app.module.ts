@@ -20,6 +20,7 @@ import { PartnersModule } from './modules/partners/partners.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
+import { ClientLinksModule } from './modules/client-links/client-links.module';
 import { DayModule } from './modules/day/day.module';
 import { PodModule } from './modules/pod/pod.module';
 import { BillingModule } from './modules/billing/billing.module';
@@ -90,6 +91,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     DeliveryUpdatesModule,
     RoadModule,
     MessagesModule,
+    ClientLinksModule,
     DayModule,
     AlertsModule,
     CustodyModule,

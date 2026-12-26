@@ -1,5 +1,5 @@
 /** Request DTOs for shipments. */
-import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType, PickType } from '@nestjs/swagger';
 import { VehicleType } from '../../vehicles/entities/vehicle.entity';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -100,7 +100,7 @@ export class CreateDeliveryDto {
   @ApiPropertyOptional({ enum: FEE_FROM, description: 'Who pays it: the receiver on top of the goods, out of the money for the goods, the client later, or it is paid already' }) @IsOptional() @IsIn(FEE_FROM)
   feeFrom?: FeeFrom;
 
-  @ApiPropertyOptional({ example: 20000, description: 'Collected from the receiver for the goods; owed to the customer' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
+  @ApiPropertyOptional({ example: 20000, description: 'Collected from the receiver for the goods; owed to the client' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
   collectGoods?: number;
 
   @ApiPropertyOptional({ description: 'With vehicleId: gives it to this rider straight away (needs shipments.assign)' }) @IsOptional() @IsUUID()
@@ -114,6 +114,16 @@ export class CreateDeliveryDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) @Transform(trim)
   note?: string;
+}
+/** One row of a list: the client, the pickup, the day and who pays are the same for all of them. */
+export class ManyRowDto extends PickType(CreateDeliveryDto, ['address', 'receiverName', 'receiverPhone', 'items', 'charge', 'collectGoods', 'note'] as const) {}
+export class CreateManyDto extends PickType(CreateDeliveryDto, ['branchId', 'customerId', 'pickup', 'deliverOn', 'feeFrom'] as const) {
+  @ApiProperty({ type: [ManyRowDto] }) @IsArray() @ArrayMinSize(1, { message: 'Add at least one delivery.' }) @ArrayMaxSize(100, { message: 'At most 100 deliveries at a time.' }) @ValidateNested({ each: true }) @Type(() => ManyRowDto)
+  deliveries: ManyRowDto[];
+}
+export class UsualQuery {
+  @ApiProperty() @IsUUID()
+  customerId: string;
 }
 /** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
 export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {}
