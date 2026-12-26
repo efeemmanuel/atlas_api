@@ -1,15 +1,18 @@
 /**
- * The evening summary: once a day, at the hour the business chose, the owners read what went out, what is late and what needs a look.
+ * The evening summary: once a day, at the hour the business chose, the owners read what went out, what is late, who still has money and what needs a look.
  * In the app and by email. Plain counts from the records, no AI; a line with nothing in it is left out, and on a day without anything at all nothing is sent.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Column, DataSource, Entity } from 'typeorm';
+import { plus } from '../billing/days';
 import { ownersOf } from '../access/holders';
 import { MessagingService } from '../integrations/senders.service';
 import { NoticesService } from '../notices/notices.service';
 import { escape } from '../templates/design';
 import { mail } from '../templates/mail';
+import { cash } from '../cash/collect';
+import { openOf, ridersOf } from './close';
 
 /** The day a business got its last one, so two servers never send it twice. */
 @Entity('evening_summaries')
@@ -17,9 +20,9 @@ export class EveningSummary {
   @Column({ name: 'tenant_id', type: 'uuid', primary: true }) tenantId: string;
   @Column({ type: 'date' }) day: string;
 }
-export interface Line { area: 'today' | 'look'; text: string; href: string }
+export interface Line { area: 'today' | 'money' | 'look'; text: string; href: string }
 
-const AREAS: Record<Line['area'], string> = { today: 'Today', look: 'Needs a look' };
+const AREAS: Record<Line['area'], string> = { today: 'Today', money: 'Money', look: 'Needs a look' };
 const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NG')} ${n === 1 ? one : more}`;
 
 @Injectable()
@@ -72,6 +75,19 @@ export class EveningService {
     add('today', s.delivered, `${many(s.delivered, 'delivery', 'deliveries')} done`, '/shipments');
     add('today', s.road, `${many(s.road, 'delivery is', 'deliveries are')} still on the road`, '/command-center');
     add('today', s.tomorrow, `${many(s.tomorrow, 'delivery', 'deliveries')} for tomorrow${s.nobody ? `, ${s.nobody} without a rider yet` : ''}`, '/today');
+    const [[{ currency }], riders, open] = await Promise.all([this.db.query('SELECT currency FROM organisation_settings WHERE tenant_id = $1', [tenantId]), ridersOf(this.db, tenantId), openOf(this.db, tenantId)]);
+    const m = (n: number) => cash(n, currency), total = (k: 'cash' | 'short') => riders.reduce((n, r) => plus(n, r[k]), 0);
+    // The three who hold most, by name; the rest as a number.
+    const who = (k: 'cash' | 'short') => { const l = riders.filter((r) => r[k] > 0).sort((a, b) => b[k] - a[k]); return l.slice(0, 3).map((r) => `${r.who} ${m(r[k])}`).join(', ') + (l.length > 3 ? ` and ${l.length - 3} more` : ''); };
+    add('money', open.collected, `${m(open.collected)} was collected at the door`, '/today/cash');
+    add('money', total('cash'), `${m(total('cash'))} in cash is still with riders: ${who('cash')}`, '/today/close');
+    add('money', total('short'), `${m(total('short'))} is missing: ${who('short')}`, '/today/close');
+    add('money', open.counts, `${many(open.counts, 'cash count waits', 'cash counts wait')} for a second person`, '/today/cash?tab=counts');
+    add('money', open.transfers, `${many(open.transfers, 'transfer')} of ${m(open.transferSum)} to look up in the bank`, '/today/cash?tab=transfers');
+    add('money', open.clientSum, `${m(open.clientSum)} is ready to pay to ${many(open.clients, 'client')}`, '/today/cash?tab=clients');
+    add('money', open.riderSum, `${m(open.riderSum)} is owed to ${many(open.riders, 'rider')}`, '/today/pay');
+    add('money', open.billSum, `${m(open.billSum)} of ${many(open.bills, 'delivery', 'deliveries')} is not on an invoice yet`, '/invoices?show=to-invoice');
+    add('money', open.unpriced, `${many(open.unpriced, 'delivery has', 'deliveries have')} no price yet`, '/today/close');
     add('look', s.late, `${many(s.late, 'delivery', 'deliveries')} due by today and not done`, '/command-center');
     add('look', s.failed, `${many(s.failed, 'failed delivery', 'failed deliveries')} with the goods still with the rider`, '/command-center');
     const [r] = await this.db.query(`SELECT count(*)::int AS n FROM road_events e WHERE e.tenant_id = $1 AND e.kind NOT IN ('visit','stopped','late_ahead') AND e.ended_at IS NULL AND e.handled_at IS NULL`, [tenantId]);

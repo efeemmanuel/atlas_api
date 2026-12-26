@@ -4,6 +4,7 @@ import { ROAD_ENTITIES } from '../road/road.entity';
 import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Partner } from '../partners/entities/partner.entity';
@@ -42,7 +43,7 @@ describe('Deliveries (real database)', () => {
   const day = (q: object = {}, access: any = ALL, scope: any = 'all') => deliveries.day(T, q as any, access, scope);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_deliveries', [SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_deliveries', [...RIDER_PAY_ENTITIES, SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Okoro Riders', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     IKEJA = (await repo(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' })).id;
     LEKKI = (await repo(Branch).save({ tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' })).id;

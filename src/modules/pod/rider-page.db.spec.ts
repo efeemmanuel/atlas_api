@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings } from '../settings/entities/organisation-settings.entity';
@@ -49,7 +50,7 @@ describe("A rider's page, and a phone without network (real database)", () => {
   const user = () => ({ ...ada, tenantId: T });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_rider_page', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence, CashCollection, Tenant, Driver, Route, OrganisationSettings]);
+    db = await openTestDb('atlas_test_rider_page', [...RIDER_PAY_ENTITIES, ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence, CashCollection, Tenant, Driver, Route, OrganisationSettings]);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation((msg: any) => void (code = /: (\d{4})$/.exec(String(msg))?.[1] ?? code));
     T = (await db.getRepository(Tenant).save({ name: 'Horizon Dispatch', slug: 'horizon', countryCode: 'NG', country: 'NG' } as any)).id;
     await db.getRepository(OrganisationSettings).save({ tenantId: T, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} } as any);

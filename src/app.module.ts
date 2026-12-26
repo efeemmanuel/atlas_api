@@ -25,6 +25,7 @@ import { DayModule } from './modules/day/day.module';
 import { PodModule } from './modules/pod/pod.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { RoutesModule } from './modules/routes/routes.module';
+import { RiderPayModule } from './modules/rider-pay/rider-pay.module';
 import { CashModule } from './modules/cash/cash.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { SupportModule } from './modules/support/support.module';
@@ -83,6 +84,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     DriversModule,
     VehiclesModule,
     CashModule,
+    RiderPayModule,
     InvoicesModule,
     RoutesModule,
     ShipmentsModule,

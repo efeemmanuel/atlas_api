@@ -4,6 +4,7 @@ import { SequencesService, TenantSequence } from '../../common/sequences/sequenc
 import { openTestDb } from '../../common/testing/test-db';
 import { addDays, todayIn } from '../billing/days';
 import { Driver } from '../drivers/entities/driver.entity';
+import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
@@ -45,7 +46,7 @@ describe('Routes (real database)', () => {
   const drops = (p: any) => p.stops.map((s: any) => s.shipmentId);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_routes', [Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Branch, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_routes', [...RIDER_PAY_ENTITIES, Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Branch, OrganisationSettings, TenantSequence]);
     [T, OTHER] = (await repo(Tenant).save(['Bello Foods', 'Okoro Foods'].map((name) => ({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' })))).map((t: any) => t.id);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Bello Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     user = { userId: '00000000-0000-4000-8000-0000000000a1', tenantId: T, email: 'ada@bellofoods.com' };

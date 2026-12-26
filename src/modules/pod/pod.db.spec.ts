@@ -10,9 +10,10 @@ import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { Partner } from '../partners/entities/partner.entity';
-import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings } from '../settings/entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { RoadService } from '../road/road.service';
@@ -46,7 +47,7 @@ describe('Proof of delivery (real database)', () => {
   const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_pod', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
+    db = await openTestDb('atlas_test_pod', [...RIDER_PAY_ENTITIES, OrganisationSettings, ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
     ]);
     await db.query('CREATE TABLE IF NOT EXISTS drivers (id uuid, tenant_id uuid, full_name text)');
     // The dev log line is how the code reaches the tests (no SMS yet).

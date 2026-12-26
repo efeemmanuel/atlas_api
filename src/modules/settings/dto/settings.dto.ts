@@ -34,6 +34,8 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Tell the office when a load reaches its customer' }) @IsOptional() @IsBoolean() tellArrivals?: boolean;
   @ApiPropertyOptional({ example: 18, description: 'The last hour receivers take deliveries' }) @IsOptional() @IsInt() @Min(1) @Max(24) deliveriesUntil?: number;
   @ApiPropertyOptional({ enum: ['receiver', 'goods', 'client', 'paid'], description: 'Who usually pays for a delivery' }) @IsOptional() @IsIn(['receiver', 'goods', 'client', 'paid']) feeFrom?: 'receiver' | 'goods' | 'client' | 'paid';
+  @ApiPropertyOptional({ enum: ['none', 'fixed', 'percent'], description: 'What a rider earns for a delivery' }) @IsOptional() @IsIn(['none', 'fixed', 'percent']) riderPay?: 'none' | 'fixed' | 'percent';
+  @ApiPropertyOptional({ example: 1000, description: 'An amount, or a percentage of the price' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) riderPayValue?: number;
   @ApiPropertyOptional({ description: 'The owners read in the evening how the day went' }) @IsOptional() @IsBoolean() eveningSummary?: boolean;
   @ApiPropertyOptional({ example: 19, description: 'The hour, 15 to 23' }) @IsOptional() @IsInt() @Min(15) @Max(23) eveningAt?: number;
   @ApiPropertyOptional({ enum: TEAM_SIZES }) @IsOptional() @IsIn([...TEAM_SIZES]) teamSize?: TeamSize;

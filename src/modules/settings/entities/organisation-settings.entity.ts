@@ -35,6 +35,9 @@ export interface OperationalSettings {
   deliveriesUntil: number;
   /** Who usually pays for a delivery (modules/cash); each delivery can say otherwise. */
   feeFrom: 'receiver' | 'goods' | 'client' | 'paid';
+  /** What a rider earns for a delivery: an amount, or a percentage of its price (modules/rider-pay); a rider can have their own. */
+  riderPay: 'none' | 'fixed' | 'percent';
+  riderPayValue: number;
   /** The owners read in the evening how the day went, from this hour (day/evening.service.ts). */
   eveningSummary: boolean;
   eveningAt: number;
@@ -71,6 +74,8 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   tellArrivals: true,
   deliveriesUntil: 18,
   feeFrom: 'paid',
+  riderPay: 'none',
+  riderPayValue: 0,
   eveningSummary: false,
   eveningAt: 19,
   teamSize: null,

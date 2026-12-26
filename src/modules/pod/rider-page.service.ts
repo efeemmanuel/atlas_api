@@ -16,6 +16,7 @@ import { PositionDto } from './dto/pod.dto';
 import { RiderPage } from './pod.entity';
 import { PodErrors } from './pod.errors';
 import { newPageToken, PodService, riderPage } from './pod.service';
+import { EARNED } from '../rider-pay/earn';
 
 const TOKEN = /^[\w-]{32}$/;
 const MOST = 60;
@@ -63,16 +64,19 @@ export class RiderPageService {
     const open: { id: string }[] = await this.db.query(
       `SELECT s.id FROM shipments s LEFT JOIN routes ro ON ro.id = s.route_id AND ro.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
         ORDER BY ro.day NULLS LAST, ro.leaves_at, s.route_stop, s.expected_delivery_to NULLS LAST, s.created_at LIMIT ${MOST}`, mine);
-    const [done, [held], consent] = await Promise.all([
+    const [done, [held], [pay], consent] = await Promise.all([
       this.db.query(
         `SELECT s.number, s.receiver_name AS receiver, s.delivered_at AS at FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
           WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status = 'delivered' AND (s.delivered_at AT TIME ZONE o.timezone)::date = (now() AT TIME ZONE o.timezone)::date ORDER BY s.delivered_at DESC`, mine),
       this.db.query(`SELECT coalesce(sum(collected), 0)::float8 AS cash FROM cash_collections WHERE tenant_id = $1 AND driver_id = $2 AND status = 'driver' AND method = 'cash'`, mine),
+      this.db.query(
+        `SELECT coalesce(sum(${EARNED}) FILTER (WHERE (s.delivered_at AT TIME ZONE o.timezone)::date = (now() AT TIME ZONE o.timezone)::date), 0)::float8 AS today, coalesce(sum(${EARNED}) FILTER (WHERE e.payment_id IS NULL), 0)::float8 AS owed, count(*)::int AS n
+           FROM rider_earnings e JOIN shipments s ON s.id = e.shipment_id JOIN organisation_settings o ON o.tenant_id = e.tenant_id WHERE e.tenant_id = $1 AND e.driver_id = $2`, mine),
       toAgree(this.db, { tenantId: r.tenantId, linkId: r.id }, 'location'),
     ]);
     const deliveries: ({ key: string } & Awaited<ReturnType<PodService['open']>>)[] = [];
     for (const { id } of open) deliveries.push({ key: `${token}.${id}`, ...(await this.pod.open(`${token}.${id}`)) });
-    return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, brandColor: r.brandColor, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, deliveries, done };
+    return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, brandColor: r.brandColor, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, pay: pay.n ? { today: pay.today, owed: pay.owed } : null, deliveries, done };
   }
 
   async agree(token: string, version: number) {

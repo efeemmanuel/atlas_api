@@ -18,12 +18,13 @@ import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
+import { checkRate } from '../rider-pay/rider-pay.errors';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 /** Every record of a business that says in which currency its amount is. A new one gets its table here (a test looks). */
-export const IN_CURRENCY = ['sales_invoices', 'sales_payments', 'vehicle_service_records', 'cash_collections', 'cash_handovers', 'cash_payouts'];
+export const IN_CURRENCY = ['sales_invoices', 'sales_payments', 'vehicle_service_records', 'cash_collections', 'cash_handovers', 'cash_payouts', 'rider_earnings', 'rider_payments'];
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 
 
@@ -86,6 +87,8 @@ export class SettingsService {
     if (contactPhone !== undefined) {
       updated.contactPhone = this.normalisePhone(contactPhone, updated.country);
     }
+
+    if (settings?.riderPay || settings?.riderPayValue !== undefined) checkRate(updated.settings.riderPay ?? 'none', updated.settings.riderPayValue ?? 0);
 
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
     const saved = await this.orgSettings.save(updated);

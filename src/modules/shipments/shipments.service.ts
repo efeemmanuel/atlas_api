@@ -41,6 +41,7 @@ import {
 } from './dto/shipment.dto';
 import { kmBetween } from '../../common/numbers';
 import { FailedVisit, Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentStatus } from './shipment.entity';
+import { earn } from '../rider-pay/earn';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
 import type { FeeFrom } from '../cash/cash.entity';
 import { ShipmentErrors } from './shipments.errors';
@@ -481,6 +482,7 @@ export class ShipmentsService {
       }
       await manager.save(lines);
       await collectAtDoor(manager, s, opts.paid, opts.via ? null : user.userId);
+      await earn(manager, s);
 
       await this.freeCrew(manager, user.tenantId, s);
       const from = s.status;

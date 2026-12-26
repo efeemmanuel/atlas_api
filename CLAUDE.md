@@ -48,6 +48,9 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - `modules/cash` is money collected at the door. `cash_collections` has one row per delivery, written in the same transaction that delivers it (`collectAtDoor`; without `paid` nothing is delivered).
   Cash goes rider, hand-over, office: two people count (`cash_handovers`), the second blind (null means hidden, not 0), and different counts close nothing. What is missing stays with whoever carried it; the client is still owed everything.
   A transfer counts only once somebody saw it in the bank. A client is paid only what is in the office. Anything taken back, corrected or let off is told to the owners.
+- `modules/rider-pay`: what riders earn for a delivery, an amount or a percentage of its price. `earn()` writes the row in the transaction that delivers; the amount is worked out (`EARNED`) until it is paid, so a price added later counts.
+  Cash a rider holds is never set off against their pay. Seen only with `cash.riders`. Salaries stay outside Atlas.
+- `modules/day/close.ts` counts what is still open. The "Close the day" page and the evening summary both use it, so they can never say different things.
 - Clients' invoices charge deliveries through `invoices/deliveries.ts`: price plus waiting, less what is on invoices that count, never what was paid at the door. Whatever changes a delivery's price, payer or client asks `assertInvoiceFits` first.
 - `modules/client-links` is a client's own page without signing in (`/client-page/:token`). What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
 - When a second person has to agree is decided in one place, `access/approvals.ts`, never in a service of its own. It follows the size of the team until the business chooses.

@@ -22,7 +22,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 24;
+export const PERMISSIONS_VERSION = 25;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings and plan.' },
@@ -105,7 +105,8 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'cash.receive', area: 'Cash on delivery', name: 'Take cash from riders', description: 'Count the cash a rider gives in, and write down when they bring what was missing. Somebody else counts it again.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.confirm', area: 'Cash on delivery', name: 'Count cash a second time', description: 'Count cash after somebody else did, without seeing their number, and say whether a transfer is in the bank.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.payout', area: 'Cash on delivery', name: 'Pay clients what was collected', description: 'Write down that a client got the money collected for them.', since: 20, needs: ['cash.view', 'private.prices'] },
-  { key: 'cash.forgive', area: 'Cash on delivery', name: 'Let off missing cash and put amounts right', description: 'Not ask a rider for what is missing, change an amount typed wrong at the door, or take back a payment to a client. The owners are told each time.', since: 20, needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.riders', area: 'Cash on delivery', name: 'Pay riders', description: 'See what riders earn for their deliveries, set how a rider is paid, and write down that they were paid.', since: 25, from: ['cash.payout'], needs: ['cash.view', 'private.prices'] },
+  { key: 'cash.forgive', area: 'Cash on delivery', name: 'Let off missing cash and put amounts right', description: 'Not ask a rider for what is missing, change an amount typed wrong at the door, or take back a payment to a client or a rider. The owners are told each time.', since: 20, needs: ['cash.view', 'private.prices'] },
   { key: 'cash.export', area: 'Cash on delivery', name: 'Save cash on delivery to a file', description: 'Download what was collected as an Excel or CSV file. Each download is recorded.', since: 20, needs: ['cash.view'] },
 
   { key: 'drivers.view', area: 'Riders', name: 'View riders', description: 'See riders, their licences and availability.' },
