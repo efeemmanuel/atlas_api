@@ -4,7 +4,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Column, DataSource, Entity } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { ownersOf } from '../access/holders';
 import { plus } from '../billing/days';
 import { cash } from '../cash/collect';
@@ -14,12 +14,6 @@ import { escape } from '../templates/design';
 import { mail } from '../templates/mail';
 import { ridersOf } from './close';
 
-/** The day a business got its last one, so two servers never send it twice. */
-@Entity('morning_messages')
-export class MorningMessage {
-  @Column({ name: 'tenant_id', type: 'uuid', primary: true }) tenantId: string;
-  @Column({ type: 'date' }) day: string;
-}
 export interface BriefLine { text: string; href: string; /** Something to do about it. */ act: boolean }
 
 const many = (n: number, one: string, more: string) => `${n.toLocaleString('en-NG')} ${n === 1 ? one : more}`;

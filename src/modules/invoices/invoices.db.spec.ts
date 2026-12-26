@@ -1,6 +1,7 @@
 /** Invoices and payments against a real Postgres database (atlas_test_invoices). */
 import { DataSource } from 'typeorm';
-import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { TenantSequence } from '../../common/sequences/sequence.entity';
+import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';

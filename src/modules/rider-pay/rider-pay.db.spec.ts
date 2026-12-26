@@ -1,7 +1,8 @@
 /** What riders earn, closing the day and the evening summary, against a real Postgres database (atlas_test_rider_pay). */
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
-import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { TenantSequence } from '../../common/sequences/sequence.entity';
+import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';

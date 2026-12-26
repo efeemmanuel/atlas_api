@@ -18,7 +18,19 @@ Came from the older, larger Atlas? Start with a new, empty database (another `DB
    ```
 4. Open the docs: http://localhost:3000/docs
 
-With `DB_SYNCHRONIZE=true` (local only) the tables are created automatically on start.
+## Changing the tables
+
+Atlas brings its own tables up to date when it starts, with the saved steps in `src/infrastructure/database/migrations`. If a step fails, Atlas doesn't start and nothing is changed.
+
+Changed an entity? Start Atlas once so your database is up to date, then make a step, read it, and commit it:
+```
+npm run migration:generate -- src/infrastructure/database/migrations/WhatChanges
+```
+A renamed column comes out as "remove and add", which loses what is in it: write `ALTER TABLE ... RENAME COLUMN` by hand instead. A test fails when a step is missing.
+
+"relation ... already exists" at the start means the database was made without steps (`DB_SYNCHRONIZE=true`, or an older Atlas). Use a new, empty database.
+
+Live: make a backup of the database before each new version.
 
 ## Tests
 

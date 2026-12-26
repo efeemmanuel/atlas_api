@@ -4,7 +4,7 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Column, DataSource, Entity } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { plus } from '../billing/days';
 import { ownersOf } from '../access/holders';
 import { MessagingService } from '../integrations/senders.service';
@@ -14,12 +14,6 @@ import { mail } from '../templates/mail';
 import { cash } from '../cash/collect';
 import { openOf, ridersOf } from './close';
 
-/** The day a business got its last one, so two servers never send it twice. */
-@Entity('evening_summaries')
-export class EveningSummary {
-  @Column({ name: 'tenant_id', type: 'uuid', primary: true }) tenantId: string;
-  @Column({ type: 'date' }) day: string;
-}
 export interface Line { area: 'today' | 'money' | 'look'; text: string; href: string }
 
 const AREAS: Record<Line['area'], string> = { today: 'Today', money: 'Money', look: 'Needs a look' };

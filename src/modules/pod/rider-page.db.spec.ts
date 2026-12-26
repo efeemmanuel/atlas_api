@@ -5,7 +5,8 @@ import { randomUUID } from 'crypto';
 import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
-import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { TenantSequence } from '../../common/sequences/sequence.entity';
+import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
@@ -128,7 +129,9 @@ describe("A rider's page, and a phone without network (real database)", () => {
     expect(Math.round((Date.now() - now.deliveredAt!.getTime()) / 60_000)).toBe(120);
     const [e] = await db.query(`SELECT occurred_at AS at FROM shipment_events WHERE shipment_id = $1 AND to_status = 'delivered'`, [s.id]);
     expect(e.at).toEqual(now.deliveredAt);
-    expect((await pages.page(await tokenOf(musa)))).toMatchObject({ holds: 20000, done: [{ number: s.number }] });
+    const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(d);
+    const today = dayOf(now.deliveredAt!) === dayOf(new Date()); // just after midnight, two hours ago was yesterday
+    expect((await pages.page(await tokenOf(musa)))).toMatchObject({ holds: 20000, done: today ? [{ number: s.number }] : [] });
     await expectError(pod.receive(key, { ...sent, ref: randomUUID() }), 'LINK_INVALID');
   });
 

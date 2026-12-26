@@ -1,7 +1,8 @@
 /** Routes against a real Postgres database (atlas_test_routes). */
 import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
-import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { TenantSequence } from '../../common/sequences/sequence.entity';
+import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { addDays, todayIn } from '../billing/days';
 import { Driver } from '../drivers/entities/driver.entity';

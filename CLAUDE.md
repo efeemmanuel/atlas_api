@@ -17,7 +17,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Branches: `dev` is the test line, `main` is production only. Start every feature or fix branch from the latest `dev` and open pull requests against `dev`.
   Never push, merge or open a pull request to `main`: `dev` moves there only when the owner says it is ready for production. No Claude/AI attribution in commits or PRs.
 - Test data uses human names only. Never commit `.env` or secrets (only `.env.example`).
-- The database uses `synchronize` for now (no migrations yet). Move to migrations before any shared or live server.
+- Tables change only through migrations (`infrastructure/database/migrations`), run when Atlas starts. An entity changed: `npm run migration:generate -- src/infrastructure/database/migrations/<WhatChanges>`, read what it does, and never edit one that was already merged.
+  It must keep what is in the tables (a rename is written by hand; a new required column needs a default). Entities live in `*.entity.ts` files only. `migrations.db.spec.ts` fails when a step is missing.
 
 ## Patterns
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows. Never hard-code one business.

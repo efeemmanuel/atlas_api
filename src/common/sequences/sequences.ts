@@ -6,19 +6,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Column, DataSource, Entity, EntityManager, PrimaryColumn } from 'typeorm';
-
-@Entity('tenant_sequences')
-export class TenantSequence {
-  @PrimaryColumn({ name: 'tenant_id', type: 'uuid' })
-  tenantId: string;
-
-  @PrimaryColumn({ length: 10 })
-  prefix: string;
-
-  @Column({ type: 'int', default: 0 })
-  value: number;
-}
+import { DataSource, EntityManager } from 'typeorm';
 
 @Injectable()
 export class SequencesService {

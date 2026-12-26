@@ -2,7 +2,8 @@
 import { randomUUID } from 'crypto';
 import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
-import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
+import { TenantSequence } from '../../common/sequences/sequence.entity';
+import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
 import { ShipmentArrival } from '../tracking/position.entity';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';

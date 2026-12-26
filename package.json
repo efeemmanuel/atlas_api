@@ -28,7 +28,8 @@
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "testTimeout": 60000
   },
   "dependencies": {
     "@nestjs/common": "^11.2.15",
