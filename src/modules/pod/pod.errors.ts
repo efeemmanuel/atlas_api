@@ -18,9 +18,10 @@ export const PodErrors = {
   codeRequired: () => new BadRequestException({ code: 'CODE_REQUIRED', message: 'Ask the receiver for their 4-digit code.' }),
   codeInvalid: (left: number) => new BadRequestException({ code: 'CODE_INVALID', message: `That code is wrong. ${left} ${left === 1 ? 'try' : 'tries'} left.` }),
   codeAttemptsExceeded: () =>
-    new HttpException({ code: 'CODE_ATTEMPTS_EXCEEDED', message: 'Too many wrong codes. Take a photo instead, or call the office.' }, HttpStatus.TOO_MANY_REQUESTS),
+    new HttpException({ code: 'CODE_ATTEMPTS_EXCEEDED', message: 'Too many wrong codes, so the code no longer works for this delivery. Finish it with a photo from where the goods are, or call the office.' }, HttpStatus.TOO_MANY_REQUESTS),
   photoRequired: () => new BadRequestException({ code: 'PHOTO_REQUIRED', message: 'Without the code, take a photo of the goods with the receiver or at the door.' }),
   photoAlways: () => new BadRequestException({ code: 'PHOTO_REQUIRED', message: 'Your business wants a photo of every delivery. Take one of the goods with the receiver or at the door.' }),
+  positionRequired: () => new BadRequestException({ code: 'POSITION_REQUIRED', message: 'After too many wrong codes we need to see where you are. Turn on location on this phone and try again, or ask the office to finish this delivery.' }),
   signatureRequired: () => new BadRequestException({ code: 'SIGNATURE_REQUIRED', message: "Enter the receiver's name and signature." }),
   shortageReasonRequired: (line: number, received: number, loaded: number) =>
     new BadRequestException({ code: 'SHORTAGE_REASON_REQUIRED', message: `Line ${line}: ${qty(received)} received of ${qty(loaded)} loaded. Give a reason.` }),
