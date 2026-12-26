@@ -28,7 +28,7 @@ export class DayController {
       return !!s && (s === 'all' || (asked !== 'all' && asked.every((b) => s.includes(b))));
     };
     const [[o], riders, open, unpriced] = await Promise.all([this.db.query('SELECT currency FROM organisation_settings WHERE tenant_id = $1', [user.tenantId]), ridersOf(this.db, user.tenantId, where), openOf(this.db, user.tenantId, where), unpricedOf(this.db, user.tenantId, where)]);
-    const pay = sees('cash.riders'), bills = sees('invoices.view');
+    const pay = sees('cash.payout'), bills = sees('invoices.view');
     return {
       unpriced: bills ? unpriced : [],
       currency: o.currency, riders: riders.map((r) => (pay ? r : { ...r, earned: null, owed: null })),

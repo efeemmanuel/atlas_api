@@ -20,7 +20,8 @@ import { SendsService } from './sends.service';
 import { AudienceQuery, ListSendsQuery, SaveTemplateDto, SendDto, WordsDto } from './templates.dto';
 import { TemplatesService, Whose } from './templates.service';
 
-const Can = (key: string) => applyDecorators(RequirePermission(key), PlatformCan(key));
+/** For the Atlas team by their own permission; in a business, templates are part of its settings. */
+const Can = (key: string) => applyDecorators(RequirePermission(key.endsWith('.view') ? 'settings.view' : 'settings.manage'), PlatformCan(key));
 const Id = () => Param('id', ParseUUIDPipe);
 
 export abstract class TemplateRoutes {

@@ -96,7 +96,7 @@ export class BranchesService {
 
   async create(user: AuthUser, dto: CreateBranchDto, scope: BranchScope = 'all'): Promise<Branch> {
     // A new branch would sit outside a branch-limited scope, so creating needs business-wide access.
-    if (scope !== 'all') throw AccessErrors.permissionDenied('branches.manage');
+    if (scope !== 'all') throw AccessErrors.permissionDenied('settings.manage');
     await this.ensureDefault(user.tenantId);
     await this.assertCodeFree(user.tenantId, dto.code);
     await this.settings.assertRoom(user.tenantId, 'branches');

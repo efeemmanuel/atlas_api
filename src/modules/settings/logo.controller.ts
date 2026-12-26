@@ -1,6 +1,6 @@
 /**
  * The logo of a business, kept in Atlas:
- *   PUT /settings/logo        appearance.manage   save it (a small PNG); PATCH /settings/appearance with logoUrl null takes it away
+ *   PUT /settings/logo        settings.manage   save it (a small PNG); PATCH /settings/appearance with logoUrl null takes it away
  *   GET /logos/:tenantId/:at  public              the picture, for the sign-in page, clients' pages and emails. `at` changes with each new logo.
  */
 import { Body, Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe, Put, StreamableFile } from '@nestjs/common';
@@ -33,7 +33,7 @@ export class LogoController {
 
   @Put('settings/logo')
   @ApiBearerAuth()
-  @RequirePermission('appearance.manage')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: "Save the business's logo" })
   async save(@CurrentUser() user: AuthUser, @Body() dto: SaveLogoDto) {
     const image = Buffer.from(dto.image.slice(dto.image.indexOf(',') + 1), 'base64');

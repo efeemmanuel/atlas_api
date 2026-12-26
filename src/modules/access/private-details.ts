@@ -10,7 +10,7 @@ import type { BranchScope } from './access.service';
 
 export type Secret = 'customers' | 'staff' | 'numbers' | 'prices' | 'servicing';
 export const SECRETS: Secret[] = ['customers', 'staff', 'numbers', 'prices', 'servicing'];
-export const secretPermission = (s: Secret) => `private.${s}`;
+export const secretPermission = (s: Secret) => (s === 'prices' || s === 'servicing' ? 'private.prices' : 'private.contacts');
 /** Where the person may see each kind; a kind that is missing is hidden everywhere. */
 export type Sees = Map<Secret, BranchScope>;
 

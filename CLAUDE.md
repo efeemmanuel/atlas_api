@@ -23,8 +23,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 ## Patterns
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows. Never hard-code one business.
 - Guards in order: Throttler, JwtAuthGuard, PermissionGuard (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
-- Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise `PERMISSIONS_VERSION` and use `since` + `from`,
-  so existing roles keep what they could do. A new business starts with ready-made roles (`access/starter-roles.ts`).
+- Permissions live in `access/permissions.catalog.ts`: 27, kept short on purpose. A new button joins one of them; a new permission only when the owner asks. When the list changes, raise `PERMISSIONS_VERSION` and name the older ones in `was` (with `since`),
+  so existing roles keep what they could do. Uploading files and asking for support need none. A new business starts with ready-made roles (`access/starter-roles.ts`).
 - `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). They bring businesses in, set plans and limits, and suspend.
   Every platform route names what it needs with `@PlatformCan('plans.manage')`. Inside a business (x-atlas-tenant header) their roles let them only look, or change things too.
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
@@ -57,7 +57,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Cash goes rider, hand-over, office: two people count (`cash_handovers`), the second blind (null means hidden, not 0), and different counts close nothing. What is missing stays with whoever carried it; the client is still owed everything.
   A transfer counts only once somebody saw it in the bank. A client is paid only what is in the office. Anything taken back, corrected or let off is told to the owners.
 - `modules/rider-pay`: what riders earn for a delivery, an amount or a percentage of its price. `earn()` writes the row in the transaction that delivers; the amount is worked out (`EARNED`) until it is paid, so a price added later counts.
-  Cash a rider holds is never set off against their pay. Seen only with `cash.riders`. Salaries stay outside Atlas.
+  Cash a rider holds is never set off against their pay. Seen only with `cash.payout`. Salaries stay outside Atlas.
 - `modules/day/close.ts` counts what is still open. The "Close the day" page and the evening summary both use it, so they can never say different things.
 - Clients' invoices charge deliveries through `invoices/deliveries.ts`: price plus waiting, less what is on invoices that count, never what was paid at the door. Whatever changes a delivery's price, payer or client asks `assertInvoiceFits` first.
 - `modules/client-links` is a client's own page (`/client-page/:token`). `client_days` is the address that goes out: one a day, open for 48 hours. After that `client-access.ts` asks for their phone number and a code (`client_sessions`); money, earlier days and files only then.
@@ -91,5 +91,5 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Anything new that sends or keeps somebody's data for a new purpose adds its kind to `consent.words.ts`, and those words must stay true to what the code does.
 - `modules/notices` tells one person something, in the app and (if asked) by email. `ownersOf` in `access/holders.ts` finds the owners.
 - Private details (phones, emails, licence numbers, prices) are hidden from whoever lacks `private.*` by field name in `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.
-- `modules/exports` saves any list: add it to `export-kinds.ts`. Saving to a file has its own permission (`….export`) and is recorded.
+- `modules/exports` saves any list: add it to `export-kinds.ts`. Saving to a file has its own permission (`lists.export`) and is recorded.
 - In messages people read, say "delivery", "client" and "notification"; code and addresses still say shipment, partner and alert.

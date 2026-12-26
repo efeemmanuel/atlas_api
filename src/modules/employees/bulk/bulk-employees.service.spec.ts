@@ -79,7 +79,7 @@ describe('BulkEmployeesService', () => {
       'ada@chifoods.com': { id: 'u-owner', email: 'ada@chifoods.com', status: UserStatus.ACTIVE, isOwner: true },
     };
     access = {
-      getAccess: jest.fn(async () => new Map([['roles.assign', 'all']])),
+      getAccess: jest.fn(async () => new Map([['roles.manage', 'all']])),
       isLastActiveAdmin: jest.fn(async () => false),
       findAccessProblem: jest.fn(async (_t: string, a: any) => (a.roles?.includes('Pilot') ? { code: 'ROLE_NOT_FOUND', message: 'nope' } : null)),
     };
@@ -136,7 +136,7 @@ describe('BulkEmployeesService', () => {
   });
 
   it('refuses rows that give a role when the person may not give roles', async () => {
-    access.getAccess.mockResolvedValue(new Map([['employees.invite', 'all']]));
+    access.getAccess.mockResolvedValue(new Map([['employees.manage', 'all']]));
     const job = await service.upload(owner, csvFile(header + ['invite,a@chifoods.com,Bisi Ade,,Administrator,', 'invite,b@chifoods.com,Tunde Bello,,,'].join('\n')));
     expect(job.validRows).toBe(1);
     expect((await service.listRows('t-1', job.id, BulkRowStatus.INVALID)).map((r) => r.errorCode)).toEqual(['PERMISSION_DENIED']);

@@ -43,19 +43,19 @@ export class ClientLinksController {
     private readonly access: AccessService,
   ) {}
 
-  @Post('client-pages/:partnerId') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
+  @Post('client-pages/:partnerId') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.contacts')
   @ApiOperation({ summary: "The client's own page" })
   link(@CurrentUser() user: AuthUser, @Param('partnerId', ParseUUIDPipe) id: string) {
     return this.pages.link(user, id);
   }
 
-  @Post('client-pages/:partnerId/renew') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
+  @Post('client-pages/:partnerId/renew') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.contacts')
   @ApiOperation({ summary: 'Another address; the old one stops working' })
   renew(@CurrentUser() user: AuthUser, @Param('partnerId', ParseUUIDPipe) id: string) {
     return this.pages.renew(user, id);
   }
 
-  @Delete('client-pages/:partnerId') @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
+  @Delete('client-pages/:partnerId') @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.contacts')
   @ApiOperation({ summary: 'Close the page' })
   close(@CurrentUser() user: AuthUser, @Param('partnerId', ParseUUIDPipe) id: string) {
     return this.pages.close(user, id);

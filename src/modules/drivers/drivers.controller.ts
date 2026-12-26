@@ -1,14 +1,14 @@
 /**
  * Driver routes (signed in, under /api/v1). Every route needs the "Fleet and drivers" module on.
  * Only drivers in the caller's branches are visible.
- *   GET  /drivers?branchId=&availability=&status=&licenceExpiringWithinDays=&q=   drivers.view
- *   GET  /drivers/assignable?branchId=&date=&q=&limit=     drivers.view    who can take a trip on that date
- *   POST /drivers                                drivers.manage
- *   GET  /drivers/:id                            drivers.view
- *   PATCH /drivers/:id                           drivers.manage
- *   POST /drivers/:id/availability               drivers.manage  { availability: available | off_duty }
- *   POST /drivers/:id/suspend                    drivers.manage  { reason }
- *   POST /drivers/:id/reinstate | deactivate     drivers.manage
+ *   GET  /drivers?branchId=&availability=&status=&licenceExpiringWithinDays=&q=   fleet.view
+ *   GET  /drivers/assignable?branchId=&date=&q=&limit=     fleet.view    who can take a trip on that date
+ *   POST /drivers                                fleet.manage
+ *   GET  /drivers/:id                            fleet.view
+ *   PATCH /drivers/:id                           fleet.manage
+ *   POST /drivers/:id/availability               fleet.manage  { availability: available | off_duty }
+ *   POST /drivers/:id/suspend                    fleet.manage  { reason }
+ *   POST /drivers/:id/reinstate | deactivate     fleet.manage
  */
 import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
@@ -54,88 +54,88 @@ export class DriversController {
   }
 
   @Get('summary')
-  @RequirePermission('drivers.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'Driver counts by status and availability (your branches)' })
   async summary(@CurrentUser() user: AuthUser, @Query() q: BranchSummaryQuery) {
-    return this.drivers.summary(user.tenantId, q.branchId, await this.scope(user, 'drivers.view'));
+    return this.drivers.summary(user.tenantId, q.branchId, await this.scope(user, 'fleet.view'));
   }
 
   @Get()
-  @RequirePermission('drivers.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'List drivers in your branches' })
   async list(@CurrentUser() user: AuthUser, @Query() query: ListDriversQuery) {
-    const found = await this.drivers.list(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden);
+    const found = await this.drivers.list(user.tenantId, query, await this.scope(user, 'fleet.view'), user.hidden);
     return { ...found, data: await this.now(user, found.data) };
   }
 
   @Get('licence-classes')
-  @RequirePermission('drivers.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'Licence classes your drivers hold, for the filter' })
   async licenceClasses(@CurrentUser() user: AuthUser) {
-    return this.drivers.licenceClasses(user.tenantId, await this.scope(user, 'drivers.view'));
+    return this.drivers.licenceClasses(user.tenantId, await this.scope(user, 'fleet.view'));
   }
 
   @Get('assignable')
-  @RequirePermission('drivers.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'Drivers who can take a trip: active, available, licence valid on the date' })
   async assignable(@CurrentUser() user: AuthUser, @Query() query: AssignableQuery) {
-    return this.assigned(user, await this.drivers.assignable(user.tenantId, query, await this.scope(user, 'drivers.view'), user.hidden));
+    return this.assigned(user, await this.drivers.assignable(user.tenantId, query, await this.scope(user, 'fleet.view'), user.hidden));
   }
 
   @Post()
-  @RequirePermission('drivers.manage')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Add a driver (code is given automatically)' })
   @ApiConflictResponse({ description: 'LICENCE_NUMBER_TAKEN' })
   @ApiUnprocessableEntityResponse({ description: 'BRANCH_INACTIVE' })
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateDriverDto) {
-    return this.drivers.create(user, dto, await this.scope(user, 'drivers.manage'));
+    return this.drivers.create(user, dto, await this.scope(user, 'fleet.manage'));
   }
 
   @Get(':id')
-  @RequirePermission('drivers.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'One driver' })
   @ApiNotFoundResponse({ description: 'DRIVER_NOT_FOUND' })
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return (await this.now(user, [await this.drivers.get(user.tenantId, id, await this.scope(user, 'drivers.view'))]))[0];
+    return (await this.now(user, [await this.drivers.get(user.tenantId, id, await this.scope(user, 'fleet.view'))]))[0];
   }
 
   @Patch(':id')
-  @RequirePermission('drivers.manage')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Edit a driver. Send only the fields to change.' })
   async update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDriverDto) {
-    return this.drivers.update(user, id, dto, await this.scope(user, 'drivers.manage'));
+    return this.drivers.update(user, id, dto, await this.scope(user, 'fleet.manage'));
   }
 
   @Post(':id/availability')
-  @RequirePermission('drivers.manage')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Set available or off duty ("on trip" is set by shipments)' })
   @ApiUnprocessableEntityResponse({ description: 'DRIVER_ON_TRIP' })
   async availability(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAvailabilityDto) {
-    return this.drivers.setAvailability(user, id, dto.availability, await this.scope(user, 'drivers.manage'));
+    return this.drivers.setAvailability(user, id, dto.availability, await this.scope(user, 'fleet.manage'));
   }
 
   @Post(':id/suspend')
-  @RequirePermission('drivers.suspend')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspend a driver, with a reason' })
   async suspend(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SuspendDriverDto) {
-    return this.drivers.suspend(user, id, dto.reason, await this.scope(user, 'drivers.suspend'));
+    return this.drivers.suspend(user, id, dto.reason, await this.scope(user, 'fleet.manage'));
   }
 
   @Post(':id/reinstate')
-  @RequirePermission('drivers.suspend')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Make a suspended or inactive driver active again' })
   async reinstate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.drivers.reinstate(user, id, await this.scope(user, 'drivers.suspend'));
+    return this.drivers.reinstate(user, id, await this.scope(user, 'fleet.manage'));
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('drivers.deactivate')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Deactivate a driver (not while on a trip)' })
   async deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.drivers.deactivate(user, id, await this.scope(user, 'drivers.deactivate'));
+    return this.drivers.deactivate(user, id, await this.scope(user, 'fleet.manage'));
   }
 }

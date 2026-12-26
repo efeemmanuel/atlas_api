@@ -2,9 +2,9 @@
  * Proof of delivery routes (under /api/v1).
  *
  * Staff (signed in, "Shipments" module on):
- *   POST /shipments/:id/links                    pod.record      { role: driver | receiver } -> token + url (shown once)
+ *   POST /shipments/:id/links                    shipments.dispatch      { role: driver | receiver } -> token + url (shown once)
  *   GET  /shipments/:id/proof                    shipments.view  custody records, proof, loaded vs received
- *   POST /shipments/:id/custody/:recordId/correct pod.record     a new linked record; the original stays
+ *   POST /shipments/:id/custody/:recordId/correct shipments.dispatch     a new linked record; the original stays
  *
  * Link holders (no login; the token is the key; rate-limited):
  *   GET  /delivery-links/:token
@@ -15,7 +15,7 @@
  *   POST /delivery-links/:token/failed            driver only: nobody there, refused, ...
  *
  * A rider's own page, with everything they carry (each delivery opens as /delivery-links/<page token>.<delivery id>):
- *   POST /rider-pages/:driverId                   pod.record      its address;  /renew makes another one
+ *   POST /rider-pages/:driverId                   shipments.dispatch      its address;  /renew makes another one
  *   GET  /rider-page/:token                       no login;  /agree and /position are for all of it at once
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
@@ -41,10 +41,10 @@ export class PodStaffController {
   ) {}
 
   @Post('links')
-  @RequirePermission('pod.record')
+  @RequirePermission('shipments.dispatch')
   @ApiOperation({ summary: 'A delivery link for the driver or receiver (closes any earlier open link of that role)' })
   async issue(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: IssueLinkDto) {
-    return this.pod.issueLink(user, id, dto.role, await this.access.requireScope(user, 'pod.record'), dto.send);
+    return this.pod.issueLink(user, id, dto.role, await this.access.requireScope(user, 'shipments.dispatch'), dto.send);
   }
 
   @Get('proof')
@@ -55,10 +55,10 @@ export class PodStaffController {
   }
 
   @Post('custody/:recordId/correct')
-  @RequirePermission('pod.correct')
+  @RequirePermission('pod.nocode')
   @ApiOperation({ summary: 'Correct a custody record (adds a new linked record; the original never changes)' })
   async correct(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('recordId', ParseUUIDPipe) recordId: string, @Body() dto: CorrectionDto) {
-    return this.pod.correct(user, id, recordId, dto, await this.access.requireScope(user, 'pod.correct'));
+    return this.pod.correct(user, id, recordId, dto, await this.access.requireScope(user, 'pod.nocode'));
   }
 }
 
@@ -143,19 +143,19 @@ export class RiderPagesController {
   constructor(private readonly pages: RiderPageService, private readonly access: AccessService) {}
 
   @Post()
-  @RequirePermission('pod.record', 'drivers.view')
+  @RequirePermission('shipments.dispatch', 'fleet.view')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "The address of a rider's own page" })
   async link(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string) {
-    return this.pages.link(user, id, await this.access.requireScope(user, 'pod.record'));
+    return this.pages.link(user, id, await this.access.requireScope(user, 'shipments.dispatch'));
   }
 
   @Post('renew')
-  @RequirePermission('pod.record', 'drivers.view')
+  @RequirePermission('shipments.dispatch', 'fleet.view')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Another address; the old one stops working' })
   async renew(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string) {
-    return this.pages.renew(user, id, await this.access.requireScope(user, 'pod.record'));
+    return this.pages.renew(user, id, await this.access.requireScope(user, 'shipments.dispatch'));
   }
 }
 

@@ -1,7 +1,7 @@
 /**
  * Chain of custody routes (signed in, under /api/v1). 
  *
- *   GET  /chain/verify                           chain.view       tamper check
+ *   GET  /chain/verify                           shipments.view       tamper check
  */
 import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -19,7 +19,7 @@ export class CustodyController {
   ) {}
 
   @Get('chain/verify')
-  @RequirePermission('chain.view')
+  @RequirePermission('shipments.view')
   @ApiOperation({ summary: 'Tamper check: rebuilds every fingerprint from the records as they are now' })
   verify(@CurrentUser() user: AuthUser) {
     return this.chain.verify(user.tenantId);

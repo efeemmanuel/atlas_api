@@ -20,7 +20,7 @@ export interface Column { heading: string; value: (row: Row, name: NameOf) => Ce
 
 export interface ExportKind {
   title: string;
-  /** Has "<area>.export" and "<area>.view". */
+  /** Its "<area>.view" is needed, and `lists.export`. */
   area: string;
   query: new () => object;
   /** Which records its rows point at, by field. */
@@ -63,11 +63,11 @@ export const KINDS: Record<ExportName, ExportKind> = {
     columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Deliveries', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
   },
   drivers: {
-    title: 'Riders', area: 'drivers', query: ListDriversQuery, names: { branches: ['branchId'] },
+    title: 'Riders', area: 'fleet', query: ListDriversQuery, names: { branches: ['branchId'] },
     columns: [text('Code', 'code'), text('Name', 'fullName'), text('Phone', 'phone'), text('Email', 'email'), text('Licence number', 'licenceNumber'), text('Licence class', 'licenceClass'), day('Licence expires', 'licenceExpiresAt'), status('Employment', 'employmentType'), text('Branch', (r, n) => n('branches', r.branchId)), status('Availability', 'availability'), status()],
   },
   vehicles: {
-    title: 'Vehicles', area: 'vehicles', query: ListVehiclesQuery, names: { branches: ['branchId'], drivers: ['assignedDriverId'] },
+    title: 'Vehicles', area: 'fleet', query: ListVehiclesQuery, names: { branches: ['branchId'], drivers: ['assignedDriverId'] },
     columns: [text('Code', 'code'), text('Registration', 'registrationNumber'), status('Type', 'type'), text('Make', 'make'), text('Model', 'model'), number('Year', 'year'), number('Capacity', 'capacity'), text('Capacity unit', 'capacityUnit'), text('Assigned to', (r, n) => n('drivers', r.assignedDriverId)), status('Ownership', 'ownership'), number('Odometer (km)', 'odometerKm'), text('Branch', (r, n) => n('branches', r.branchId)), status('Availability', 'availability'), status()],
   },
   employees: {

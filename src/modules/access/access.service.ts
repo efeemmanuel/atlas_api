@@ -65,7 +65,7 @@ export class AccessService implements OnModuleInit {
 
   /**
    * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.
-   * Support there speaks as Atlas, so it follows their platform permission to answer. Private details and
+   * Private details and
    * saving to files each need a platform permission of their own, whatever else they may do.
    */
   private async platformKeys(userId: string): Promise<string[]> {
@@ -74,7 +74,6 @@ export class AccessService implements OnModuleInit {
     return PERMISSION_KEYS.filter((k) => {
       if (k.endsWith('.export')) return can.includes('businesses.export');
       if (k.startsWith('private.')) return can.includes('businesses.private');
-      if (k.startsWith('support.') && !can.includes('support.reply')) return false;
       return can.includes('businesses.work') || k.endsWith('.view');
     });
   }

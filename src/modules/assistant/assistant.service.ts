@@ -126,7 +126,7 @@ export class AssistantService {
     }
 
     const saved = await this.questions.save(this.questions.create({
-      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.riders').sort(), provider: answer && live ? labelOf(live) : null,
+      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.payout').sort(), provider: answer && live ? labelOf(live) : null,
     }));
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'assistant.asked', entityType: 'assistant_question', entityId: saved.id, details: {} });
     return view(saved);

@@ -134,8 +134,8 @@ describe('Rider pay and closing the day (real database)', () => {
 
     const controller = (rights: [string, any][]) => new DayController(db, { getAccess: async () => new Map(rights), requireScope: async () => 'all' } as any).close(amaka, {});
     expect((await controller([['cash.view', 'all']])).riders[0]).toMatchObject({ cash: 23000, earned: null, owed: null });
-    expect((await controller([['cash.view', 'all'], ['cash.riders', [IKEJA]]])).open).toMatchObject({ riderSum: null, billSum: null, transfers: 1 });
-    expect((await controller([['cash.view', 'all'], ['cash.riders', 'all'], ['invoices.view', 'all']]))).toMatchObject({ open: { riderSum: 5000, billSum: 6000 }, unpriced: [{ client: 'Mama Tolu Cakes' }] });
+    expect((await controller([['cash.view', 'all'], ['cash.payout', [IKEJA]]])).open).toMatchObject({ riderSum: null, billSum: null, transfers: 1 });
+    expect((await controller([['cash.view', 'all'], ['cash.payout', 'all'], ['invoices.view', 'all']]))).toMatchObject({ open: { riderSum: 5000, billSum: 6000 }, unpriced: [{ client: 'Mama Tolu Cakes' }] });
 
     const lines = (await new EveningService(db, null as any, null as any, null as any).lines(T)).map((l) => l.text.replace(/\u00a0/g, ' '));
     expect(lines).toEqual(expect.arrayContaining(['₦29,000 was collected at the door', '₦26,000 in cash is still with riders: Musa Bello ₦23,000, Sani ₦3,000', '1 transfer of ₦3,000 to look up in the bank', '₦5,000 is owed to 2 riders', '1 delivery has no price yet']));

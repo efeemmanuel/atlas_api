@@ -79,7 +79,7 @@ describe('AccessService', () => {
     await service.onModuleInit(); // gives both owners the Administrator role
   });
 
-  const dispatcher = (permissions = ['branches.view']) => service.createRole(ada, { name: 'Dispatcher', permissions });
+  const dispatcher = (permissions = ['employees.view']) => service.createRole(ada, { name: 'Dispatcher', permissions });
 
   it('names the branches a person works in, whatever else they may see', async () => {
     const mine = async (u: typeof ada) => (await service.myBranches(u as any)).map((b) => b.id).sort();
@@ -95,12 +95,12 @@ describe('AccessService', () => {
     expect(roles.rows.filter((r) => r.isSystem)).toHaveLength(2);
     const access = await service.getAccess(T, 'u-ada');
     expect(access.get('roles.manage')).toBe('all');
-    expect(access.get('employees.deactivate')).toBe('all');
+    expect(access.get('employees.manage')).toBe('all');
   });
 
   it('refuses a user with no role everywhere', async () => {
     expect((await service.getAccess(T, 'u-tunde')).size).toBe(0);
-    await expectError(service.requireScope(tunde, 'branches.view'), 'PERMISSION_DENIED');
+    await expectError(service.requireScope(tunde, 'employees.view'), 'PERMISSION_DENIED');
   });
 
   it('lets a platform admin do everything, everywhere', async () => {
@@ -112,26 +112,26 @@ describe('AccessService', () => {
   it('limits a branch-scoped role to its branches', async () => {
     const role = await dispatcher();
     await service.assign(ada, 'u-tunde', { roleId: role.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
-    expect(await service.requireScope(tunde, 'branches.view')).toEqual(['b-lag']);
-    await expectError(service.requireScope(tunde, 'branches.manage'), 'PERMISSION_DENIED');
+    expect(await service.requireScope(tunde, 'employees.view')).toEqual(['b-lag']);
+    await expectError(service.requireScope(tunde, 'settings.manage'), 'PERMISSION_DENIED');
   });
 
   it('merges branches across roles, and "all branches" wins', async () => {
     const a = await dispatcher();
-    const b = await service.createRole(ada, { name: 'Auditor', permissions: ['branches.view'] });
+    const b = await service.createRole(ada, { name: 'Auditor', permissions: ['employees.view'] });
     await service.assign(ada, 'u-tunde', { roleId: a.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
     const second = await service.assign(ada, 'u-tunde', { roleId: b.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-abj'] });
-    expect(await service.requireScope(tunde, 'branches.view')).toEqual(['b-lag', 'b-abj']);
+    expect(await service.requireScope(tunde, 'employees.view')).toEqual(['b-lag', 'b-abj']);
     await service.updateAssignment(ada, 'u-tunde', second.id, { scopeType: ScopeType.TENANT });
-    expect(await service.requireScope(tunde, 'branches.view')).toBe('all');
+    expect(await service.requireScope(tunde, 'employees.view')).toBe('all');
   });
 
   it('applies a permission change on the next check', async () => {
     const role = await dispatcher();
     await service.assign(ada, 'u-tunde', { roleId: role.id, scopeType: ScopeType.TENANT });
-    await expectError(service.requireScope(tunde, 'employees.view'), 'PERMISSION_DENIED');
-    await service.updateRole(ada, role.id, { permissions: ['branches.view', 'employees.view'] });
-    expect(await service.requireScope(tunde, 'employees.view')).toBe('all');
+    await expectError(service.requireScope(tunde, 'fleet.view'), 'PERMISSION_DENIED');
+    await service.updateRole(ada, role.id, { permissions: ['fleet.view'] });
+    expect(await service.requireScope(tunde, 'fleet.view')).toBe('all');
   });
 
   it('checks role names, permissions and scopes', async () => {
@@ -174,16 +174,16 @@ describe('AccessService', () => {
 
     const manager = { getRepository: (cls: unknown) => (cls === Role ? roles : cls === RoleAssignment ? assignments : branches) };
     await service.applyInvitationAccess(manager as any, T, 'u-tunde', { roles: ['Dispatcher'], branches: ['LAG'] }, 'u-ada');
-    expect(await service.requireScope(tunde, 'branches.view')).toEqual(['b-lag']);
+    expect(await service.requireScope(tunde, 'employees.view')).toEqual(['b-lag']);
   });
 
   it('private details and file downloads are only handed out by those who have them, and nobody gives themselves more', async () => {
-    const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['roles.view', 'roles.manage', 'roles.assign', 'private.staff'] });
+    const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['employees.view', 'roles.manage', 'private.contacts'] });
     await service.assign(ada, 'u-tunde', { roleId: clerk.id, scopeType: ScopeType.TENANT });
     await expectError(service.createRole(tunde, { name: 'Peek', permissions: ['shipments.view', 'private.prices'] }), 'BEYOND_YOU');
-    await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['shipments.view', 'shipments.export'] }), 'BEYOND_YOU');
-    const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['shipments.view', 'private.staff'] });
-    await expectError(service.updateRole(tunde, plain.id, { permissions: ['shipments.view', 'private.numbers'] }), 'BEYOND_YOU');
+    await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['shipments.view', 'lists.export'] }), 'BEYOND_YOU');
+    const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['shipments.view', 'private.contacts'] });
+    await expectError(service.updateRole(tunde, plain.id, { permissions: ['shipments.view', 'private.contacts', 'private.prices'] }), 'BEYOND_YOU');
     await expectError(service.assign(tunde, 'u-tunde', { roleId: plain.id, scopeType: ScopeType.TENANT }), 'NOT_YOURSELF');
     // What a role already holds stays when somebody without it changes the rest.
     const seller = await service.createRole(ada, { name: 'Seller', permissions: ['shipments.view', 'private.prices'] });
@@ -191,9 +191,9 @@ describe('AccessService', () => {
   });
 
   it('says which private details a person may see, and in which branches', async () => {
-    const r = await service.createRole(ada, { name: 'Desk', permissions: ['drivers.view', 'private.staff'] });
+    const r = await service.createRole(ada, { name: 'Desk', permissions: ['fleet.view', 'private.contacts'] });
     await service.assign(ada, 'u-tunde', { roleId: r.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
-    expect([...(await service.sees(tunde))]).toEqual([['staff', ['b-lag']]]);
+    expect([...(await service.sees(tunde))]).toEqual([['customers', ['b-lag']], ['staff', ['b-lag']], ['numbers', ['b-lag']]]);
     expect((await service.sees(ada)).size).toBe(5);
   });
 });
@@ -203,7 +203,7 @@ describe('PermissionGuard', () => {
     ({ getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => ({ user }) }) }) as any;
 
   it('lets routes without @RequirePermission through, and checks the rest', async () => {
-    const access = { getAccess: jest.fn(async () => new Map([['branches.view', 'all']])) };
+    const access = { getAccess: jest.fn(async () => new Map([['employees.view', 'all']])) };
     let needs: string[] | undefined;
     const reflector = { getAllAndOverride: (key: string) => (key === REQUIRED_PERMISSIONS_KEY ? needs : undefined) } as unknown as Reflector;
     const guard = new PermissionGuard(reflector, access as any);
@@ -211,10 +211,10 @@ describe('PermissionGuard', () => {
     needs = undefined;
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    needs = ['branches.view'];
+    needs = ['employees.view'];
     await expect(guard.canActivate(ctx(tunde))).resolves.toBe(true);
 
-    needs = ['employees.invite'];
+    needs = ['employees.manage'];
     await expectError(guard.canActivate(ctx(tunde)), 'PERMISSION_DENIED');
   });
 });

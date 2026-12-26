@@ -4,16 +4,16 @@
  * Employees (signed in; each route needs the permission shown):
  *   GET   /employees                    employees.view  list (search, status, page, limit)
  *   GET   /employees/:id                employees.view
- *   POST  /employees                    employees.invite  add now with a temporary password
- *   PATCH /employees/:id                employees.edit  name and phone
- *   POST  /employees/:id/deactivate     employees.deactivate
- *   POST  /employees/:id/reactivate     employees.deactivate
+ *   POST  /employees                    employees.manage  add now with a temporary password
+ *   PATCH /employees/:id                employees.manage  name and phone
+ *   POST  /employees/:id/deactivate     employees.manage
+ *   POST  /employees/:id/reactivate     employees.manage
  *
  * Invitations:
  *   POST  /employees/invite             send an invitation
  *   GET   /invitations                  employees.view  list (status filter)
- *   POST  /invitations/:id/resend       employees.invite
- *   POST  /invitations/:id/revoke       employees.invite
+ *   POST  /invitations/:id/resend       employees.manage
+ *   POST  /invitations/:id/revoke       employees.manage
  *   GET   /invitations/accept/:token    PUBLIC: what the accept page shows
  *   POST  /invitations/accept           PUBLIC: set a password and sign in
  */
@@ -63,7 +63,7 @@ export class EmployeesController {
   }
 
   @Post('invite')
-  @RequirePermission('employees.invite')
+  @RequirePermission('employees.manage')
   @ApiOperation({ summary: 'Invite someone by email. The link lasts 7 days. Naming a role needs roles.manage. emailSent says if the email went out.' })
   @ApiConflictResponse({ description: 'EMAIL_ALREADY_REGISTERED or INVITATION_PENDING' })
   @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
@@ -80,7 +80,7 @@ export class EmployeesController {
   }
 
   @Post()
-  @RequirePermission('employees.invite')
+  @RequirePermission('employees.manage')
   @ApiOperation({
     summary: 'Add an employee now with a temporary password',
     description: 'The temporary password is returned once. The employee must set a new one at first sign-in.',
@@ -91,7 +91,7 @@ export class EmployeesController {
   }
 
   @Patch(':id')
-  @RequirePermission('employees.edit')
+  @RequirePermission('employees.manage')
   @ApiOperation({ summary: 'Edit name or phone' })
   @ApiNotFoundResponse({ description: 'EMPLOYEE_NOT_FOUND' })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateEmployeeDto) {
@@ -99,7 +99,7 @@ export class EmployeesController {
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('employees.deactivate')
+  @RequirePermission('employees.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Deactivate: blocks sign-in and signs out everywhere' })
   @ApiUnprocessableEntityResponse({ description: 'CANNOT_DEACTIVATE_SELF or LAST_ADMIN' })
@@ -109,7 +109,7 @@ export class EmployeesController {
   }
 
   @Post(':id/reactivate')
-  @RequirePermission('employees.deactivate')
+  @RequirePermission('employees.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reactivate a deactivated employee' })
   @ApiConflictResponse({ description: 'EMPLOYEE_ALREADY_ACTIVE' })
@@ -132,7 +132,7 @@ export class InvitationsController {
   }
 
   @Post(':id/resend')
-  @RequirePermission('employees.invite')
+  @RequirePermission('employees.manage')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send a new link with a fresh 7 days. emailSent says if the email went out.' })
@@ -142,7 +142,7 @@ export class InvitationsController {
   }
 
   @Post(':id/revoke')
-  @RequirePermission('employees.invite')
+  @RequirePermission('employees.manage')
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel an invitation' })

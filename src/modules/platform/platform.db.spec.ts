@@ -240,7 +240,7 @@ describe('Platform admin', () => {
   it('access: everything inside a business for a platform admin, nothing platform for its people', async () => {
     const t = await bringIn();
     const { user } = await join(t.email);
-    expect((await access.getAccess(t.id, efe.userId)).get('employees.invite')).toBe('all');
+    expect((await access.getAccess(t.id, efe.userId)).get('employees.manage')).toBe('all');
     // A business user can't pick another business with the header.
     const other = await bringIn();
     expect(await strategy.validate({ headers: { 'x-atlas-tenant': other.id } } as any, { sub: user.id, tid: t.id })).toMatchObject({ tenantId: t.id });

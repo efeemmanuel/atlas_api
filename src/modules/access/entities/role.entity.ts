@@ -19,7 +19,7 @@ export class Role extends TenantBaseEntity {
   @Column({ name: 'is_system', default: false })
   isSystem: boolean;
 
-  /** Permission keys this role allows, e.g. ["branches.view", "employees.view"]. Empty for Administrator (it has all). */
+  /** Permission keys this role allows, e.g. ["shipments.view", "shipments.manage"]. Empty for Administrator (it has all). */
   @Column({ type: 'jsonb', default: [] })
   permissions: string[];
 

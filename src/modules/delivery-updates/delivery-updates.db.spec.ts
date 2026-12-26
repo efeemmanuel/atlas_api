@@ -114,7 +114,8 @@ describe('Customer updates (real database)', () => {
       expect(out[0].body).toMatch(new RegExp(`/s/[\\w-]{32}/${s.id}`));
       const log = await updates.log(T, s.id, 'all');
       expect(log).toMatchObject({ to: 'client', codeGoes: true, automatic: false, phone: '+2348031112222' });
-      expect(JSON.stringify(log)).not.toContain(code);
+      // As a number of its own: a phone number can hold the same four digits by chance.
+      expect(JSON.stringify(log)).not.toMatch(new RegExp(`(?<!\\d)${code}(?!\\d)`));
       // Nothing else goes out while messages are off.
       await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
       expect(await updates.tellAll()).toBe(0);

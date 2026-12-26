@@ -27,8 +27,8 @@ const KINDS: Kind[] = [
   { type: 'shipment', table: 'shipments', permission: 'shipments.view', title: 'number', note: 'status::text', also: ['receiver_name', 'provider_reference'], branches: ['branch_id'] },
   { type: 'route', table: 'routes', permission: 'shipments.view', title: 'number', note: "to_char(day, 'FMDD Mon YYYY')", branches: ['branch_id'] },
   { type: 'customer', table: 'partners', permission: 'partners.view', title: 'name', note: 'code', also: ['code', 'phone', 'email'] },
-  { type: 'vehicle', table: 'vehicles', permission: 'vehicles.view', title: 'registration_number', note: 'code', also: ['code', 'make', 'model'], branches: ['branch_id'] },
-  { type: 'driver', table: 'drivers', permission: 'drivers.view', title: 'full_name', note: 'code', also: ['code', 'phone', 'licence_number'], branches: ['branch_id'] },
+  { type: 'vehicle', table: 'vehicles', permission: 'fleet.view', title: 'registration_number', note: 'code', also: ['code', 'make', 'model'], branches: ['branch_id'] },
+  { type: 'driver', table: 'drivers', permission: 'fleet.view', title: 'full_name', note: 'code', also: ['code', 'phone', 'licence_number'], branches: ['branch_id'] },
   { type: 'employee', table: 'users', permission: 'employees.view', title: 'full_name', note: 'email', also: ['email'] },
 ];
 

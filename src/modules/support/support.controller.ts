@@ -1,9 +1,9 @@
 /**
  * Support routes (under /api/v1), and what the bell shows.
  *
- *   GET  /support                     support.use    yours, or everyone's with support.all
- *   POST /support                     support.use
- *   GET  /support/:id                 support.use    opening it marks it read
+ *   GET  /support                     yours, or everyone's with billing.manage
+ *   POST /support
+ *   GET  /support/:id                 opening it marks it read
  *   POST /support/:id/messages, /solve
  *
  *   GET  /platform/support?status=&kind=&tenantId=&q=     every business, those waiting for Atlas first
@@ -19,7 +19,6 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Platform, PlatformCan } from '../../common/decorators/platform.decorator';
 import { AccessService } from '../access/access.service';
-import { RequirePermission } from '../access/require-permission.decorator';
 import { ListAlertsQuery } from '../alerts/dto/alert.dto';
 import { AlertStatus } from '../alerts/alert.entity';
 import { AlertsService } from '../alerts/alerts.service';
@@ -32,7 +31,6 @@ import { SupportService } from './support.service';
 
 @ApiTags('Support')
 @ApiBearerAuth()
-@RequirePermission('support.use')
 @Controller('support')
 export class SupportController {
   constructor(private readonly support: SupportService) {}
@@ -108,11 +106,11 @@ export class NotificationsController {
   @ApiOperation({ summary: 'For the bell: the newest things this person may see, and how many wait for them' })
   async feed(@CurrentUser() user: AuthUser) {
     const may = await this.access.getAccess(user.tenantId, user.userId);
-    const scope = may.get('alerts.view');
+    const scope = may.get('shipments.view');
     const alerts = scope ? await this.alerts.list(user.tenantId, Object.assign(new ListAlertsQuery(), { status: AlertStatus.OPEN, page: 1, limit: NEWEST }), scope) : null;
     // A platform admin inside a business has their own bell for support.
-    const replies = may.has('support.use') && !user.platform ? await this.support.unread(user, NEWEST) : null;
-    const bills = may.has('billing.view') && !user.platform ? await this.billing.waiting(user.tenantId) : [];
+    const replies = !user.platform ? await this.support.unread(user, NEWEST) : null;
+    const bills = may.has('billing.manage') && !user.platform ? await this.billing.waiting(user.tenantId) : [];
     const own = user.platform ? { total: 0, rows: [] } : await this.notices.unread(user.tenantId, user.userId, NEWEST);
     const items = [
       ...own.rows.map((x) => ({ id: x.id, kind: 'notice' as const, title: x.title, detail: x.detail, severity: 'info', at: x.createdAt, href: x.href })),

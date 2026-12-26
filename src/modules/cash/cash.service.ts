@@ -159,8 +159,8 @@ export class CashService {
       ...seen, settled: h.settled.map((x: any) => ({ ...x, by: names.find((n: any) => n.id === x.by)?.name ?? null })),
       collections: list.map(({ total: _n, ...c }: any) => (hidden ? { ...c, ...UNSEEN } : c)),
       you: {
-        first, confirm: waiting && may('cash.confirm') && (!first || alone), cancel: waiting && ((first && may('cash.receive')) || may('cash.forgive')),
-        paid: h.short > 0 && may('cash.receive'), letOff: h.short > 0 && may('cash.forgive'),
+        first, confirm: waiting && may('cash.confirm') && (!first || alone), cancel: waiting && ((first && may('cash.receive')) || may('money.correct')),
+        paid: h.short > 0 && may('cash.receive'), letOff: h.short > 0 && may('money.correct'),
       },
     };
   }
@@ -267,7 +267,7 @@ export class CashService {
     const held = await this.access.getAccess(user.tenantId, user.userId);
     const h = await this.db.transaction(async (m) => {
       const x = await this.held(m, user.tenantId, id, scope);
-      const above = held.get('cash.forgive');
+      const above = held.get('money.correct');
       if (x.countedBy !== user.userId && !(above && covers(above, x.branchId))) throw CashErrors.handoverNotFound();
       if (x.status !== 'waiting') throw CashErrors.notWaiting(x.number);
       await m.update(CashCollection, { tenantId: user.tenantId, handoverId: id }, { status: 'driver', handoverId: null });

@@ -34,7 +34,7 @@ describe('Message templates', () => {
     db = await openTestDb('atlas_test_templates', [...TEMPLATE_ENTITIES, Tenant, User, Role, RoleAssignment, Notice, Partner, PlatformAdmin, PlatformRole, OrganisationSettings, BillingSettings]);
     const person = async (tenantId: string, fullName: string, isOwner: boolean): Promise<AuthUser> => {
       const u = await db.getRepository(User).save({ tenantId, fullName, email: `${fullName.split(' ')[0].toLowerCase()}@${tenantId.slice(0, 4)}.example.com`, passwordHash: 'x', isOwner });
-      const role = await db.getRepository(Role).save({ tenantId, name: fullName, isSystem: isOwner, permissions: ['templates.manage'] });
+      const role = await db.getRepository(Role).save({ tenantId, name: fullName, isSystem: isOwner, permissions: ['settings.manage'] });
       await db.getRepository(RoleAssignment).save({ tenantId, userId: u.id, roleId: role.id, scopeType: 'tenant' as never, assignedBy: u.id });
       return { userId: u.id, tenantId, email: u.email };
     };

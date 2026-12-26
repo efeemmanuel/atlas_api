@@ -1,5 +1,5 @@
 /**
- * Bulk client import routes (signed in, under /api/v1; needs partners.import):
+ * Bulk client import routes (signed in, under /api/v1; needs partners.manage):
  *   GET  /partners/bulk/template?format=csv|xlsx    download the template
  *   POST /partners/bulk                             upload a file (field "file"); returns the job (preview ready)
  *   GET  /partners/bulk/:id                         status and counts
@@ -31,7 +31,7 @@ import { BulkPartnersService } from './bulk-partners.service';
 
 @ApiTags('Clients: bulk import')
 @ApiBearerAuth()
-@RequirePermission('partners.import')
+@RequirePermission('partners.manage')
 @Controller('partners/bulk')
 export class BulkPartnersController {
   constructor(private readonly bulk: BulkPartnersService) {}

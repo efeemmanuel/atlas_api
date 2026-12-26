@@ -26,9 +26,9 @@ const MAX_ROWS = 50_000;
 /** A name is only written for someone who may open that record. */
 const NAMES: Record<NameTable, { column: string; permission: string }> = {
   partners: { column: 'name', permission: 'partners.view' },
-  branches: { column: 'name', permission: 'branches.view' },
-  drivers: { column: 'full_name', permission: 'drivers.view' },
-  vehicles: { column: 'registration_number', permission: 'vehicles.view' },
+  branches: { column: 'name', permission: 'employees.view' },
+  drivers: { column: 'full_name', permission: 'fleet.view' },
+  vehicles: { column: 'registration_number', permission: 'fleet.view' },
 };
 
 @Injectable()
@@ -52,7 +52,7 @@ export class ExportsService {
   async file(user: AuthUser, name: ExportName, format: FileFormatParam, filters: Record<string, unknown>) {
     const kind = KINDS[name];
     const viewScope = await this.access.requireScope(user, `${kind.area}.view`);
-    const scope = both(viewScope, await this.access.requireScope(user, `${kind.area}.export`));
+    const scope = both(viewScope, await this.access.requireScope(user, 'lists.export'));
     const access = await this.access.getAccess(user.tenantId, user.userId);
 
     const q = await this.pipe.transform(filters, { type: 'query', metatype: kind.query });
@@ -83,7 +83,7 @@ export class ExportsService {
       case 'shipments': return this.shipments.list(t, q, scope);
       case 'drivers': return this.drivers.list(t, q, scope, hidden);
       case 'vehicles': return this.vehicles.list(t, q, scope);
-      case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('drivers.view'), vehicles: access.has('vehicles.view') });
+      case 'routes': return this.routes.list(t, q, scope, { drivers: access.has('fleet.view'), vehicles: access.has('fleet.view') });
       case 'invoices':
         await this.access.requireScope(user, 'private.prices');
         return this.invoices.list(t, q, scope);

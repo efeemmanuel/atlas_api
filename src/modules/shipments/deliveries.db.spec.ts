@@ -31,7 +31,7 @@ jest.setTimeout(60_000);
 const T = '00000000-0000-4000-8000-0000000000aa', OTHER = '00000000-0000-4000-8000-0000000000ab';
 const user = { userId: '00000000-0000-4000-8000-0000000000a1', tenantId: T, email: 'ada@okororiders.com' };
 const code = (c: string) => ({ response: { code: c } });
-const ALL = new Map(['partners.view', 'drivers.view', 'vehicles.view'].map((k) => [k, 'all' as const]));
+const ALL = new Map(['partners.view', 'fleet.view'].map((k) => [k, 'all' as const]));
 
 describe('Deliveries (real database)', () => {
   let db: DataSource, shipments: ShipmentsService, deliveries: DeliveriesService, riders: RidersService;
@@ -136,7 +136,7 @@ describe('Deliveries (real database)', () => {
     const now = { driver: { id: musa, name: 'Musa Sani' }, vehicle: { id: bike, registration: 'LSR-1', type: 'motorbike' }, deliveries: 2, clients: ['Mama Ngozi'] };
     expect(await withNow(db, T, 'vehicle', rows, all)).toEqual([{ id: bike, now }, { id: van, now: null }]);
     expect(await withNow(db, T, 'driver', [{ id: musa }], all)).toEqual([{ id: musa, now }]);
-    expect(await withNow(db, T, 'driver', [{ id: musa }], new Map([['drivers.view', 'all']]))).toEqual([{ id: musa, now: { driver: now.driver } }]);
+    expect(await withNow(db, T, 'driver', [{ id: musa }], new Map([['fleet.view', 'all']]))).toEqual([{ id: musa, now: { driver: now.driver, vehicle: now.vehicle } }]);
     expect(await withNow(db, OTHER, 'vehicle', rows, all)).toEqual([{ id: bike, now: null }, { id: van, now: null }]);
     await shipments.deliver(user, a.id, {});
     await shipments.deliver(user, b.id, {});

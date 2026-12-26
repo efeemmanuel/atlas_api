@@ -35,7 +35,7 @@ import { AssistantQuestion, AssistantUse } from './question.entity';
 
 jest.setTimeout(60_000);
 const OTHER = randomUUID(), today = todayIn('Africa/Lagos');
-const ALL = ['shipments.view', 'partners.view', 'drivers.view', 'vehicles.view', 'cash.view', 'cash.riders', 'invoices.view', 'private.prices', 'private.customers', 'private.staff'];
+const ALL = ['shipments.view', 'partners.view', 'fleet.view', 'cash.view', 'cash.payout', 'invoices.view', 'private.prices', 'private.contacts'];
 const code = (c: string) => ({ response: { code: c } });
 const plain = (x: unknown) => JSON.stringify(x).replace(/\u00a0/g, ' ');
 
@@ -111,7 +111,7 @@ describe('Ask Atlas (real database)', () => {
     expect(plain(r.found)).not.toMatch(/₦|Musa|Tolu/);
     expect((await run('deliveries')).rows).toEqual([['Deliveries', '1', '0'], ['Items', '2', '0'], ['Of those, late', '0', '0']]);
     expect((await run('list', { find: 'Ada' })).headers).toEqual(['Delivery', 'Receiver', 'Town', 'Due', 'Where it stands']);
-    rights.set('drivers.view', [IKEJA]).set('cash.view', 'all').set('private.prices', 'all');
+    rights.set('fleet.view', [IKEJA]).set('cash.view', 'all').set('private.prices', 'all');
     expect((await run('riders')).rows).toEqual([['Musa Bello', '₦0', '₦0', '1', '0', '0'].map((x) => expect.stringMatching(x.replace('₦', '₦\\s?')))]);
   });
 

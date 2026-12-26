@@ -121,7 +121,7 @@ export class RoadService {
     const detail = [dto.note, sos ? 'Call the rider now.' : `Reported by ${name} on ${shipment.number}.`, lat == null ? 'The phone gave no position.' : ''].filter(Boolean).join(' ');
     const to = await officeOf(this.db, tenantId, shipmentId, null);
     // An emergency is for everybody who can act on it, not only whoever sent the truck off.
-    if (sos) to.push(...(await holdersOf(this.db, tenantId, 'road.handle', shipment.branchId)).map((h) => h.id));
+    if (sos) to.push(...(await holdersOf(this.db, tenantId, 'shipments.dispatch', shipment.branchId)).map((h) => h.id));
     if (sos || dto.kind === 'accident') to.push(...(await ownersOf(this.db, tenantId)));
     await this.notices.tell(tenantId, to, { title, detail, href: `/shipments/${shipmentId}`, email: sos || dto.kind === 'accident' });
     await this.audit.record({ tenantId, actorUserId: null, action: 'road.reported', entityType: 'shipment', entityId: shipmentId, details: { kind: dto.kind } });

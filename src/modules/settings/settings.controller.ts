@@ -81,7 +81,7 @@ export class SettingsController {
   }
 
   @Patch('settings/appearance')
-  @RequirePermission('appearance.manage')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Brand colour, and the logo (null takes it away; PUT /settings/logo saves one)' })
   updateAppearance(@CurrentUser() user: AuthUser, @Body() dto: UpdateAppearanceDto) {
     return this.settings.updateOrganisation(user, dto);

@@ -28,7 +28,7 @@ jest.setTimeout(60_000);
 const T = randomUUID(), OTHER = randomUUID();
 const code = (c: string) => ({ response: { code: c } });
 const today = todayIn('Africa/Lagos');
-const PERMS = ['cash.view', 'cash.receive', 'cash.confirm', 'cash.payout', 'cash.forgive'];
+const PERMS = ['cash.view', 'cash.receive', 'cash.confirm', 'cash.payout', 'money.correct'];
 
 it('works out what is collected and whose it is', () => {
   const t = (feeFrom: any, charge: number | null = 3000, collectGoods: number | null = 20000) => toCollect({ feeFrom, charge, collectGoods });

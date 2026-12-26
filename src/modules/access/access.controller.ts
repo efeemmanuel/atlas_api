@@ -1,12 +1,12 @@
 /**
  * Roles and permissions routes (signed in, under /api/v1):
- *   GET    /permissions                               roles.view   grouped by area
- *   GET    /roles                                     roles.view
+ *   GET    /permissions                               employees.view   grouped by area
+ *   GET    /roles                                     employees.view
  *   POST   /roles                                     roles.manage
- *   GET    /roles/:id                                 roles.view
+ *   GET    /roles/:id                                 employees.view
  *   PATCH  /roles/:id                                 roles.manage
  *   DELETE /roles/:id                                 roles.manage
- *   GET    /employees/:id/roles                       roles.view
+ *   GET    /employees/:id/roles                       employees.view
  *   POST   /employees/:id/roles                       roles.manage  { roleId, scopeType, branchIds }
  *   PATCH  /employees/:id/roles/:assignmentId         roles.manage  change the branches
  *   DELETE /employees/:id/roles/:assignmentId         roles.manage
@@ -48,14 +48,14 @@ export class AccessController {
   }
 
   @Get('permissions')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'Every permission, grouped by area' })
   permissions() {
     return this.access.listPermissions();
   }
 
   @Get('roles')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'Roles with how many employees have each' })
   listRoles(@CurrentUser() user: AuthUser) {
     return this.access.listRoles(user.tenantId);
@@ -71,7 +71,7 @@ export class AccessController {
   }
 
   @Get('roles/:id')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'One role with its permissions' })
   @ApiNotFoundResponse({ description: 'ROLE_NOT_FOUND' })
   getRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -87,7 +87,7 @@ export class AccessController {
   }
 
   @Delete('roles/:id')
-  @RequirePermission('roles.delete')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Delete a role nobody has' })
   @ApiUnprocessableEntityResponse({ description: 'ROLE_IN_USE or ROLE_IS_SYSTEM' })
   deleteRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -95,14 +95,14 @@ export class AccessController {
   }
 
   @Get('employees/:id/roles')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: "An employee's roles and their branches" })
   listAssignments(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.access.listAssignments(user.tenantId, id);
   }
 
   @Post('employees/:id/roles')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Give an employee a role, for all branches or some' })
   @ApiConflictResponse({ description: 'ROLE_ALREADY_ASSIGNED' })
   @ApiBadRequestResponse({ description: 'SCOPE_BRANCHES_REQUIRED' })
@@ -111,7 +111,7 @@ export class AccessController {
   }
 
   @Patch('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Change which branches a role covers for this employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   updateAssignment(
@@ -124,7 +124,7 @@ export class AccessController {
   }
 
   @Delete('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Take a role away from an employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   removeAssignment(

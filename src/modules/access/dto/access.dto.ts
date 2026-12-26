@@ -15,7 +15,7 @@ export class CreateRoleDto {
   @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
   description?: string;
 
-  @ApiProperty({ example: ['branches.view', 'employees.view'], description: 'See GET /permissions for the list.' })
+  @ApiProperty({ example: ['employees.view'], description: 'See GET /permissions for the list.' })
   @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
   permissions: string[];
 }

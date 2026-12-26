@@ -42,7 +42,7 @@ export class RidersService {
   constructor(private readonly db: DataSource, private readonly vehicles: VehiclesService) {}
 
   async best(tenantId: string, q: BestRiderQuery, access: Map<string, BranchScope>, scope: BranchScope): Promise<BestRiders> {
-    if (!access.has('drivers.view') || !access.has('vehicles.view')) return { missing: null, riders: [] };
+    if (!access.has('fleet.view') || !access.has('fleet.view')) return { missing: null, riders: [] };
     const job = await this.job(tenantId, q, scope);
     if (!job) return { missing: null, riders: [] };
     const { branchId, start, to, today, day, missing } = job, now = day <= today;

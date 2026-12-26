@@ -29,7 +29,7 @@ export class DeliveriesService {
 
   /** Who has the goods and the money of one delivery now. */
   async holder(tenantId: string, id: string, access: Map<string, BranchScope>, scope: BranchScope, hidden: string[] = []) {
-    const x = await holderOf(this.db, tenantId, id, scope, { money: access.has('cash.view') && !hidden.includes('prices'), riders: access.has('drivers.view'), clients: access.has('partners.view') });
+    const x = await holderOf(this.db, tenantId, id, scope, { money: access.has('cash.view') && !hidden.includes('prices'), riders: access.has('fleet.view'), clients: access.has('partners.view') });
     if (!x) throw ShipmentErrors.notFound();
     return x;
   }
@@ -38,7 +38,7 @@ export class DeliveriesService {
     const term = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     /** Names only for people who may see those records. */
     const sees = (p: string) => access.has(p);
-    const params = [tenantId, scope === 'all' ? null : scope, q.branchId ?? null, q.day ?? null, sees('partners.view'), sees('drivers.view'), sees('vehicles.view')];
+    const params = [tenantId, scope === 'all' ? null : scope, q.branchId ?? null, q.day ?? null, sees('partners.view'), sees('fleet.view'), sees('fleet.view')];
     const all = `
       WITH clock AS (SELECT ${TELLS_RECEIVERS} AS receivers, timezone, (now() AT TIME ZONE timezone)::date AS today, coalesce($4::date, (now() AT TIME ZONE timezone)::date) AS day FROM organisation_settings o WHERE tenant_id = $1),
       d AS (

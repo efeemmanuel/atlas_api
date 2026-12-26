@@ -61,7 +61,7 @@ describe('Search (real database)', () => {
   });
 
   it('every kind runs together', async () => {
-    granted = all('invoices.view', 'shipments.view', 'partners.view', 'vehicles.view', 'drivers.view', 'employees.view');
+    granted = all('invoices.view', 'shipments.view', 'partners.view', 'fleet.view', 'employees.view');
     expect((await find('00001')).sort()).toEqual(['customer:Mama Ngozi Stores', 'shipment:SHP-00001']);
   });
 });
