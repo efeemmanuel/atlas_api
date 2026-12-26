@@ -30,6 +30,7 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
       'While you share, this phone sends its position to the business whose goods you carry.',
       'The people there who follow deliveries see it on a map. The client whose goods they are, and the person waiting for them, can see where the delivery is and when it should arrive.',
       'It is used to follow this delivery: when it arrives, how long it stops and where, and whether it is on the planned road. If something looks unusual, this page asks you first. It is kept with the delivery.',
+      'The business can look back at the way you went on a day, for 30 days. After that the way is deleted.',
       'Where you hand the goods over is remembered for that address, without your name, so the next delivery there is easier to find.',
       'It is sent only while this page is open and sharing is on. You can turn it off at any time.',
     ].join('\n\n'),

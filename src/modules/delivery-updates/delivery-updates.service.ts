@@ -430,7 +430,7 @@ export class DeliveryUpdatesService {
                   split_part(coalesce(d.full_name, s.truck_driver), ' ', 1) AS driver, coalesce(v.type::text, s.truck_type) AS "vehicleType", coalesce(v.registration_number, s.truck_plate) AS registration,
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
                   (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
-                  p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
+                  p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.recent, p.seen_at AS "seenAt",
                   a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
                   c.updates_by AS "updatesBy",
                   a.stops_before AS before, a.heard, ${UNSURE} AS unsure, s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
@@ -470,7 +470,7 @@ export class DeliveryUpdatesService {
       carrier: onRoad ? { driver: x.driver, vehicleType: x.vehicleType, registrationNumber: x.registration } : null,
       /** `before`: how many deliveries come first. Not `sure`: others on this trip are not on the map, so it may be later. Not `heard`: the rider's phone is silent. */
       arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, before: x.before as number, sure: !x.unsure, heard: x.heard as boolean } : null,
-      position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
+      position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, recent: x.recent, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
       route: onRoad && x.lat != null && !x.unsure && !x.before ? x.route : null,
       /** They hear every so many minutes where it is, and may stop that here. */

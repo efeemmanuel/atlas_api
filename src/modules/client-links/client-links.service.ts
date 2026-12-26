@@ -9,6 +9,7 @@
  *   accept / refuse        accepting makes the deliveries, all of them or none
  */
 import { UNSURE } from '../tracking/crew';
+import type { Step } from '../tracking/recent';
 import { HttpException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -42,7 +43,7 @@ const ENDED = ['delivered', 'returned', 'cancelled'];
 const SAYS: Record<string, string> = { draft: 'Accepted', assigned: 'Accepted', ready: 'Accepted', dispatched: 'On the way', in_transit: 'On the way', delivered: 'Delivered', delivery_failed: "Couldn't deliver", returned: 'Brought back' };
 
 interface Mine { id: string; number: string; status: string; receiver: string | null; place: string; dueBy: string | null; sentAt: Date | null; deliveredAt: Date | null; createdAt: Date; endedAt: Date | null; charge: number | null; collectGoods: number | null; forClient: number | null; rider: string; vehicleType: string | null; day: string; proof: string | null }
-interface Live { id: string; arrivesAt: Date | null; lat: number | null; lng: number | null; heading: number | null; seenAt: Date | null; toLat: number | null; toLng: number | null }
+interface Live { id: string; arrivesAt: Date | null; lat: number | null; lng: number | null; heading: number | null; recent: Step[] | null; seenAt: Date | null; toLat: number | null; toLng: number | null }
 /** A price only for whoever signed in. */
 const plain = ({ charge, collectGoods, forClient, ...r }: Mine, money: boolean) => ({ ...r, how: PROOF[r.proof ?? ''] ?? null, ...(money && { charge, collectGoods, forClient }) });
 
@@ -86,7 +87,7 @@ export class ClientLinksService {
       // What couldn't be delivered stays here until it is settled.
       this.mine(o, `x.day >= $4::text OR x.status = 'delivery_failed' ORDER BY x.day, CASE x.status WHEN 'delivery_failed' THEN 0 WHEN 'dispatched' THEN 1 WHEN 'in_transit' THEN 1 WHEN 'delivered' THEN 3 WHEN 'returned' THEN 3 ELSE 2 END, coalesce(x."deliveredAt", x."createdAt") DESC LIMIT ${MOST}`),
       this.db.query(
-        `SELECT s.id, CASE WHEN ${UNSURE} = 0 THEN a.arrives_at END AS "arrivesAt", p.latitude::float8 AS lat, p.longitude::float8 AS lng, p.heading, p.seen_at AS "seenAt", (s.destination_address->>'latitude')::float8 AS "toLat", (s.destination_address->>'longitude')::float8 AS "toLng"
+        `SELECT s.id, CASE WHEN ${UNSURE} = 0 THEN a.arrives_at END AS "arrivesAt", p.latitude::float8 AS lat, p.longitude::float8 AS lng, p.heading, p.recent, p.seen_at AS "seenAt", (s.destination_address->>'latitude')::float8 AS "toLat", (s.destination_address->>'longitude')::float8 AS "toLng"
            FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes'
            LEFT JOIN LATERAL (SELECT q.* FROM vehicle_positions q WHERE q.tenant_id = s.tenant_id AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at AND q.seen_at > now() - $3 * interval '1 minute' ORDER BY q.seen_at DESC LIMIT 1) p ON true
           WHERE s.tenant_id = $1 AND s.customer_partner_id = $2 AND s.status IN ('dispatched','in_transit') LIMIT ${MOST}`, [...ours, SILENT_MINUTES]),
@@ -102,7 +103,7 @@ export class ClientLinksService {
       const l = live.find((x) => x.id === r.id);
       return {
         ...plain(r, o.signed), today: r.day <= o.today, arrivesAt: l?.arrivesAt ?? null,
-        position: l?.lat != null ? { latitude: l.lat, longitude: l.lng!, heading: l.heading, seenAt: l.seenAt! } : null,
+        position: l?.lat != null ? { latitude: l.lat, longitude: l.lng!, heading: l.heading, recent: l.recent, seenAt: l.seenAt! } : null,
         destination: l?.toLat != null && l.toLng != null ? { latitude: l.toLat, longitude: l.toLng } : null,
         code: codes && !ENDED.includes(r.status) ? this.updates.code(r.id) : null,
       };

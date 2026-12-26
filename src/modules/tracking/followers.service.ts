@@ -78,7 +78,7 @@ export class FollowersService {
     const [x] = await this.db.query(
       `SELECT s.branch_id AS "branchId", s.status, s.dispatched_at AS "dispatchedAt", s.followed_by AS "followedBy", coalesce(v.type::text, s.truck_type) AS type,
               (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
-              p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.source,
+              p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.recent, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.source,
               u.full_name AS follower, w.latitude::float AS "wLat", w.longitude::float AS "wLng", w.seen_at AS "wSeenAt",
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source AS "arrivalSource",
               EXISTS (SELECT 1 FROM delivery_links k WHERE k.tenant_id = $1 AND k.shipment_id = s.id AND k.role = 'driver' AND k.used_at IS NULL AND k.expires_at > now()) AS "driverLink"
@@ -100,7 +100,7 @@ export class FollowersService {
       onRoad,
       signal: !last ? 'none' : live ? 'live' : 'lost',
       lastHeardAt: last ? new Date(last) : null,
-      truck: x.lat == null ? null : { latitude: x.lat, longitude: x.lng, heading: x.heading, accuracyM: x.accuracyM, seenAt: x.seenAt, source: x.source, type: x.type },
+      truck: x.lat == null ? null : { latitude: x.lat, longitude: x.lng, heading: x.heading, recent: x.recent, accuracyM: x.accuracyM, seenAt: x.seenAt, source: x.source, type: x.type },
       follower: x.followedBy ? { id: x.followedBy, name: x.follower, latitude: x.wLat, longitude: x.wLng, seenAt: x.wSeenAt } : null,
       /** Kilometres between truck and follower, when both were heard at the same moment and they aren't together. */
       apartKm: apart !== null && apart >= APART_KM ? Math.round(apart * 10) / 10 : null,

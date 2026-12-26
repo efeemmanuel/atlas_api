@@ -7,6 +7,7 @@
 import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../../common/numbers';
+import type { Step } from './recent';
 
 @Entity('vehicle_positions')
 @Index(['tenantId', 'vehicleId'])
@@ -57,6 +58,10 @@ export class VehiclePosition extends TenantBaseEntity {
 
   @Column({ name: 'raw_longitude', type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
   rawLongitude: number | null;
+
+  /** The last stretch it drove, corner by corner, so a map can follow the road (see recent.ts). */
+  @Column({ type: 'jsonb', nullable: true })
+  recent: Step[] | null;
 
   /** true = latitude/longitude were moved onto the planned road. */
   @Column({ default: false })
@@ -158,6 +163,7 @@ export class ShipmentWatch {
 @Entity('vehicle_trail')
 @Index(['tenantId', 'seenAt'])
 @Index(['shipmentId', 'seenAt'])
+@Index(['driverId', 'seenAt'])
 export class VehicleTrail {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -167,6 +173,10 @@ export class VehicleTrail {
 
   @Column({ name: 'vehicle_id', type: 'uuid', nullable: true })
   vehicleId: string | null;
+
+  /** Whose phone said so, for the replay: a delivery can go to somebody else later. Null when it wasn't the rider's. */
+  @Column({ name: 'driver_id', type: 'uuid', nullable: true })
+  driverId: string | null;
 
   @Column({ name: 'shipment_id', type: 'uuid' })
   shipmentId: string;
