@@ -87,8 +87,9 @@ describe('Deliveries (real database)', () => {
     const [a, b] = [await make({ driverId: musa, vehicleId: bike }), await make({ driverId: musa, vehicleId: bike })];
     await expect(make({ driverId: musa, vehicleId: van })).rejects.toMatchObject(code('DRIVER_BUSY'));
     await expect(make({ driverId: emeka, vehicleId: bike })).rejects.toMatchObject(code('VEHICLE_BUSY'));
-    expect(await riders.best(T, { branchId: IKEJA }, ALL, [IKEJA])).toMatchObject([{ driverId: emeka, open: 0, why: ['Free now'], best: true }, { driverId: musa, driver: 'Musa Sani', vehicleId: bike, vehicle: 'LSR-1', vehicleType: 'motorbike', open: 2, why: ['Has 2 and has not left yet'], best: false }]);
-    expect([await riders.best(T, { branchId: IKEJA }, ALL, [LEKKI]), await riders.best(T, { branchId: IKEJA }, new Map(), 'all')]).toEqual([[], []]);
+    const near = { branchId: IKEJA, latitude: 6.9, longitude: 3.9 };
+    expect((await riders.best(T, near, ALL, [IKEJA])).riders).toMatchObject([{ driverId: emeka, open: 0, why: ['Free now'], best: true }, { driverId: musa, driver: 'Musa Sani', vehicleId: bike, vehicle: 'LSR-1', vehicleType: 'motorbike', open: 2, why: ['Has 2 and has not left yet'], best: false }]);
+    expect([await riders.best(T, near, ALL, [LEKKI]), await riders.best(T, near, new Map(), 'all')]).toEqual([{ missing: null, riders: [] }, { missing: null, riders: [] }]);
     await shipments.dispatch(user, a.id, undefined);
     await shipments.dispatch(user, b.id, undefined);
     const c = await make({ driverId: musa, vehicleId: bike }); // one more, while already on the road
@@ -296,31 +297,55 @@ describe('Deliveries (real database)', () => {
 
   describe('who carries it best', () => {
     const near = { latitude: 6.601, longitude: 3.351 }, away = { line1: '1 Admiralty Way', city: 'Lekki', latitude: 6.45, longitude: 3.47 };
-    const best = (q: object) => riders.best(T, { branchId: IKEJA, ...q }, ALL, 'all');
+    const ask = (q: object) => riders.best(T, { branchId: IKEJA, ...q }, ALL, 'all'), best = async (q: object) => (await ask(q)).riders;
+    const whyOf = async (driver: string, q: object = near) => (await best(q)).find((r) => r.driverId === driver)!.why;
+    const saw = (shipmentId: string, at: { latitude: number; longitude: number }, minutes: number) => repo(VehiclePosition).save({ tenantId: T, shipmentId, vehicleId: bike, ...at, source: 'driver', seenAt: new Date(Date.now() - minutes * 60_000) });
     beforeAll(() => repo(Branch).update(IKEJA, { address: { line1: 'Allen', latitude: 6.6, longitude: 3.3 } }));
+
+    it('names nobody before the address, and a typed pickup, are on the map', async () => {
+      expect(await ask({})).toEqual({ missing: 'address', riders: [] });
+      const s = await make({ address: { line1: '3 Bode Thomas', ...near }, pickup: { line1: 'Behind the market' } });
+      expect(await ask({ shipmentId: s.id })).toEqual({ missing: 'pickup', riders: [] });
+      await repo(Branch).update(IKEJA, { address: { line1: 'Allen' } });
+      const noBranch = await ask(near);
+      await repo(Branch).update(IKEJA, { address: { line1: 'Allen', latitude: 6.6, longitude: 3.3 } });
+      expect(noBranch.missing).toBe('branch');
+      expect(noBranch.riders.map((r) => r.why[0])).toEqual(['Free now', 'Free now']);
+    });
 
     it('somebody who goes there anyway, before somebody who is free', async () => {
       await make({ driverId: musa, vehicleId: bike });
       const [first, second] = await best(near);
-      expect(first).toMatchObject({ driver: 'Musa Sani', best: true, why: ['Has 1 and has not left yet', expect.stringMatching(/^Its place is about \d+ m from there$/)] });
-      expect(second).toMatchObject({ driver: 'Emeka Obi', vehicle: 'LSR-2', why: ['Free now'] });
+      expect(first).toMatchObject({ driver: 'Musa Sani', best: true, why: ['Has 1 and has not left yet, should be at the branch', expect.stringMatching(/^Already going (to .+, )?\d+ m from this address$/)] });
+      expect(second).toMatchObject({ driver: 'Emeka Obi', vehicle: 'LSR-2', why: ['Free now, should be at the branch'] });
       expect((await best({ latitude: 6.6, longitude: 3.2 }))[0]).toMatchObject({ driver: 'Emeka Obi' }); // the other side of town
     });
 
-    it('says where somebody was seen, and forgets old places', async () => {
+    it('measures to the pickup, from where the phone was, and says how old that is', async () => {
       const s = await make({ driverId: musa, vehicleId: bike, address: away });
       await shipments.dispatch(user, s.id, undefined);
-      await repo(VehiclePosition).save({ tenantId: T, shipmentId: s.id, vehicleId: bike, latitude: 6.6, longitude: 3.35, source: 'driver', seenAt: new Date(Date.now() - 5 * 60_000) });
-      const musaNow = async () => (await best(near)).find((r) => r.driverId === musa)!.why;
-      expect(await musaNow()).toEqual(['On the road, 1 still to do', expect.stringMatching(/from the pickup, seen 5 min ago$/)]);
-      await repo(VehiclePosition).update({ shipmentId: s.id }, { seenAt: new Date(Date.now() - 3 * 3_600_000) });
-      expect(await musaNow()).toEqual(['On the road, 1 still to do']);
+      expect(await whyOf(musa)).toEqual(['On the road, 1 still to do']); // not seen: nobody says they are at the branch
+      await saw(s.id, { latitude: 6.6, longitude: 3.35 }, 0);
+      expect(await whyOf(musa)).toEqual([expect.stringMatching(/^7\.\d km away, on the road, 1 still to do$/), 'Seen just now']);
+      const there = { ...near, fromLatitude: 6.6, fromLongitude: 3.351 };
+      expect(await whyOf(musa, there)).toEqual(['100 m away, on the road, 1 still to do', 'Seen just now']);
+      expect(await whyOf(emeka, there)).toEqual([expect.stringMatching(/^Free now, 7\.\d km away$/), 'Not seen today, so counted from the branch']);
+      await repo(VehiclePosition).update({ shipmentId: s.id }, { seenAt: new Date(Date.now() - 2 * 86_400_000) });
+      expect(await whyOf(musa)).toEqual(['On the road, 1 still to do']); // an old day says nothing
+    });
+
+    it('the closest first, and who was seen before who is only thought to be there', async () => {
+      const s = await make({ driverId: musa, vehicleId: bike, address: { line1: 'x', latitude: 6.6, longitude: 3.304 } });
+      await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+      expect((await best(near))[0]).toMatchObject({ driver: 'Musa Sani', why: [expect.stringMatching(/^Free now, \d00 m away$/), 'Counted from their last delivery, just now', '1 delivered today'] });
+      await repo(Shipment).update(s.id, { destinationAddress: { line1: 'x', latitude: 6.6, longitude: 3.5 } as never });
+      expect((await best(near))[0]).toMatchObject({ driver: 'Emeka Obi' });
     });
 
     it('somebody who knows the area, for a saved delivery, and not one of another business', async () => {
       for (let i = 0; i < 3; i++) await repo(Shipment).save({ tenantId: T, number: `OLD-${i}`, branchId: IKEJA, driverId: musa, vehicleId: bike, status: 'delivered', deliveredAt: new Date(Date.now() - 5 * 86_400_000), destinationAddress: { line1: 'x', ...near } });
-      const s = await make();
-      expect((await best({ shipmentId: s.id }))[0]).toMatchObject({ driver: 'Musa Sani', why: ['Free now', 'Delivered near there 3 times'] });
+      const s = await make({ address: { line1: '3 Bode Thomas', ...near }, pickup: undefined });
+      expect((await best({ shipmentId: s.id }))[0]).toMatchObject({ driver: 'Musa Sani', why: ['Free now, should be at the branch', 'Delivered near there 3 times'] });
       await expect(riders.best(OTHER, { shipmentId: s.id }, ALL, 'all')).rejects.toMatchObject(code('SHIPMENT_NOT_FOUND'));
     });
   });
