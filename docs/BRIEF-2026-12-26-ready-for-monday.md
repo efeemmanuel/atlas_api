@@ -127,3 +127,10 @@ Item 9 first, then 1 (built with the receiver switch), 12, the Settings audit, 6
 
 ## Before any shared or live server
 - List every migration needed. That includes everything since 24 Dec: dispatch-only removals, the new tables, and the Appearance columns removed.
+
+## Fix (owner approved, 26 Dec): sign-in shows a company's look only from its own link
+- **Plain `/login`** (and forgot password, reset password) always shows Atlas's neutral look.
+- **A company's look** (name, logo, colour) comes only from its own link `/login?b=<slug>` or from an invitation.
+- **Remove the "last company on this browser" memory**: `LOOK_KEPT` / `atlas.look` in `lib/appearance.ts` and its use in `components/auth-frame.tsx`. On load, clear any `atlas.look` already saved in browsers.
+- In Settings → Your look, show the company's own sign-in link with a Copy button, and say: "Share this with your staff to sign in with your look."
+- Small PR in atlas-frontend only (unless the API needs a change). Test: plain `/login` after Swift Riders signed in shows Atlas, and `?b=swift-riders-lagos` shows Swift Riders.
