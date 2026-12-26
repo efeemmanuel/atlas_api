@@ -139,6 +139,24 @@ export const FACT_SOURCES: FactSource[] = [
              FROM hire_payments p JOIN vehicle_hires h ON h.id = p.hire_id`,
   },
   {
+    // Tickets, on the day they were paid...
+    key: 'tickets',
+    rows: `SELECT k.tenant_id, ${DAY('k.paid_at')} AS day, 'ticket.paid' AS kind, greatest(k.updated_at, t.updated_at) AS changed_at, t.branch_id, k.paid_by AS reason, 1 AS count, 0 AS quantity, k.fare AS amount
+             FROM bus_tickets k JOIN bus_trips t ON t.id = k.trip_id ${ZONE('k')} WHERE k.paid_at IS NOT NULL`,
+  },
+  {
+    // ... and on the day the money went back.
+    key: 'ticket_refunds',
+    rows: `SELECT k.tenant_id, ${DAY('k.refunded_at')} AS day, 'ticket.refunded' AS kind, greatest(k.updated_at, t.updated_at) AS changed_at, t.branch_id, k.paid_by AS reason, 1 AS count, 0 AS quantity, k.fare AS amount
+             FROM bus_tickets k JOIN bus_trips t ON t.id = k.trip_id ${ZONE('k')} WHERE k.refunded_at IS NOT NULL`,
+  },
+  {
+    // Buses that left: who was on them, and the seats nobody sat on.
+    key: 'bus_trips',
+    rows: `SELECT t.tenant_id, ${DAY('t.departed_at')} AS day, 'bus.trip' AS kind, t.updated_at AS changed_at, t.branch_id, t.driver_id, t.vehicle_id, n.on_it AS count, t.seats - n.on_it AS quantity, 0 AS amount
+             FROM bus_trips t CROSS JOIN LATERAL (SELECT count(*)::int AS on_it FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded') n ${ZONE('t')} WHERE t.departed_at IS NOT NULL`,
+  },
+  {
     // Cash on delivery, on the day of the delivery. Only once it is in the office: whoever still has to count it must not find the amount here.
     key: 'cash',
     rows: `SELECT c.tenant_id, ${DAY('c.created_at')} AS day, CASE WHEN c.status = 'office' THEN k.kind END AS kind, c.updated_at AS changed_at,

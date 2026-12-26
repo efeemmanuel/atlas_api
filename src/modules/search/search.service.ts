@@ -25,7 +25,9 @@ interface Kind {
 }
 
 const HIRED = '(SELECT v.registration_number FROM vehicles v WHERE v.id = vehicle_hires.vehicle_id)';
+const WAY = `(SELECT a.name || ' to ' || b.name FROM bus_lines l JOIN terminals a ON a.id = l.from_id JOIN terminals b ON b.id = l.to_id WHERE l.id = bus_trips.line_id)`;
 const KINDS: Kind[] = [
+  { type: 'bus_trip', table: 'bus_trips', permission: 'passengers.view', module: 'passengers', title: 'number', note: WAY, also: [WAY], branches: ['branch_id', 'to_branch_id'] },
   { type: 'hire', table: 'vehicle_hires', permission: 'hires.view', module: 'hires', title: 'number', note: HIRED, also: [HIRED], branches: ['branch_id'] },
   { type: 'invoice', table: 'sales_invoices', permission: 'invoices.view', module: 'invoices', title: 'number', note: "bill_to->>'name'", also: ["bill_to->>'name'"], branches: ['branch_id'] },
   { type: 'order', table: 'orders', permission: 'orders.view', module: 'orders', title: 'number', note: 'status::text', also: ['customer_reference'], branches: ['branch_id'] },

@@ -5,6 +5,7 @@ import { AccessModule } from '../access/access.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
 import { CashModule } from '../cash/cash.module';
 import { HiresModule } from '../hires/hires.module';
+import { PassengersModule } from '../passengers/passengers.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { MatchingModule } from '../matching/matching.module';
 import { ProcessesModule } from '../processes/processes.module';
@@ -16,7 +17,7 @@ import { LookupsService } from './lookups.service';
 import { AssistantQuestion } from './question.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([AssistantQuestion]), AccessModule, AnalyticsModule, CashModule, HiresModule, InvoicesModule, MatchingModule, ProcessesModule, SettingsModule, WarningsModule],
+  imports: [TypeOrmModule.forFeature([AssistantQuestion]), AccessModule, AnalyticsModule, CashModule, HiresModule, PassengersModule, InvoicesModule, MatchingModule, ProcessesModule, SettingsModule, WarningsModule],
   controllers: [AssistantController],
   providers: [AssistantService, LookupsService],
 })

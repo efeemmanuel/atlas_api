@@ -25,6 +25,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'production', name: 'Production', requires: ['inventory'] },
   { key: 'fleet', name: 'Fleet and drivers', requires: [] },
   { key: 'hires', name: 'Vehicles given out', requires: ['fleet'] },
+  { key: 'passengers', name: 'Trips and tickets', requires: ['fleet'] },
   // Works without vehicles or drivers of its own: anybody can carry a delivery.
   { key: 'shipments', name: 'Shipments', requires: [] },
   { key: 'routes', name: 'Routes', requires: ['shipments', 'fleet'] },
@@ -124,10 +125,10 @@ const SHARED: Record<'logistics' | 'supply_chain', ModelFeature[]> = {
     STAFF,
   ],
 };
-/** `starts`: shared ones this kind starts with, though they are usually off. */
-const model = ({ own = [], starts = [], ...m }: Omit<BusinessModel, 'features'> & { own?: ModelFeature[]; starts?: string[] }): BusinessModel => ({
+/** `starts`: shared ones this kind starts with, though they are usually off. `skips`: the other way round. */
+const model = ({ own = [], starts = [], skips = [], ...m }: Omit<BusinessModel, 'features'> & { own?: ModelFeature[]; starts?: string[]; skips?: string[] }): BusinessModel => ({
   ...m,
-  features: [...own, ...SHARED[m.pack as keyof typeof SHARED].filter((f) => !m.always.includes(f.key)).map((f) => ({ ...f, on: f.on || starts.includes(f.key), shared: true as const }))],
+  features: [...own, ...SHARED[m.pack as keyof typeof SHARED].filter((f) => !m.always.includes(f.key)).map((f) => ({ ...f, on: (f.on && !skips.includes(f.key)) || starts.includes(f.key), shared: true as const }))],
 });
 
 export const MODELS: BusinessModel[] = [
@@ -139,6 +140,13 @@ export const MODELS: BusinessModel[] = [
     own: [
       { key: 'cash', on: true, about: 'Money collected at the door: what each driver holds, who counted it, and what each client is owed.', without: 'Drivers can still collect money, but nobody sees who holds it or whose it is.' },
     ],
+  }),
+  model({
+    // 'transport' was the first name of Haulage, so this one is never called that in the data.
+    key: 'passengers', pack: 'logistics', name: 'Passenger transport company',
+    description: 'Carries people by bus between towns: plans trips, sells seats, and keeps a passenger list for every bus.',
+    flow: ['Trip', 'Seats sold', 'Boarding', 'On the way', 'Arrived'],
+    always: ['fleet', 'passengers'], skips: ['invoices'],
   }),
   model({
     key: 'haulage', pack: 'logistics', name: 'Haulage company',

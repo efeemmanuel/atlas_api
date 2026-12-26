@@ -16,7 +16,7 @@ type Say = { cash: (n: number) => string; num: (n: number) => string };
 interface Rule { module: string; sql: string; hit: (r: any, say: Say) => Hit }
 
 /** Whose warning it is, by the feature its records come from. */
-export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', cash: 'logistics', invoices: 'business' };
+export const AREA_OF: Record<string, Area> = { inventory: 'supply_chain', plans: 'supply_chain', shipments: 'logistics', costs: 'logistics', hires: 'logistics', passengers: 'logistics', cash: 'logistics', invoices: 'business' };
 
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 /** Somebody took goods out of stock alone, whatever reason they gave. Left out: what a second person approved in a process. */
@@ -152,6 +152,36 @@ export const RULES: Rule[] = [
     hit: (r, { cash }) => ({
       key: 'cash-clients', tone: 'warn', title: `${cash(r.amount)} that belongs to ${r.n === 1 ? 'a client' : `${r.n} clients`} is still in the office.`, why: `The oldest was collected ${r.days} days ago.`, next: 'Pay them, before they ask.',
       href: '/today/cash?tab=clients', needs: ['cash.view', 'private.prices'],
+    }),
+  },
+  {
+    // A bus long after its usual time: something happened on the way, or nobody wrote down that it arrived.
+    module: 'passengers',
+    sql: `SELECT id, number, branch_id AS branch, round(extract(epoch FROM now() - departed_at - minutes * interval '1 minute') / 3600)::int AS hours FROM bus_trips
+          WHERE tenant_id = $1 AND status = 'departed' AND now() > departed_at + minutes * interval '1 minute' + greatest(minutes * 0.5, 120) * interval '1 minute' AND $2::date IS NOT NULL AND $3::text IS NOT NULL`,
+    hit: (r) => ({
+      key: `bus-late:${r.id}`, tone: 'bad', branchId: r.branch, title: `${r.number} should have arrived ${r.hours} hours ago.`, why: 'It left, and nobody wrote down that it arrived.', next: 'Call the driver, then write down that it arrived.',
+      href: `/trips/${r.id}`, needs: ['passengers.view'],
+    }),
+  },
+  {
+    module: 'passengers',
+    sql: `SELECT count(*)::int AS n, sum(k.fare)::float8 AS amount, min($2::date - (t.updated_at AT TIME ZONE $3)::date) AS days FROM bus_tickets k JOIN bus_trips t ON t.id = k.trip_id
+          WHERE k.tenant_id = $1 AND t.status = 'cancelled' AND k.status <> 'cancelled' AND k.paid_at IS NOT NULL HAVING count(*) > 0`,
+    hit: (r, { cash }) => ({
+      key: 'bus-refunds', tone: 'warn', title: `${r.n === 1 ? 'One passenger' : `${r.n} passengers`} of a cancelled trip still ${r.n === 1 ? 'has' : 'have'} no money back.`, why: `They paid ${cash(r.amount)} together.`, next: 'Pay them back, or give them a seat on another trip.',
+      href: '/trips?show=cancelled', needs: ['passengers.refund', 'private.prices'],
+    }),
+  },
+  {
+    // The same bus route leaves half empty again and again.
+    module: 'passengers',
+    sql: `SELECT * FROM (SELECT t.line_id AS id, a.name AS "from", b.name AS "to", a.branch_id AS branch, count(*)::int AS n, round(100.0 * sum((SELECT count(*) FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded')) / sum(t.seats))::int AS full_now
+            FROM bus_trips t JOIN bus_lines l ON l.id = t.line_id JOIN terminals a ON a.id = l.from_id JOIN terminals b ON b.id = l.to_id
+           WHERE t.tenant_id = $1 AND t.departed_at > $2::date - 30 AND $3::text IS NOT NULL GROUP BY 1, 2, 3, 4) x WHERE x.n >= 5 AND x.full_now < 50`,
+    hit: (r) => ({
+      key: `bus-empty:${r.id}`, tone: 'warn', branchId: r.branch, title: `Buses from ${r.from} to ${r.to} leave with most seats empty.`, why: `${r.n} trips in the last 30 days were ${r.full_now}% full on average.`, next: 'Plan fewer trips, a smaller bus, or another time.',
+      href: '/trips?show=arrived', needs: ['passengers.view'],
     }),
   },
   {

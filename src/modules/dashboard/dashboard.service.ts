@@ -30,7 +30,7 @@ export type AnalyticsPart = (typeof ANALYTICS_PARTS)[number];
 export const analyticsParts = (access: { has: (key: string) => boolean }): AnalyticsPart[] => ANALYTICS_PARTS.filter((p) => access.has(`analytics.${p}`));
 
 /** What a business does once it is set up. */
-const FIRST = ['process', 'order', 'delivery'];
+const FIRST = ['process', 'order', 'delivery', 'trip'];
 
 @Injectable()
 export class DashboardService {
@@ -90,7 +90,7 @@ export class DashboardService {
     const args = { tenantId, branches, from, to };
     const filter = q.branchId ? `&branchId=${q.branchId}` : '';
 
-    const [orders, shipments, fleet, stock, costs, onTime, alerts, activity, start] = await Promise.all([
+    const [orders, shipments, fleet, stock, costs, onTime, alerts, activity, start, buses] = await Promise.all([
       on.has('orders') && cards.orders !== false ? this.orders(args) : null,
       on.has('shipments') ? this.shipments(args) : null,
       on.has('fleet') ? this.fleet(args) : null,
@@ -100,6 +100,7 @@ export class DashboardService {
       on.has('alerts') ? this.alerts(args) : null,
       this.activity(tenantId, userId, scope),
       this.start(tenantId, on, can),
+      on.has('passengers') && can('passengers.view') ? this.buses(args) : null,
     ]);
     const link = (path: string, card: object | null) => (card ? { ...card, link: `${path}${path.includes('?') ? '' : '?'}${filter}`.replace('?&', '?') } : null);
     return {
@@ -112,6 +113,7 @@ export class DashboardService {
       costs: link('/delivery-costs/report?', costs),
       onTime: link('/reports/on-time?', onTime),
       alerts: link('/notifications?', alerts),
+      buses: buses && { ...buses, link: '/trips' },
       activity,
       start,
     };
@@ -129,11 +131,13 @@ export class DashboardService {
       ['stock', on.has('inventory'), 'inventory.opening', 'SELECT 1 FROM stock_movements WHERE tenant_id = $1'],
       ['vehicle', on.has('fleet'), 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
       ['driver', on.has('fleet'), 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
+      ['terminal', on.has('passengers'), 'passengers.plan', 'SELECT 1 FROM bus_lines WHERE tenant_id = $1'],
       ['client', on.has('customers') && (on.has('orders') ? !on.has('plans') : on.has('shipments') && !goods), 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1 AND is_customer'],
       ['people', true, 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
       ['process', on.has('plans'), 'processes.start', 'SELECT 1 FROM process_runs WHERE tenant_id = $1'],
       ['order', on.has('orders') && !on.has('plans'), 'orders.create', 'SELECT 1 FROM orders WHERE tenant_id = $1'],
       ['delivery', on.has('shipments'), 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
+      ['trip', on.has('passengers'), 'passengers.plan', 'SELECT 1 FROM bus_trips WHERE tenant_id = $1'],
     ];
     const mine = steps.filter(([, wanted, permission]) => wanted && can(permission));
     if (!mine.some(([key]) => FIRST.includes(key))) return null;
@@ -143,6 +147,15 @@ export class DashboardService {
   }
 
   // ================================================================== cards
+
+  /** Buses that left in the period: how many people were on them, of how many seats. */
+  private async buses({ tenantId, branches, from, to }: Args) {
+    const [r] = await this.q(
+      `SELECT count(*)::int AS trips, coalesce(sum(t.seats), 0)::int AS seats, coalesce(sum((SELECT count(*) FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded')), 0)::int AS passengers
+         FROM bus_trips t JOIN organisation_settings z ON z.tenant_id = t.tenant_id
+        WHERE t.tenant_id = $1 AND ($2::uuid[] IS NULL OR t.branch_id = ANY($2)) AND (t.departed_at AT TIME ZONE z.timezone)::date BETWEEN $3 AND $4`, [tenantId, branches, from, to]);
+    return { trips: r.trips, passengers: r.passengers, full: pct(r.passengers, r.seats) };
+  }
 
   private async orders({ tenantId, branches, from, to }: Args) {
     const rows = await this.q(

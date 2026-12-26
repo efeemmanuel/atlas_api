@@ -1,4 +1,5 @@
 /** Search tests against a real Postgres database (separate atlas_test_search). */
+import { BUS_ENTITIES } from '../passengers/bus.entity';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
 import { SalesInvoice } from '../invoices/invoice.entity';
@@ -32,7 +33,7 @@ describe('Search (real database)', () => {
   const find = async (q: string) => (await service.search(user, q)).data.map((h) => `${h.type}:${h.title}`);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_search', [TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProcessRun, ProductionReceipt, Product, Shipment, SalesInvoice, Route, Vehicle]);
+    db = await openTestDb('atlas_test_search', [...BUS_ENTITIES, TenantModule, User, Driver, GoodsReceipt, Location, Order, Partner, ProcessRun, ProductionReceipt, Product, Shipment, SalesInvoice, Route, Vehicle]);
     service = new SearchService(db, { getAccess: async () => granted } as any);
     for (const key of ['orders', 'customers', 'products', 'locations', 'inventory', 'production', 'shipments', 'fleet']) {
       await db.query(`INSERT INTO tenant_modules (tenant_id, module_key, enabled) VALUES ($1, $2, true)`, [T, key]);

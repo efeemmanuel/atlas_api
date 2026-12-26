@@ -91,6 +91,16 @@ export class EveningService {
       const [r] = await this.db.query(`SELECT count(*)::int AS n FROM road_events e WHERE e.tenant_id = $1 AND e.kind NOT IN ('visit','stopped','late_ahead') AND e.ended_at IS NULL AND e.handled_at IS NULL`, [tenantId]);
       add('look', r.n, `${many(r.n, 'thing')} on the command center nobody handled`, '/command-center');
     }
+    if (on.has('passengers')) {
+      const [b] = await this.db.query(
+        `SELECT count(*) FILTER (WHERE left_on = today)::int AS "left", coalesce(sum(on_it) FILTER (WHERE left_on = today), 0)::int AS people, coalesce(sum(seats) FILTER (WHERE left_on = today), 0)::int AS seats,
+                count(*) FILTER (WHERE goes_on = today + 1 AND status = 'scheduled')::int AS tomorrow, count(*) FILTER (WHERE goes_on = today + 1 AND status = 'scheduled' AND (vehicle_id IS NULL OR driver_id IS NULL))::int AS nobody
+           FROM (SELECT t.*, (t.departed_at AT TIME ZONE o.timezone)::date AS left_on, (t.departs_at AT TIME ZONE o.timezone)::date AS goes_on, (now() AT TIME ZONE o.timezone)::date AS today,
+                        (SELECT count(*) FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded') AS on_it
+                   FROM bus_trips t JOIN organisation_settings o ON o.tenant_id = t.tenant_id WHERE t.tenant_id = $1) x`, [tenantId]);
+      add('today', b.left, `${many(b.left, 'bus', 'buses')} left with ${many(b.people, 'passenger')} on ${many(b.seats, 'seat')}`, '/trips');
+      add('today', b.tomorrow, `${many(b.tomorrow, 'trip')} for tomorrow${b.nobody ? `, ${b.nobody} without a bus or driver yet` : ''}`, '/trips');
+    }
     if (on.has('inventory')) {
       const c = await this.analytics.context(tenantId, 'all', {});
       const all = withFeatures({ has: () => true }, new Set([...on, 'analytics']), (k) => findPermission(k)?.module);
