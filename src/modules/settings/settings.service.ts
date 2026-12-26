@@ -19,6 +19,7 @@ import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, dependentsOf, findCountry, modelNames } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
+import { kindsNow } from './kinds';
 import { extrasOf, SCENE_PACKS, THEMES } from './extras';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
@@ -140,7 +141,7 @@ export class SettingsService {
     const extras: string[] = row?.extras ?? [];
     // jsonb null (no limit) and an extra on top of a list.
     const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
-    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models, await kindsNow(this.dataSource)), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** The themes this business can choose from. */

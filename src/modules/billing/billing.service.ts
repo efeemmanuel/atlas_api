@@ -22,6 +22,7 @@ import { BillingAccount, BillingInvoice, BillingPayment, BillingSettings, BillLi
 import { BillingErrors } from './billing.errors';
 import { addDays, minus, plus, todayIn, totals } from './days';
 import { extraName } from '../settings/extras';
+import { kindsNow } from '../settings/kinds';
 import { invoiceValues, MailKind } from './invoice-email';
 import { mail } from '../templates/mail';
 
@@ -56,7 +57,7 @@ const TERMS = `
 
 export interface Terms {
   tenantId: string; tenant: string; tenantStatus: string; joined: Date; logoUrl: string | null; plan: string | null; period: 'monthly' | 'yearly' | null; currency: string; price: number;
-  nextInvoiceOn: string | null; extras: BillLine[]; bought: { key: string; amount: number }[]; email: string | null; neverSuspend: boolean; ownerEmail: string | null; owing: { currency: string; amount: number; oldestDue: string }[];
+  nextInvoiceOn: string | null; extras: BillLine[]; bought: { key: string; amount: number; name?: string }[]; email: string | null; neverSuspend: boolean; ownerEmail: string | null; owing: { currency: string; amount: number; oldestDue: string }[];
 }
 
 /** The job that sends a billing email again. */
@@ -309,7 +310,9 @@ export class BillingService {
     await this.settings(m);
     const [row] = await m.query(`${TERMS} WHERE t.id = $1`, [tenantId]);
     if (!row) throw BillingErrors.tenantNotFound();
-    return row;
+    if (!row.bought.some((b: { key: string }) => b.key.startsWith('kind:'))) return row;
+    const kinds = await kindsNow(m);
+    return { ...row, bought: row.bought.map((b: { key: string }) => ({ ...b, name: extraName(b.key, kinds) })) };
   }
 
   // ================================================================= numbers
@@ -416,7 +419,7 @@ const ROW = `i.id, i.number, i.tenant_id AS "tenantId", i.bill_to AS "billTo", i
 export const cash = (n: number, currency: string) => new Intl.NumberFormat('en-NG', { style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n);
 /** What an automatic invoice made now would say. */
 export function nextLines(t: Pick<Terms, 'plan' | 'price' | 'bought' | 'extras' | 'currency'>, s: Pick<BillingSettings, 'taxRate' | 'taxName'>) {
-  const lines = [...(t.plan && t.price ? [{ text: `${t.plan} plan`, amount: t.price }] : []), ...t.bought.map((b) => ({ text: extraName(b.key), amount: b.amount })), ...t.extras];
+  const lines = [...(t.plan && t.price ? [{ text: `${t.plan} plan`, amount: t.price }] : []), ...t.bought.map((b) => ({ text: b.name ?? extraName(b.key), amount: b.amount })), ...t.extras];
   return { lines, ...totals(lines, s.taxRate), taxName: s.taxName, taxRate: s.taxRate, currency: t.currency };
 }
 const seller = ({ name, address, email, phone, bankName, accountName, accountNumber, instructions }: BillingSettings) => ({ name, address, email, phone, bankName, accountName, accountNumber, instructions });

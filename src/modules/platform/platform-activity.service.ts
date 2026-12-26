@@ -7,8 +7,9 @@ import { DataSource } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
-import { modelNames, MODULES } from '../settings/catalog';
+import { modelNames, MODELS, MODULES } from '../settings/catalog';
 import { extraName } from '../settings/extras';
+import { kindsNow } from '../settings/kinds';
 import { ACTIVITY_KINDS, ActivityFilters, ActivityQuery, ExportActivityQuery } from './dto/platform.dto';
 import { inWords, sentence } from './activity-words';
 import { PlatformErrors } from './platform.errors';
@@ -142,9 +143,10 @@ export class PlatformActivityService {
   private async names(rows: Json[]): Promise<Map<string, string>> {
     const setups = rows.filter((r) => r.action === 'platform.setup_changed').flatMap((r) => [r.details?.before, r.details?.after]);
     const ids = [...new Set(setups.flatMap((s) => [...(s?.packIds ?? []), s?.planId]).filter(Boolean))];
-    if (!ids.length) return new Map();
+    if (!setups.length) return new Map();
+    const kinds = (await kindsNow(this.db)).map((k) => [`kind:${k.key}`, k.name] as const);
     const found: Json[] = await this.db.query(`SELECT id, name FROM sector_packs WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, name FROM plans WHERE id = ANY($1::uuid[])`, [ids]);
-    return new Map(found.map((r) => [r.id, r.name]));
+    return new Map([...kinds, ...found.map((r) => [r.id, r.name] as const)]);
   }
 }
 
@@ -188,7 +190,8 @@ const feature = (key: string) => MODULES.find((m) => m.key === key)?.name ?? key
 function setupChanges(before: Json, after: Json, names: Map<string, string>): Change[] {
   const packs = (s: Json) => (s.packIds ?? []).map((id: string) => names.get(id) ?? 'A deleted pack');
   const plan = (s: Json) => (s.planId ? (names.get(s.planId) ?? 'A deleted plan') : 'No plan');
-  const models = (s: Json) => modelNames(s.models ?? (s.model ? [s.model] : [])); // one only, in older entries
+  const models = (s: Json) => (s.models ?? (s.model ? [s.model] : [])).flatMap((k: string) => names.get(`kind:${k}`) ?? modelNames([k], MODELS)); // one only, in older entries
+  const extras = (s: Json) => (s.limits?.extras ?? []).map((k: string) => (names.has(k) ? `${names.get(k)}, kind of business` : extraName(k)));
   const turned = (s: Json, on: boolean) => Object.entries(s.features ?? {}).filter(([, v]) => v === on).map(([k]) => feature(k));
   const own = (s: Json, k: string, none: string) => (!(k in (s.limits ?? {})) ? 'As its plan' : s.limits[k] === null ? none : Array.isArray(s.limits[k]) ? s.limits[k].map((x: string) => extraName(`${k === 'themes' ? 'theme' : 'scene'}:${x}`)).join(', ') || 'None' : show(s.limits[k]));
   const limits = [['maxUsers', 'No limit'], ['maxBranches', 'No limit'], ['price', 'None'], ['themes', 'All'], ['scenePacks', 'All']] as const;
@@ -197,7 +200,7 @@ function setupChanges(before: Json, after: Json, names: Map<string, string>): Ch
     ...lists('Kind of business', models(before), models(after)),
     ...(same(before.planId, after.planId) ? [] : [{ label: 'Plan', from: plan(before), to: plan(after) }]),
     ...limits.filter(([k]) => own(before, k, '') !== own(after, k, '')).map(([k, none]) => ({ label: label(k), from: own(before, k, none), to: own(after, k, none) })),
-    ...lists('Paid extras', (before.limits?.extras ?? []).map(extraName), (after.limits?.extras ?? []).map(extraName)),
+    ...lists('Paid extras', extras(before), extras(after)),
     ...lists('Features it has besides its packs', turned(before, true), turned(after, true)),
     ...lists('Features held back', turned(before, false), turned(after, false)),
   ];
