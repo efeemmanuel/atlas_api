@@ -2,7 +2,7 @@
  * delivery_links and custody_records.
  *
  * A delivery link opens one shipment for a driver or receiver without a login. Only a hash of its
- * token is stored. A one-time code for the receiver lives on the link (hashed, 15 minutes, 5 tries).
+ * token is stored. The receiver's code is worked out (code.ts), never stored; the link counts the wrong tries.
  * Custody records are the handovers (loading confirmed, delivered, corrections): never edited or deleted.
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
@@ -44,12 +44,6 @@ export class DeliveryLink {
   /** Set when the delivery is recorded through it (or a newer link replaces it). */
   @Column({ name: 'used_at', type: 'timestamptz', nullable: true })
   usedAt: Date | null;
-
-  @Column({ name: 'code_hash', type: 'varchar', length: 64, nullable: true })
-  codeHash: string | null;
-
-  @Column({ name: 'code_expires_at', type: 'timestamptz', nullable: true })
-  codeExpiresAt: Date | null;
 
   @Column({ name: 'code_attempts', type: 'int', default: 0 })
   codeAttempts: number;
@@ -98,13 +92,17 @@ export class CustodyRecord {
   @Column({ name: 'receiver_name', type: 'varchar', length: 150, nullable: true })
   receiverName: string | null;
 
-  /** code / signature / both / none */
+  /** code / signature / both / photo (no code) / none */
   @Column({ name: 'proof_method', type: 'varchar', length: 20, nullable: true })
   proofMethod: string | null;
 
   /** PNG data URL, at most ~200 KB. */
   @Column({ type: 'text', nullable: true, select: false })
   signature: string | null;
+
+  /** JPG data URL, taken when the receiver had no code. */
+  @Column({ type: 'text', nullable: true, select: false })
+  photo: string | null;
 
   @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
   latitude: number | null;

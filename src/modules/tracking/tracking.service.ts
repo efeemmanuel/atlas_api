@@ -18,6 +18,7 @@
  * The arrival time comes from ArrivalsService when the traffic service answered lately. Otherwise it is a rough guess:
  * straight-line distance, plus a third for the road, at ROAD_KMH.
  */
+import { kmBetween } from '../../common/numbers';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
@@ -246,9 +247,4 @@ export function bearing(lat1: number, lng1: number, lat2: number, lng2: number) 
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-/** Straight line over the earth's surface. */
-export function kmBetween(lat1: number, lng1: number, lat2: number, lng2: number) {
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
+export { kmBetween };

@@ -42,7 +42,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 ## Deliveries
 - `modules/shipments`: a delivery has a client, a receiver, a place, items in words, a price (`charge`) and who pays it (`feeFrom`). Several can share one rider and vehicle; the crew is free only after the last one (`freeCrew`).
   Everything that leaves goes through `dispatchIn`. A rider on record is a driver; somebody outside is a name with a phone or email (`rider`).
-- `modules/pod` is proof of delivery and the rider's link (no sign-in). `modules/custody` keeps the chain of records (`chain.service.ts`: changing one later shows in `/chain/verify`).
+- `modules/pod` is proof of delivery and the rider's link (no sign-in). The receiver's code is worked out (`pod/code.ts`), never stored: only the receiver's page and an SMS to them may say it.
+  Without it the rider takes a photo and the owners hear it. A visit without a delivery is a `failed_visits` row; a receiver who says nobody came is `never_came` in "Needs attention". `modules/custody` keeps the chain of records (`chain.service.ts`: changing one later shows in `/chain/verify`).
 - `modules/cash` is money collected at the door. `cash_collections` has one row per delivery, written in the same transaction that delivers it (`collectAtDoor`; without `paid` nothing is delivered).
   Cash goes rider, hand-over, office: two people count (`cash_handovers`), the second blind (null means hidden, not 0), and different counts close nothing. What is missing stays with whoever carried it; the client is still owed everything.
   A transfer counts only once somebody saw it in the bank. A client is paid only what is in the office. Anything taken back, corrected or let off is told to the owners.

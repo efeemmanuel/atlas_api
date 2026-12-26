@@ -29,7 +29,7 @@ const NEWS_MINUTES = 60;
 const ENDED = ['delivered', 'returned', 'cancelled'];
 
 export const WORDS: Record<RoadKind, string> = {
-  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The receiver can't receive it",
+  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The receiver can't receive it", never_came: 'The receiver says nobody came',
   breakdown: 'Breakdown', accident: 'Accident', checkpoint: 'Held at a checkpoint', bad_road: 'Bad road', police: 'Stopped by the police', other: 'Problem on the road',
 };
 export const REASON_WORDS: Record<Reason, string> = {
@@ -162,6 +162,7 @@ export class RoadService {
   private async close() {
     // What was wrong before leaving is over once it left, or never will.
     await this.db.query(`UPDATE road_events e SET ended_at = now(), updated_at = now() FROM shipments s WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind = 'not_ready' AND s.status NOT IN ('draft','assigned','ready')`);
+    await this.db.query(`UPDATE road_events e SET ended_at = now(), updated_at = now() FROM shipments s WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.told_at IS NOT NULL AND e.kind = 'never_came' AND s.status = 'delivered'`);
     return this.db.query(
       `UPDATE road_events e SET ended_at = greatest(e.started_at, coalesce(s.delivered_at, now())), updated_at = now() FROM shipments s
         WHERE s.id = e.shipment_id AND e.ended_at IS NULL AND e.kind IN ('visit','stopped','off_route','late_ahead') AND s.status NOT IN ('dispatched','in_transit','delivery_failed')`,
@@ -242,7 +243,7 @@ export class RoadService {
         WHERE e.handled_at IS NULL AND (
           (e.kind = 'visit' AND e.told_at IS NULL AND e.tell IN ('enter','both') AND e.started_at > now() - $1::int * interval '1 minute')
           OR (e.kind = 'visit' AND e.left_told_at IS NULL AND e.tell IN ('leave','both') AND e.ended_at > now() - $1::int * interval '1 minute')
-          OR (e.kind = 'not_ready' AND e.told_at IS NULL AND e.ended_at IS NULL)
+          OR (e.kind IN ('not_ready','never_came') AND e.told_at IS NULL AND e.ended_at IS NULL)
           OR (e.kind = 'late_ahead' AND e.told_at IS NULL AND e.ended_at IS NULL)
           -- The driver gets some minutes to say why. An answer keeps it quiet for a while, not for good.
           OR (e.kind IN ('stopped','off_route') AND e.told_at IS NULL AND e.ended_at IS NULL AND e.answered_at IS NULL AND e.created_at < now() - x.ask * interval '1 minute')
@@ -257,7 +258,7 @@ export class RoadService {
       const [, n] = await this.db.query(`UPDATE road_events SET ${column} = now() WHERE id = $1 AND ${column} IS NULL`, [x.id]);
       if (!n || (x.kind === 'visit' && x.placeKind === 'customer' && !x.arrivals) || (x.kind === 'late_ahead' && x.said)) continue;
       const to = await officeOf(this.db, x.tenantId, x.shipmentId, x.followedBy);
-      if (x.danger) to.push(...(await ownersOf(this.db, x.tenantId)));
+      if (x.danger || x.kind === 'never_came') to.push(...(await ownersOf(this.db, x.tenantId)));
       await this.notices.tell(x.tenantId, to, { ...this.news(x, leaving), href: `/shipments/${x.shipmentId}` });
       told++;
     }
@@ -272,6 +273,7 @@ export class RoadService {
       return { title: `${x.truck} ${x.danger ? 'is in the danger area' : 'arrived at'} ${x.place}`, detail: `${x.number}, at ${clock(x.startedAt)}.${x.danger ? ' Call the rider and ask if all is well.' : ''}` };
     }
     if (x.kind === 'late_ahead') return { title: `${x.number} will arrive late`, detail: `${x.truck} should get there about ${clock(x.arrivesAt)}, and deliveries are taken until ${clock(x.closing)}. Tell the receiver before they ask.` };
+    if (x.kind === 'never_came') return { title: `${x.number}: the receiver says nobody came`, detail: `${x.note} Call them both.` };
     if (x.kind === 'not_ready') return { title: `${x.number}: the receiver can't receive it as planned`, detail: `${x.note} Change the day or the address before it leaves.` };
     const why = x.answer ? `The rider said: ${REASON_WORDS[x.answer as Reason]}. It is still so.` : x.askedAt ? 'Atlas asked the rider on their phone and got no answer.' : "The rider's page isn't open, so nobody was asked yet.";
     return { title: x.kind === 'stopped' ? `${x.truck} has been standing still for ${long}` : `${x.truck} left the planned road`, detail: `${x.number}. ${why} Call and ask.` };

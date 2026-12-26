@@ -61,8 +61,8 @@ export type UpdateWay = (typeof UPDATE_WAYS)[number];
 export const UPDATE_EVERY = [0, 5, 10, 15, 30, 60, 120, 180];
 
 export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
-  proofOfDeliveryRequired: true,
-  proofMethod: 'code',
+  proofOfDeliveryRequired: false,
+  proofMethod: 'signature',
   deliveryLinkHours: 48,
   lostSignalHours: 2,
   stopMinutes: 30,
@@ -76,7 +76,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   teamSize: null,
   approvals: 'auto',
   cashSecondCountFrom: 0,
-  deliveryCode: false,
+  deliveryCode: true,
   customerUpdates: false,
   customerUpdatesBy: ['email'],
   customerUpdatesWhen: [...UPDATE_MOMENTS],

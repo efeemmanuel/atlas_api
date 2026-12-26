@@ -54,7 +54,7 @@ const MOMENTS: { key: string; name: string; when: string; message: string; arriv
   { key: 'delayed', name: 'Later than expected', when: 'It arrives later than the receiver was told.', message: 'It will be later than we said, now expected between 4:00 pm and 4:30 pm. Sorry about that.', arrives: 'between 4:00 pm and 4:30 pm' },
   { key: 'nearby', name: 'Almost there', when: 'The rider is close.', message: 'It is almost there. Please have someone ready to receive it.', arrives: 'between 2:10 pm and 2:20 pm' },
   { key: 'delivered', name: 'Delivered', when: 'The goods were handed over.', message: 'It has been delivered. Thank you.', arrives: '' },
-  { key: 'failed', name: 'Could not deliver', when: 'The delivery failed.', message: "We could not deliver it this time. We'll contact you about what happens next.", arrives: '' },
+  { key: 'failed', name: 'Could not deliver', when: 'The delivery failed.', message: 'We could not deliver it this time. Did the rider come? Please tell us on this page.', arrives: '' },
 ];
 const updateFields = (m: (typeof MOMENTS)[number]) => [f('customer', 'Name of the client or receiver', 'Kemi Stores'), f('number', 'Delivery number', 'SHP-00045', 'text', true), f('message', 'What Atlas says', m.message), f('arrives', 'When it arrives, if known', m.arrives), link('Link to follow it')];
 
@@ -103,8 +103,8 @@ export const KINDS: Kind[] = [
     subject: '', blocks: [], text: '{{business}}{{#number}}, delivery {{number}}{{/number}}: {{message}}{{#link}} {{link}}{{/link}}' },
   { key: 'sms.driver_link', by: 'business', channel: 'sms', area: 'Riders', name: 'Link for the rider', when: 'Somebody texts a delivery to whoever carries it.', to: 'The rider',
     fields: [f('driver', 'Name of the rider', 'Sani Umar'), f('number', 'Delivery number', 'SHP-00045', 'text', true), link('Link to the delivery')], subject: '', blocks: [], text: '{{business}}: you carry delivery {{number}}. Open it here to check the goods, share your position and hand over: {{link}}' },
-  { key: 'sms.code', by: 'business', channel: 'sms', area: 'Receivers', name: 'Delivery code', when: 'The rider arrives and the receiver has to confirm.', to: 'The receiver', fields: [f('number', 'Delivery number', 'SHP-00045'), f('code', 'The code', '482913', 'text', true), f('minutes', 'Minutes the code works', '10')],
-    subject: '', blocks: [], text: 'Your delivery code for {{number}} is {{code}}. It expires in {{minutes}} minutes. Give it to the rider only when your goods are in front of you.' },
+  { key: 'sms.code', by: 'business', channel: 'sms', area: 'Receivers', name: 'Delivery code', when: 'The rider is at the door and texts the receiver their code. It is also on their delivery page.', to: 'The receiver', fields: [f('number', 'Delivery number', 'SHP-00045'), f('code', 'The code', '4829', 'text', true)],
+    subject: '', blocks: [], text: 'Your delivery code for {{number}} is {{code}}. Give it to the rider only when your goods are in front of you.' },
   { key: 'sms.no_code', by: 'business', channel: 'sms', area: 'Receivers', name: 'Delivered without the code', when: 'A delivery was closed without the code.', to: 'The receiver', fields: [f('number', 'Delivery number', 'SHP-00045', 'text', true), f('call', 'Number to call', '+234 801 000 0000', 'text', true)],
     subject: '', blocks: [], text: '{{business}}: {{number}} was marked as delivered to you without your code. If you do not have your goods, call {{call}}.' },
   { key: 'sms.invoice', by: 'business', channel: 'sms', area: 'Clients', name: 'Invoice', when: 'Somebody texts an invoice to a client, or sends it from their own WhatsApp.', to: 'The client', fields: smsFields, subject: '', blocks: [], text: '{{business}}: invoice {{number}}, {{left}} to pay by {{due}}. See it and how to pay: {{link}}' },

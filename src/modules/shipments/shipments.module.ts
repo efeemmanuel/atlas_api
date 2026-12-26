@@ -6,7 +6,7 @@ import { AccessModule } from '../access/access.module';
 import { DriversModule } from '../drivers/drivers.module';
 import { SettingsModule } from '../settings/settings.module';
 import { VehiclesModule } from '../vehicles/vehicles.module';
-import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
+import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, FailedVisit } from './shipment.entity';
 import { ShipmentsController } from './shipments.controller';
 import { NoticesModule } from '../notices/notices.module';
 import { DeliveriesService } from './deliveries.service';
@@ -14,7 +14,7 @@ import { ShipmentsService } from './shipments.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Shipment, ShipmentLine, ShipmentEvent, ShipmentReason]),
+    TypeOrmModule.forFeature([Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit]),
     AccessModule,
     NoticesModule,
     DriversModule,

@@ -12,6 +12,7 @@
  *   POST /delivery-links/:token/position          driver only, while the goods are on the road
  *   POST /delivery-links/:token/send-code
  *   POST /delivery-links/:token/receive
+ *   POST /delivery-links/:token/failed            driver only: nobody there, refused, ...
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -21,7 +22,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { AgreeDto } from '../consent/consent.dto';
-import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
+import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { PodService } from './pod.service';
 
@@ -110,9 +111,16 @@ export class DeliveryLinksController {
   @Post('send-code')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @ApiOperation({ summary: "Send the receiver a 6-digit code (15 minutes)" })
+  @ApiOperation({ summary: "Send the receiver their 4-digit code by SMS" })
   sendCode(@Param('token') token: string) {
     return this.pod.sendCode(token);
+  }
+
+  @Post('failed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "The driver was there but couldn't deliver: why, from where, and a photo" })
+  failed(@Param('token') token: string, @Body() dto: CouldNotDeliverDto) {
+    return this.pod.failed(token, dto);
   }
 
   @Post('receive')

@@ -10,7 +10,7 @@ import { Driver } from '../drivers/entities/driver.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { OrganisationSettings, UPDATE_MOMENTS } from '../settings/entities/organisation-settings.entity';
-import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
+import { FailedVisit, Shipment, ShipmentLine } from '../shipments/shipment.entity';
 import { ArrivalsService } from '../tracking/arrivals.service';
 import { TrafficService } from '../tracking/traffic.service';
 import { Route } from '../routes/route.entity';
@@ -48,7 +48,7 @@ describe('Customer updates (real database)', () => {
   const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_updates', [...ROAD_ENTITIES, Branch, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Partner, PlatformAdmin, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    db = await openTestDb('atlas_test_updates', [...ROAD_ENTITIES, Branch, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Partner, PlatformAdmin, OrganisationSettings, FailedVisit, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
     for (const name of ['Bello Riders', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -331,6 +331,33 @@ describe('Customer updates (real database)', () => {
     const at = new Date('2026-12-24T14:00:00Z');
     expect(windowOf(at, 'traffic', now)).toEqual({ from: new Date('2026-12-24T13:50:00Z'), to: new Date('2026-12-24T14:10:00Z') });
     expect(windowOf(at, 'guess', now)).toEqual({ from: new Date('2026-12-24T13:40:00Z'), to: new Date('2026-12-24T14:20:00Z') });
+  });
+
+  it("shows the receiver's code to them alone, until it is delivered, and only when the business asks for it", async () => {
+    const s = await trip(), t = (await updates.link(user() as any, s.id, 'all')).url.split('/').pop()!;
+    const { code } = await updates.page(t);
+    expect(code).toMatch(/^\d{4}$/);
+    expect((await updates.page(t)).code).toBe(code);
+    expect(await updates.pageForSender(s.id)).not.toHaveProperty('code');
+    await settings({ deliveryCode: false });
+    expect((await updates.page(t)).code).toBeNull();
+    await settings({});
+    await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+    expect((await updates.page(t)).code).toBeNull();
+  });
+
+  it('asks after a failed visit if the rider came; a no goes on the list for the office, once', async () => {
+    const s = await trip(), t = (await updates.link(user() as any, s.id, 'all')).url.split('/').pop()!;
+    await expect(updates.came(t, false)).rejects.toMatchObject({ response: { code: 'NOTHING_TO_ANSWER' } });
+    await repo(Shipment).update(s.id, { status: 'delivery_failed' });
+    expect((await updates.page(t)).visit).toBeNull();
+    await repo(FailedVisit).save({ tenantId: T, shipmentId: s.id, reason: 'Nobody was there', byRider: true, metres: 2340 });
+    expect((await updates.page(t)).visit).toMatchObject({ reason: 'Nobody was there', came: null });
+    expect((await updates.came(t, false)).visit).toMatchObject({ came: false });
+    await updates.came(t, true); // the first answer stands
+    expect(await repo(FailedVisit).findOneBy({ shipmentId: s.id })).toMatchObject({ came: false });
+    expect(await db.query(`SELECT kind, note FROM road_events WHERE shipment_id = $1`, [s.id])).toEqual([{ kind: 'never_came', note: expect.stringMatching(/^Musa said "Nobody was there" at \d\d:\d\d, 2\.3 km from the address\.$/) }]);
+    await expect(updates.came('nobody', true)).rejects.toMatchObject({ response: { code: 'TRACKING_CLOSED' } });
   });
 
   describe('are you ready?', () => {

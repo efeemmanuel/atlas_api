@@ -245,6 +245,29 @@ export class ShipmentEvent {
   occurredAt: Date;
 }
 
+/** A visit without a delivery: what the rider said, where they stood, and what the receiver says about it. Never changed, only answered. */
+@Entity('failed_visits')
+@Index(['tenantId', 'shipmentId'])
+export class FailedVisit {
+  @PrimaryGeneratedColumn('uuid') id: string;
+  @Column({ name: 'tenant_id', type: 'uuid' }) tenantId: string;
+  @Column({ name: 'shipment_id', type: 'uuid' }) shipmentId: string;
+  @Column({ name: 'driver_id', type: 'uuid', nullable: true }) driverId: string | null;
+  @Column({ length: 80 }) reason: string;
+  @Column({ type: 'varchar', length: 500, nullable: true }) note: string | null;
+  /** Said on the rider's own link, not by the office. */
+  @Column({ name: 'by_rider', default: false }) byRider: boolean;
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity }) latitude: number | null;
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity }) longitude: number | null;
+  /** Metres from the address, when both places are known. */
+  @Column({ type: 'int', nullable: true }) metres: number | null;
+  @Column({ type: 'text', nullable: true, select: false }) photo: string | null;
+  @CreateDateColumn({ name: 'at', type: 'timestamptz' }) at: Date;
+  /** "Did the rider come?", answered on the receiver's page. */
+  @Column({ type: 'boolean', nullable: true }) came: boolean | null;
+  @Column({ name: 'answered_at', type: 'timestamptz', nullable: true }) answeredAt: Date | null;
+}
+
 /** Per-business lists of delay and failure reasons (defaults created the first time). */
 @Entity('shipment_reasons')
 @Index(['tenantId', 'kind', 'name'], { unique: true })

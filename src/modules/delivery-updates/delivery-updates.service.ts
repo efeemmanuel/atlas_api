@@ -13,7 +13,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -23,7 +23,8 @@ import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment, Update
 import { TrafficService } from '../tracking/traffic.service';
 import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
-import type { Shipment } from '../shipments/shipment.entity';
+import { FailedVisit, type Shipment } from '../shipments/shipment.entity';
+import { asksCode, codeOf, proofOf } from '../pod/code';
 import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
 import { clock, dayWords, sentence, whereSentence, windowOf } from './wording';
@@ -234,7 +235,37 @@ export class DeliveryUpdatesService {
 
   async page(token: string) {
     const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
-    return this.pageOf(link?.shipmentId ?? null);
+    const page = await this.pageOf(link?.shipmentId ?? null);
+    const { shipmentId } = link!, [o] = await this.db.query(`SELECT o.settings FROM organisation_settings o JOIN shipments s ON s.tenant_id = o.tenant_id WHERE s.id = $1`, [shipmentId]);
+    const asks = asksCode(proofOf({ ...DEFAULT_OPERATIONAL_SETTINGS, ...o.settings })) && !['delivered', 'returned', 'cancelled'].includes(page.status);
+    const visit = page.status === 'delivery_failed' ? await this.lastVisit(shipmentId) : null;
+    return {
+      ...page,
+      /** Only here, never for the rider, the office or the client: what the receiver says to the rider once the goods are there. */
+      code: asks ? codeOf(this.config.get<string>('INTEGRATIONS_KEY') || this.config.get<string>('JWT_ACCESS_SECRET') || 'dev', shipmentId) : null,
+      visit: visit && { reason: visit.reason, at: visit.at, came: visit.came },
+    };
+  }
+
+  private lastVisit(shipmentId: string) {
+    return this.db.getRepository(FailedVisit).findOne({ where: { shipmentId }, order: { at: 'DESC' } });
+  }
+
+  /** The receiver's word against the rider's: a no goes to the office and the owners at once. Asked once per visit. */
+  async came(token: string, came: boolean) {
+    const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
+    const page = await this.pageOf(link?.shipmentId ?? null);
+    const visit = page.status === 'delivery_failed' ? await this.lastVisit(link!.shipmentId) : null;
+    if (!visit) throw new ConflictException({ code: 'NOTHING_TO_ANSWER', message: 'There is nothing to answer any more.' });
+    await this.db.transaction(async (m) => {
+      const { affected } = await m.update(FailedVisit, { id: visit.id, came: IsNull() }, { came, answeredAt: new Date() });
+      if (!affected || came) return;
+      const [s] = await m.query(`SELECT s.id, s.tenant_id AS "tenantId", s.vehicle_id AS "vehicleId", s.driver_id AS "driverId", split_part(coalesce(d.full_name, s.truck_driver, 'The rider'), ' ', 1) AS rider FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id WHERE s.id = $1`, [visit.shipmentId]);
+      const far = visit.metres === null ? 'without sharing the place' : visit.metres < 1000 ? `${visit.metres} m from the address` : `${Math.round(visit.metres / 100) / 10} km from the address`;
+      await roadNews(m, s, 'never_came', `${s.rider} said "${visit.reason}" at ${new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: page.business.timezone }).format(visit.at)}, ${far}.`);
+    });
+    await this.audit.record({ tenantId: visit.tenantId, actorUserId: null, action: 'shipment.receiver_said_came', entityType: 'shipment', entityId: visit.shipmentId, details: { came } });
+    return this.page(token);
   }
 
   /** The same for whoever sent it, from their own page (modules/client-links): nothing there to answer or switch off. */

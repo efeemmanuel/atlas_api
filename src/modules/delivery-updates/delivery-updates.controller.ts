@@ -15,7 +15,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { ReadyDto, RegularDto } from './ready.dto';
+import { CameDto, ReadyDto, RegularDto } from './ready.dto';
 import { DeliveryUpdatesService } from './delivery-updates.service';
 
 @ApiTags('Customer updates')
@@ -76,6 +76,13 @@ export class TrackController {
   @ApiOperation({ summary: 'Can somebody receive it: yes, another day, or another address' })
   ready(@Param('token') token: string, @Body() dto: ReadyDto) {
     return this.updates.ready(token, dto);
+  }
+
+  @Post(':token/came')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'After a failed delivery: did the rider come?' })
+  came(@Param('token') token: string, @Body() dto: CameDto) {
+    return this.updates.came(token, dto.came);
   }
 
   @Post(':token/regular')

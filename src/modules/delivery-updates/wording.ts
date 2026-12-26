@@ -39,6 +39,6 @@ export function sentence(moment: UpdateMoment, when: string) {
     case 'delivered':
       return 'It has been delivered. Thank you.';
     case 'failed':
-      return "We could not deliver it this time. We'll contact you about what happens next.";
+      return 'We could not deliver it this time. Did the rider come? Please tell us on this page.';
   }
 }

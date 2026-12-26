@@ -1,4 +1,5 @@
 /** Request DTOs for delivery links and proof of delivery. */
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -26,6 +27,11 @@ export class PodLineDto {
   @IsOptional() @IsString() @MaxLength(200) @Transform(trim)
   reason?: string;
 }
+
+/** A picture as text, made smaller on the phone first. */
+const Photo = () => applyDecorators(
+  ApiPropertyOptional({ description: 'JPG data URL (data:image/jpeg;base64,...), at most ~450 KB' }), IsOptional(), IsString(), MaxLength(620_000, { message: 'The photo is too large.' }),
+  Matches(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/, { message: 'The photo must be a JPG picture.' }));
 
 class WhereDto {
   @ApiPropertyOptional({ example: 6.5244 }) @IsOptional() @IsLatitude()
@@ -55,8 +61,14 @@ export class ReceiveDto extends WhereDto {
   @ApiPropertyOptional({ type: PaidDto, description: 'What was paid at the door, when there was something to collect' }) @IsOptional() @ValidateNested() @Type(() => PaidDto)
   paid?: PaidDto;
 
-  @ApiPropertyOptional({ example: '482913' }) @IsOptional() @IsString() @Length(6, 6) @Matches(/^\d{6}$/, { message: 'The code is 6 digits.' })
+  @ApiPropertyOptional({ example: '4829' }) @IsOptional() @Matches(/^\d{4}$/, { message: 'The code is 4 digits.' })
   code?: string;
+
+  @ApiPropertyOptional({ example: 'Their phone is off', description: 'Why there is no code; needs a photo. The office and the receiver are told.' }) @IsOptional() @IsString() @Length(3, 200) @Transform(trim)
+  noCode?: string;
+
+  @Photo()
+  photo?: string;
 
   @ApiPropertyOptional({ description: 'PNG data URL (data:image/png;base64,...), at most ~200 KB' })
   @IsOptional() @IsString() @MaxLength(280_000, { message: 'The signature image is too large.' })
@@ -65,6 +77,17 @@ export class ReceiveDto extends WhereDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
   note?: string;
+}
+
+export class CouldNotDeliverDto extends WhereDto {
+  @ApiProperty({ description: 'One of the failure reasons' }) @IsUUID()
+  reasonId: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
+  note?: string;
+
+  @Photo()
+  photo?: string;
 }
 
 export class PositionDto {

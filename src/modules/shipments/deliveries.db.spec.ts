@@ -16,7 +16,7 @@ import { DriversService } from '../drivers/drivers.service';
 import { withAssigned } from '../vehicles/assigned';
 import { withNow } from '../vehicles/on-the-road';
 import { DeliveriesService } from './deliveries.service';
-import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from './shipment.entity';
+import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, FailedVisit } from './shipment.entity';
 import { ShipmentsService } from './shipments.service';
 
 jest.setTimeout(60_000);
@@ -42,7 +42,7 @@ describe('Deliveries (real database)', () => {
   const day = (q: object = {}, access: any = ALL, scope: any = 'all') => deliveries.day(T, q as any, access, scope);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_deliveries', [SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_deliveries', [SalesInvoice, SalesInvoiceLine, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, ShipmentArrival, Branch, Driver, Vehicle, Partner, OrganisationSettings, TenantSequence]);
     await repo(OrganisationSettings).save({ tenantId: T, tradingName: 'Okoro Riders', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     IKEJA = (await repo(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' })).id;
     LEKKI = (await repo(Branch).save({ tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' })).id;

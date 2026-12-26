@@ -2,6 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
+export class CameDto {
+  @ApiProperty({ description: 'Did the rider come?' }) @IsBoolean() came: boolean;
+}
+
 export class ReadyDto {
   @ApiProperty({ enum: ['yes', 'another_day', 'wrong_address'] }) @IsIn(['yes', 'another_day', 'wrong_address']) answer: 'yes' | 'another_day' | 'wrong_address';
   @ApiPropertyOptional({ example: '2027-01-08' }) @IsOptional() @IsDateString({ strict: true }) day?: string;
