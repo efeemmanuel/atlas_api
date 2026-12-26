@@ -5,6 +5,8 @@ import { qty } from '../../common/numbers';
 export const PodErrors = {
   /** Same answer for wrong, expired and used links: never says which. */
   linkInvalid: () => new NotFoundException({ code: 'LINK_INVALID', message: 'This delivery link is not valid any more. Ask the dispatcher for a new one.' }),
+  riderNotFound: () => new NotFoundException({ code: 'DRIVER_NOT_FOUND', message: 'Rider not found.' }),
+  nothingOnRoad: () => new ConflictException({ code: 'NOTHING_ON_ROAD', message: 'Nothing of yours is on the road now.' }),
   wrongStage: (status: string) =>
     new ConflictException({ code: 'SHIPMENT_INVALID_STATUS', message: `This delivery is ${status.replace('_', ' ')}; that step isn't open now.` }),
   receiverLinkOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the rider confirms loading.' }),

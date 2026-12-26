@@ -10,14 +10,15 @@ import { SettingsModule } from '../settings/settings.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { RoadModule } from '../road/road.module';
 import { TrackingModule } from '../tracking/tracking.module';
-import { DeliveryLinksController, PodStaffController } from './pod.controller';
-import { CustodyRecord, DeliveryLink } from './pod.entity';
+import { DeliveryLinksController, PodStaffController, RiderPageController, RiderPagesController } from './pod.controller';
+import { CustodyRecord, DeliveryLink, RiderPage } from './pod.entity';
 import { PodService } from './pod.service';
+import { RiderPageService } from './rider-page.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, NoticesModule, RoadModule],
-  controllers: [PodStaffController, DeliveryLinksController],
-  providers: [PodService],
+  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord, RiderPage]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, NoticesModule, RoadModule],
+  controllers: [PodStaffController, DeliveryLinksController, RiderPagesController, RiderPageController],
+  providers: [PodService, RiderPageService],
   exports: [PodService],
 })
 export class PodModule implements OnModuleInit {

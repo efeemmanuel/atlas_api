@@ -68,6 +68,12 @@ export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
 };
 const truckWords = (s: Pick<Shipment, 'truckPlate' | 'truckDriver'>) => [s.truckPlate, s.truckDriver].filter(Boolean).join(', ');
 
+/** What a phone without network says later: so many seconds ago, but never before the goods left. The phone's own clock is not trusted. */
+export function whenItWas(s: Pick<Shipment, 'dispatchedAt'>, ago?: number): Date | undefined {
+  if (!ago) return undefined;
+  return new Date(Math.max(Date.now() - ago * 1000, s.dispatchedAt?.getTime() ?? 0));
+}
+
 @Injectable()
 export class ShipmentsService {
   constructor(
@@ -415,19 +421,19 @@ export class ShipmentsService {
     }
   }
 
-  async fail(user: AuthUser, id: string, reasonId: string | undefined, note: string | undefined, scope: BranchScope = 'all', seen?: { via: string; photo?: string; latitude?: number; longitude?: number }) {
+  async fail(user: AuthUser, id: string, reasonId: string | undefined, note: string | undefined, scope: BranchScope = 'all', seen?: { via: string; photo?: string; latitude?: number; longitude?: number; ref?: string; ago?: number }) {
     if (!reasonId) throw ShipmentErrors.failureReasonRequired();
     const reason = await this.reasonOf(user.tenantId, reasonId, ReasonKind.FAILURE);
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
       if (s.status !== S.DISPATCHED && s.status !== S.IN_TRANSIT) throw ShipmentErrors.invalidStatus(s.number, s.status, 'marked failed');
-      const from = s.status;
+      const from = s.status, at = whenItWas(s, seen?.ago);
       Object.assign(s, { status: S.DELIVERY_FAILED, failureReasonId: reason.id, failureNote: note ?? null });
       await manager.save(s);
-      await this.addEvent(manager, user, s.id, from, S.DELIVERY_FAILED, `${reason.name}${note ? `: ${note}` : ''}`, seen?.via);
+      await this.addEvent(manager, user, s.id, from, S.DELIVERY_FAILED, `${reason.name}${note ? `: ${note}` : ''}`, seen?.via, at);
       const to = s.destinationAddress, known = seen?.latitude != null && seen.longitude != null && to?.latitude != null && to.longitude != null;
       await manager.save(manager.create(FailedVisit, {
-        tenantId: user.tenantId, shipmentId: s.id, driverId: s.driverId, reason: reason.name, note: note ?? null, byRider: !!seen, latitude: seen?.latitude ?? null, longitude: seen?.longitude ?? null, photo: seen?.photo ?? null,
+        tenantId: user.tenantId, shipmentId: s.id, driverId: s.driverId, reason: reason.name, note: note ?? null, byRider: !!seen, latitude: seen?.latitude ?? null, longitude: seen?.longitude ?? null, photo: seen?.photo ?? null, ref: seen?.ref ?? null, ...(at && { at }),
         metres: known ? Math.round(kmBetween(seen.latitude!, seen.longitude!, Number(to.latitude), Number(to.longitude)) * 1000) : null,
       }));
     });
@@ -459,12 +465,12 @@ export class ShipmentsService {
     user: AuthUser,
     s: Shipment,
     given: { lineId: string; quantity: number }[] | undefined,
-    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string; note?: string; paid?: Paid },
+    opts: { delay?: ShipmentReason | null; delayNote?: string; requireDelayReason: boolean; via?: string; note?: string; paid?: Paid; /** Said later, without network: when it really happened. */ at?: Date },
   ) {
     const delay = opts.delay ?? null;
     {
       if (s.status !== S.DISPATCHED && s.status !== S.IN_TRANSIT) throw ShipmentErrors.invalidStatus(s.number, s.status, 'delivered');
-      const onTime = s.expectedDeliveryTo ? today() <= s.expectedDeliveryTo : null;
+      const onTime = s.expectedDeliveryTo ? (opts.at ? opts.at.toISOString().slice(0, 10) : today()) <= s.expectedDeliveryTo : null;
       if (opts.requireDelayReason && onTime === false && !delay && !s.delayReasonId) throw ShipmentErrors.delayReasonRequired();
 
       const lines = await this.linesOf(manager, user.tenantId, s.id);
@@ -478,10 +484,10 @@ export class ShipmentsService {
 
       await this.freeCrew(manager, user.tenantId, s);
       const from = s.status;
-      Object.assign(s, { status: S.DELIVERED, deliveredAt: new Date(), onTime, ...(delay && { delayReasonId: delay.id, delayNote: opts.delayNote ?? null }) });
+      Object.assign(s, { status: S.DELIVERED, deliveredAt: opts.at ?? new Date(), onTime, ...(delay && { delayReasonId: delay.id, delayNote: opts.delayNote ?? null }) });
       await manager.save(s);
       const lateNote = onTime === false ? `Late: ${delay?.name ?? (s.delayReasonId ? 'reason recorded earlier' : 'reason still needed')}` : undefined;
-      await this.addEvent(manager, user, s.id, from, S.DELIVERED, [opts.note, lateNote].filter(Boolean).join('. ') || undefined, opts.via);
+      await this.addEvent(manager, user, s.id, from, S.DELIVERED, [opts.note, lateNote].filter(Boolean).join('. ') || undefined, opts.via, opts.at);
     }
   }
 
@@ -597,9 +603,9 @@ export class ShipmentsService {
   }
 
   /** `via` = a delivery link id when the step came from a link rather than a signed-in user. */
-  private addEvent(manager: EntityManager, user: AuthUser, shipmentId: string, from: string | null, to: string, note?: string, via?: string) {
+  private addEvent(manager: EntityManager, user: AuthUser, shipmentId: string, from: string | null, to: string, note?: string, via?: string, at?: Date) {
     return manager.save(
-      manager.create(ShipmentEvent, { tenantId: user.tenantId, shipmentId, fromStatus: from, toStatus: to, actorType: via ? 'delivery_link' : 'user', actorId: via ?? user.userId, note: note ?? null }),
+      manager.create(ShipmentEvent, { tenantId: user.tenantId, shipmentId, fromStatus: from, toStatus: to, actorType: via ? 'delivery_link' : 'user', actorId: via ?? user.userId, note: note ?? null, ...(at && { occurredAt: at }) }),
     );
   }
 

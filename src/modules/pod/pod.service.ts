@@ -4,6 +4,7 @@
  * Staff (signed in):
  *   issueLink      a link for the driver or the receiver of one shipment; any earlier open link
  *                  of the same role is closed. The token is returned once, only its hash is kept.
+ *                  One of the business's own riders gets the address of their page (rider-page.service.ts), always the same one.
  *   proof          custody records, proof and loaded-vs-received differences
  *   correct        a correction is a new custody record linked to the one it corrects
  *
@@ -16,6 +17,8 @@
  *   failed         the driver was there but couldn't deliver: the reason, where they stood and a photo; the receiver is asked if they came
  *   receive        quantities per line (shortages need a reason) + proof as the business requires;
  *                  delivers the shipment and closes the link
+ * confirmLoading, failed and receive may come later, from a phone that had no network (`ref`, `ago`): sent twice they count once, and a code
+ * that turns out wrong then doesn't undo a delivery that happened. It counts as one without the code, which needs a photo and is told.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -35,12 +38,12 @@ import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { FailedVisit, ReasonKind, Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
-import { ShipmentsService } from '../shipments/shipments.service';
+import { ShipmentsService, whenItWas } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
-import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
+import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole, RiderPage } from './pod.entity';
 import { toCollect } from '../cash/collect';
 import { asksCode, codeOf, proofOf } from './code';
 import { PodErrors } from './pod.errors';
@@ -50,9 +53,22 @@ import { mail, text } from '../templates/mail';
 const S = ShipmentStatus;
 const CODE_TRIES = 5;
 const LOADING_OPEN = [S.ASSIGNED, S.READY, S.DISPATCHED];
+const ENDED = [S.DELIVERED, S.RETURNED, S.CANCELLED];
 const RECEIVING_OPEN = [S.DISPATCHED, S.IN_TRANSIT];
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+const WRONG_LATER = 'the code was typed without network and is wrong';
+/** On their own page a rider agrees once, not for every delivery. */
+const whoAgrees = (link: DeliveryLink) => ({ tenantId: link.tenantId, linkId: link.riderPageId ?? link.id });
+
+/** A rider's page: always the same address, until somebody renews it. */
+export async function riderPage(db: DataSource, tenantId: string, driverId: string): Promise<RiderPage> {
+  const pages = db.getRepository(RiderPage);
+  await pages.createQueryBuilder().insert().values({ tenantId, driverId, token: newPageToken() }).orIgnore().execute();
+  return pages.findOneByOrFail({ tenantId, driverId });
+}
+export const newPageToken = () => randomBytes(24).toString('base64url');
 
 @Injectable()
 export class PodService {
@@ -83,16 +99,18 @@ export class PodService {
     const open = role === LinkRole.DRIVER ? [...LOADING_OPEN, S.IN_TRANSIT] : RECEIVING_OPEN;
     if (!open.includes(shipment.status)) throw ShipmentErrors.invalidStatus(shipment.number, shipment.status, `given a ${role} link`);
     const hours = (await this.settings.getOperational(user.tenantId)).deliveryLinkHours;
-    const token = randomBytes(32).toString('base64url');
+    const page = role === LinkRole.DRIVER && shipment.driverId ? await riderPage(this.dataSource, user.tenantId, shipment.driverId) : null;
+    const token = page ? `${page.token}.${shipmentId}` : randomBytes(32).toString('base64url');
     const link = await this.dataSource.transaction(async (manager) => {
       await manager.update(DeliveryLink, { tenantId: user.tenantId, shipmentId, role, usedAt: IsNull() }, { usedAt: new Date() });
+      const old = page && (await manager.findOneBy(DeliveryLink, { tokenHash: sha256(token) }));
       return manager.save(
-        manager.create(DeliveryLink, { tenantId: user.tenantId, shipmentId, role, tokenHash: sha256(token), expiresAt: new Date(Date.now() + hours * 3600_000), createdBy: user.userId }),
+        manager.create(DeliveryLink, { ...old, tenantId: user.tenantId, shipmentId, role, tokenHash: sha256(token), riderPageId: page?.id ?? null, usedAt: null, codeAttempts: 0, expiresAt: new Date(Date.now() + hours * 3600_000), createdBy: user.userId }),
       );
     });
     await this.record(user.tenantId, user.userId, 'delivery_link.issued', shipmentId, { role, linkId: link.id });
     const base = this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001';
-    const url = `${base}/d/${token}`;
+    const url = page ? `${base}/r/${page.token}` : `${base}/d/${token}`;
     return { linkId: link.id, role, token, url, expiresAt: link.expiresAt, sent: send && role === LinkRole.DRIVER ? await this.sendLink(shipment, url, send) : null };
   }
 
@@ -154,7 +172,10 @@ export class PodService {
 
   /** What the link holder sees: the shipment, where it goes, what's on it. Nothing else. */
   async open(token: string) {
-    const link = await this.findLink(this.links.manager, token);
+    return this.view(await this.findLink(this.links.manager, token));
+  }
+
+  async view(link: DeliveryLink) {
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     const ops = await this.settings.getOperational(link.tenantId);
     const organisation = await this.settings.getOrganisation(link.tenantId);
@@ -166,6 +187,9 @@ export class PodService {
         status: shipment.status,
         destinationAddress: shipment.destinationAddress,
         receiverName: shipment.receiverName,
+        /** To call them from the road; gone once it is done. */
+        receiverPhone: link.role === LinkRole.DRIVER && !ENDED.includes(shipment.status) ? shipment.receiverPhone : null,
+        note: link.role === LinkRole.DRIVER ? shipment.note : null,
         expectedDeliveryFrom: shipment.expectedDeliveryFrom,
         expectedDeliveryTo: shipment.expectedDeliveryTo,
       },
@@ -181,11 +205,35 @@ export class PodService {
       /** Atlas wants to know why the vehicle stopped, or left the planned road. */
       ask: link.role === LinkRole.DRIVER ? await this.road.ask(link.tenantId, shipment.id) : null,
       /** What the driver still has to agree to before sharing a position. */
-      consent: link.role === LinkRole.DRIVER ? await toAgree(this.dataSource, { tenantId: link.tenantId, linkId: link.id }, 'location') : null,
+      consent: link.role === LinkRole.DRIVER ? await toAgree(this.dataSource, whoAgrees(link), 'location') : null,
     };
   }
 
-  async confirmLoading(token: string, dto: ConfirmLoadingDto) {
+  /** Sent before, and only the answer got lost on the way? Then say it again instead of doing it twice. */
+  private async once<R>(token: string, ref: string | undefined, before: (link: DeliveryLink) => Promise<R | null>, go: () => Promise<R>): Promise<R> {
+    const seen = async () => {
+      const link = ref ? await this.links.findOneBy({ tokenHash: sha256(token) }) : null;
+      return link && before(link);
+    };
+    const was = await seen();
+    if (was) return was;
+    try {
+      return await go();
+    } catch (e) {
+      const now = await seen(); // the two arrived together
+      if (now) return now;
+      throw e;
+    }
+  }
+  private recordOf = (link: DeliveryLink, ref: string, kind: CustodyKind) => this.custody.findOneBy({ tenantId: link.tenantId, shipmentId: link.shipmentId, ref, kind });
+
+  confirmLoading(token: string, dto: ConfirmLoadingDto): Promise<{ confirmed: true; lines: CustodyLine[] }> {
+    return this.once(token, dto.ref, async (link) => {
+      const r = await this.recordOf(link, dto.ref!, CustodyKind.LOADING_CONFIRMED);
+      return r && { confirmed: true as const, lines: r.lines };
+    }, () => this.loadingNow(token, dto));
+  }
+  private async loadingNow(token: string, dto: ConfirmLoadingDto) {
     const { link, shipment, lines } = await this.dataSource.transaction(async (manager) => {
       const link = await this.findLink(manager, token, true);
       if (link.role !== LinkRole.DRIVER) throw PodErrors.receiverLinkOnly();
@@ -199,19 +247,19 @@ export class PodService {
         quantity: given.get(r.id)?.quantity ?? r.quantityLoaded ?? r.quantityPlanned,
         reason: given.get(r.id)?.reason ?? null,
       }));
-      const record = await manager.save(manager.create(CustodyRecord, { ...this.base(link, shipment), kind: CustodyKind.LOADING_CONFIRMED, lines, note: dto.note ?? null, latitude: dto.latitude ?? null, longitude: dto.longitude ?? null }));
+      const record = await manager.save(manager.create(CustodyRecord, { ...this.base(link, shipment), kind: CustodyKind.LOADING_CONFIRMED, lines, ref: dto.ref ?? null, happenedAt: dto.ago ? new Date(Date.now() - dto.ago * 1000) : null, note: dto.note ?? null, latitude: dto.latitude ?? null, longitude: dto.longitude ?? null }));
       await this.chain.append(manager, link.tenantId, 'custody_record', record);
       return { link, shipment, lines };
     });
     await this.record(link.tenantId, null, 'custody.loading_confirmed', shipment.id, { linkId: link.id, lines });
-    return { confirmed: true, lines };
+    return { confirmed: true as const, lines };
   }
 
   async agree(token: string, version: number) {
     const link = await this.findLink(this.links.manager, token);
     if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
     const [who] = await this.dataSource.query(`SELECT coalesce(d.full_name, s.truck_driver) AS name FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id WHERE s.id = $1 AND s.tenant_id = $2`, [link.shipmentId, link.tenantId]);
-    await agree(this.dataSource, { tenantId: link.tenantId, linkId: link.id, name: who?.name ?? 'The rider' }, 'location', version);
+    await agree(this.dataSource, { ...whoAgrees(link), name: who?.name ?? 'The rider' }, 'location', version);
     return { agreed: true };
   }
 
@@ -222,7 +270,7 @@ export class PodService {
     const shipment = await manager.findOneBy(Shipment, { id: link.shipmentId, tenantId: link.tenantId });
     if (!shipment) throw PodErrors.linkInvalid();
     if (!ON_ROAD.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
-    await assertAgreed(manager, { tenantId: link.tenantId, linkId: link.id }, 'location');
+    await assertAgreed(manager, whoAgrees(link), 'location');
     await this.tracking.record(manager, shipment, dto);
     // A long trip mustn't outlive its link: while the driver uses it on the road, it stays open.
     const hours = (await this.settings.getOperational(link.tenantId)).deliveryLinkHours;
@@ -262,24 +310,36 @@ export class PodService {
   }
 
   /** Nobody there, refused, a wrong address. The place is sent on purpose by this press, like an SOS, so it needs no consent to share a position. */
-  async failed(token: string, dto: CouldNotDeliverDto) {
+  failed(token: string, dto: CouldNotDeliverDto): Promise<{ failed: true; number: string }> {
+    return this.once(token, dto.ref, async (link) => {
+      const seen = await this.dataSource.getRepository(FailedVisit).existsBy({ tenantId: link.tenantId, shipmentId: link.shipmentId, ref: dto.ref! });
+      return seen ? { failed: true as const, number: (await this.shipments.get(link.tenantId, link.shipmentId)).number } : null;
+    }, () => this.failedNow(token, dto));
+  }
+  private async failedNow(token: string, dto: CouldNotDeliverDto) {
     const link = await this.findLink(this.links.manager, token);
     if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
-    const s = await this.shipments.fail({ tenantId: link.tenantId, userId: null as unknown as string, email: '' }, link.shipmentId, dto.reasonId, dto.note || undefined, 'all', { via: link.id, photo: dto.photo, latitude: dto.latitude, longitude: dto.longitude });
-    return { failed: true, number: s.number };
+    const s = await this.shipments.fail({ tenantId: link.tenantId, userId: null as unknown as string, email: '' }, link.shipmentId, dto.reasonId, dto.note || undefined, 'all', { via: link.id, photo: dto.photo, latitude: dto.latitude, longitude: dto.longitude, ref: dto.ref, ago: dto.ago });
+    return { failed: true as const, number: s.number };
   }
 
   /** A delivery was closed without the code: the customer and the owners hear it, so a wrong one comes out. */
   async deliveredWithoutCode(tenantId: string, shipmentId: string, by: string | null, reason: string): Promise<void> {
     const shipment = await this.shipments.get(tenantId, shipmentId);
     const [who] = await this.dataSource.query(`SELECT o.contact_phone AS phone, (SELECT full_name FROM users WHERE id = $2::uuid) AS by FROM organisation_settings o WHERE o.tenant_id = $1`, [tenantId, by]);
-    await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: by ? `By ${who?.by ?? 'somebody from Atlas'}: ${reason}` : `The rider took a photo instead: ${reason}`, href: `/shipments/${shipmentId}`, email: true });
+    await this.notices.tell(tenantId, (await ownersOf(this.dataSource, tenantId)).filter((x) => x !== by), { title: `${shipment.number} was delivered without the code`, detail: by ? `By ${who?.by ?? 'somebody from Atlas'}: ${reason}` : `The rider took a photo. ${reason}`, href: `/shipments/${shipmentId}`, email: true });
     const to = shipment.receiverPhone;
     if (to) await this.messaging.sms(tenantId, to, await text(this.dataSource, tenantId, 'sms.no_code', { number: shipment.number, call: who?.phone ?? 'us' }));
   }
 
   /** The receiver's confirmation: quantities, proof, and the shipment is delivered. */
-  async receive(token: string, dto: ReceiveDto) {
+  receive(token: string, dto: ReceiveDto): Promise<{ delivered: true; number: string; proof: string; shortages: number }> {
+    return this.once(token, dto.ref, async (link) => {
+      const r = await this.recordOf(link, dto.ref!, CustodyKind.DELIVERED);
+      return r && { delivered: true as const, number: (await this.shipments.get(link.tenantId, link.shipmentId)).number, proof: r.proofMethod ?? 'none', shortages: r.lines.filter((l) => l.reason).length };
+    }, () => this.receiveNow(token, dto));
+  }
+  private async receiveNow(token: string, dto: ReceiveDto) {
     const ops0 = await this.linkSettings(token);
     let wrongCode: Error | null = null;
     const result = await this.dataSource.transaction(async (manager) => {
@@ -302,14 +362,17 @@ export class PodService {
 
       // Proof, as the business requires.
       const asked = proofOf(ops0), photo = asksCode(asked) && !!dto.noCode;
-      const method = photo ? 'photo' : asked;
+      let method: string = photo ? 'photo' : asked;
       if (photo && !dto.photo) throw PodErrors.photoRequired();
       if (asked === 'signature' || asked === 'both') {
         if (!dto.receiverName || !dto.signature) throw PodErrors.signatureRequired();
       }
       if (asksCode(asked) && !photo) {
         const problem = checkCode(link, this.codeOf(shipment.id), dto.code);
-        if (problem) {
+        if (problem && dto.ago && dto.code && dto.photo) {
+          // Said without network, so nobody could check it then. The goods are gone: it is written down as it is, and told.
+          method = 'wrong_code';
+        } else if (problem) {
           if (problem.countsAsTry) {
             // Save the failed try outside this transaction (which is about to roll back).
             wrongCode = problem.error;
@@ -319,8 +382,10 @@ export class PodService {
         }
       }
 
+      const at = whenItWas(shipment, dto.ago);
+      const without = method === 'wrong_code' ? WRONG_LATER : photo ? dto.noCode : undefined;
       const actor: AuthUser = { tenantId: link.tenantId, userId: null as unknown as string, email: '' };
-      await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id, paid: dto.paid, ...(photo && { note: `Without the code: ${dto.noCode}` }) });
+      await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id, paid: dto.paid, at, ...(without && { note: `Without the code: ${without}` }) });
       const delivered = await manager.save(
         manager.create(CustodyRecord, {
           ...this.base(link, shipment),
@@ -330,7 +395,9 @@ export class PodService {
           proofMethod: method,
           signature: dto.signature ?? null,
           photo: dto.photo ?? null,
-          note: [dto.noCode && `No code: ${dto.noCode}`, dto.note].filter(Boolean).join('. ') || null,
+          ref: dto.ref ?? null,
+          happenedAt: at ?? null,
+          note: [without && `No code: ${without}`, dto.note].filter(Boolean).join('. ') || null,
           latitude: dto.latitude ?? null,
           longitude: dto.longitude ?? null,
         }),
@@ -339,30 +406,46 @@ export class PodService {
       // The delivery is done: close every open link for this shipment.
       await manager.update(DeliveryLink, { tenantId: link.tenantId, shipmentId: shipment.id, usedAt: IsNull() }, { usedAt: new Date() });
       const shortLines = rows.map((r, i) => ({ lineNumber: r.lineNumber, loaded: r.quantityLoaded ?? 0, received: lines[i].quantity, reason: lines[i].reason }));
-      return { link, shipment, lines, method, shortLines };
+      return { link, shipment, lines, method, without, shortLines };
     });
 
     if (!result) {
       await this.links.increment({ tokenHash: sha256(token) }, 'codeAttempts', 1);
       throw wrongCode!;
     }
-    if (result.method === 'photo') await this.jobs.add('pod.no_code', { tenantId: result.link.tenantId, shipmentId: result.shipment.id, by: null, reason: dto.noCode }, { tenantId: result.link.tenantId });
+    if (result.without) await this.jobs.add('pod.no_code', { tenantId: result.link.tenantId, shipmentId: result.shipment.id, by: null, reason: result.without }, { tenantId: result.link.tenantId });
     const shortages = result.lines.filter((l) => l.reason);
     await this.alerts.raiseShortage(result.link.tenantId, { shipmentId: result.shipment.id, number: result.shipment.number, branchId: result.shipment.branchId }, result.shortLines);
     await this.record(result.link.tenantId, null, 'shipment.delivered_with_proof', result.shipment.id, { linkId: result.link.id, method: result.method, shortages: shortages.length });
-    return { delivered: true, number: result.shipment.number, proof: result.method, shortages: shortages.length };
+    return { delivered: true as const, number: result.shipment.number, proof: result.method, shortages: shortages.length };
   }
 
   // ================================================================ helpers
 
   /** Wrong, expired and used links all get the same answer. */
   private async findLink(manager: EntityManager, token: string, lock = false) {
+    const [page, shipmentId] = (token ?? '').split('.');
+    if (shipmentId) await this.fromPage(manager, page, shipmentId, token);
     const link = await manager.findOne(DeliveryLink, {
       where: { tokenHash: sha256(token ?? ''), usedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       ...(lock && { lock: { mode: 'pessimistic_write' as const } }),
     });
     if (!link) throw PodErrors.linkInvalid();
     return link;
+  }
+
+  /** A delivery on a rider's page has a link of its own from the first time it is used, for as long as it is theirs and not finished. */
+  private async fromPage(manager: EntityManager, page: string, shipmentId: string, token: string) {
+    const [x] = await manager.query(
+      `SELECT p.id, p.tenant_id AS "tenantId", s.status FROM rider_pages p JOIN shipments s ON s.tenant_id = p.tenant_id AND s.driver_id = p.driver_id AND s.id::text = $2 WHERE p.token = $1`, [page, shipmentId]);
+    if (!x) throw PodErrors.linkInvalid();
+    if (ENDED.includes(x.status)) return;
+    const hours = (await this.settings.getOperational(x.tenantId)).deliveryLinkHours;
+    // Closed by the office making another link: that is also how it gives new tries for the code.
+    await manager.query(
+      `INSERT INTO delivery_links (tenant_id, shipment_id, role, token_hash, rider_page_id, expires_at) VALUES ($1, $2, 'driver', $3, $4, now() + $5 * interval '1 hour')
+       ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at, used_at = NULL, code_attempts = CASE WHEN delivery_links.used_at IS NULL THEN delivery_links.code_attempts ELSE 0 END
+        WHERE delivery_links.used_at IS NOT NULL OR delivery_links.expires_at < now() + $5 * interval '30 minutes'`, [x.tenantId, shipmentId, sha256(token), x.id, hours]);
   }
 
   private async linkSettings(token: string) {

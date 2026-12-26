@@ -263,6 +263,8 @@ export class FailedVisit {
   @Column({ type: 'int', nullable: true }) metres: number | null;
   @Column({ type: 'text', nullable: true, select: false }) photo: string | null;
   @CreateDateColumn({ name: 'at', type: 'timestamptz' }) at: Date;
+  /** The phone's own number for it: the same answer sent twice is kept once. */
+  @Index({ unique: true }) @Column({ type: 'uuid', nullable: true }) ref: string | null;
   /** "Did the rider come?", answered on the receiver's page. */
   @Column({ type: 'boolean', nullable: true }) came: boolean | null;
   @Column({ name: 'answered_at', type: 'timestamptz', nullable: true }) answeredAt: Date | null;

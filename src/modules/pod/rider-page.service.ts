@@ -1,0 +1,95 @@
+/**
+ * RiderPageService: one page for a rider, without a sign-in, with everything they carry. It is what their phone keeps for when there is no network.
+ *   link / renew   the office gives a rider their page, or changes its address
+ *   page           what they carry, in the order of their route; what is done today; the cash they hold
+ *   agree          once for all of it
+ *   position       one reading of the phone counts for every delivery on the road
+ */
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
+import { AuditService } from '../../common/audit/audit.service';
+import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { BranchScope } from '../access/access.service';
+import { agree, toAgree } from '../consent/consent';
+import { PositionDto } from './dto/pod.dto';
+import { RiderPage } from './pod.entity';
+import { PodErrors } from './pod.errors';
+import { newPageToken, PodService, riderPage } from './pod.service';
+
+const TOKEN = /^[\w-]{32}$/;
+const MOST = 60;
+
+interface Rider { id: string; tenantId: string; driverId: string; name: string; business: string; logoUrl: string | null; phone: string | null; country: string; currency: string }
+
+@Injectable()
+export class RiderPageService {
+  constructor(private readonly db: DataSource, private readonly pod: PodService, private readonly config: ConfigService, private readonly audit: AuditService) {}
+
+  private async driver(user: AuthUser, id: string, scope: BranchScope) {
+    const [d] = await this.db.query(`SELECT full_name AS name, branch_id AS "branchId", status FROM drivers WHERE tenant_id = $1 AND id = $2`, [user.tenantId, id]);
+    if (!d || d.status === 'inactive' || (scope !== 'all' && !scope.includes(d.branchId))) throw PodErrors.riderNotFound();
+    return d as { name: string };
+  }
+  private url(token: string) {
+    return { url: `${(this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001').replace(/\/$/, '')}/r/${token}` };
+  }
+
+  async link(user: AuthUser, driverId: string, scope: BranchScope) {
+    await this.driver(user, driverId, scope);
+    return this.url((await riderPage(this.db, user.tenantId, driverId)).token);
+  }
+
+  /** The old address stops working at once, with every delivery opened from it. */
+  async renew(user: AuthUser, driverId: string, scope: BranchScope) {
+    const d = await this.driver(user, driverId, scope), token = newPageToken();
+    const { affected } = await this.db.getRepository(RiderPage).update({ tenantId: user.tenantId, driverId }, { token });
+    if (!affected) return this.link(user, driverId, scope);
+    await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'rider_page.renewed', entityType: 'driver', entityId: driverId, details: { name: d.name } });
+    return this.url(token);
+  }
+
+  private async rider(token: string): Promise<Rider> {
+    const [x] = TOKEN.test(token) ? await this.db.query(
+      `SELECT p.id, p.tenant_id AS "tenantId", p.driver_id AS "driverId", d.full_name AS name, coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.contact_phone AS phone, o.country, o.currency
+         FROM rider_pages p JOIN drivers d ON d.id = p.driver_id AND d.tenant_id = p.tenant_id AND d.status <> 'inactive'
+         JOIN tenants t ON t.id = p.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = p.tenant_id WHERE p.token = $1`, [token]) : [];
+    if (!x) throw PodErrors.linkInvalid();
+    return x;
+  }
+
+  async page(token: string) {
+    const r = await this.rider(token), mine = [r.tenantId, r.driverId];
+    const open: { id: string }[] = await this.db.query(
+      `SELECT s.id FROM shipments s LEFT JOIN routes ro ON ro.id = s.route_id AND ro.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
+        ORDER BY ro.day NULLS LAST, ro.leaves_at, s.route_stop, s.expected_delivery_to NULLS LAST, s.created_at LIMIT ${MOST}`, mine);
+    const [done, [held], consent] = await Promise.all([
+      this.db.query(
+        `SELECT s.number, s.receiver_name AS receiver, s.delivered_at AS at FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
+          WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status = 'delivered' AND (s.delivered_at AT TIME ZONE o.timezone)::date = (now() AT TIME ZONE o.timezone)::date ORDER BY s.delivered_at DESC`, mine),
+      this.db.query(`SELECT coalesce(sum(collected), 0)::float8 AS cash FROM cash_collections WHERE tenant_id = $1 AND driver_id = $2 AND status = 'driver' AND method = 'cash'`, mine),
+      toAgree(this.db, { tenantId: r.tenantId, linkId: r.id }, 'location'),
+    ]);
+    const deliveries: ({ key: string } & Awaited<ReturnType<PodService['open']>>)[] = [];
+    for (const { id } of open) deliveries.push({ key: `${token}.${id}`, ...(await this.pod.open(`${token}.${id}`)) });
+    return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, deliveries, done };
+  }
+
+  async agree(token: string, version: number) {
+    const r = await this.rider(token);
+    await agree(this.db, { tenantId: r.tenantId, linkId: r.id, name: r.name }, 'location', version);
+    return { agreed: true };
+  }
+
+  async position(token: string, dto: PositionDto) {
+    const r = await this.rider(token);
+    const rows: { id: string }[] = await this.db.query(`SELECT id FROM shipments WHERE tenant_id = $1 AND driver_id = $2 AND status IN ('dispatched','in_transit','delivery_failed') ORDER BY dispatched_at LIMIT ${MOST}`, [r.tenantId, r.driverId]);
+    if (!rows.length) throw PodErrors.nothingOnRoad();
+    let ask: ({ key: string } & NonNullable<Awaited<ReturnType<PodService['position']>>['ask']>) | null = null;
+    for (const { id } of rows) {
+      const key = `${token}.${id}`, got = await this.pod.position(key, dto);
+      if (!ask && got.ask) ask = { key, ...got.ask };
+    }
+    return { saved: true, ask };
+  }
+}

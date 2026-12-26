@@ -23,7 +23,7 @@ import { ChainLink } from '../custody/chain.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from '../tracking/position.entity';
 import { TrackingService } from '../tracking/tracking.service';
 import { Consent, CONSENT_ENTITIES } from '../consent/consent.entity';
-import { CustodyRecord, DeliveryLink, LinkRole } from './pod.entity';
+import { CustodyRecord, DeliveryLink, LinkRole, RiderPage } from './pod.entity';
 import { PodService } from './pod.service';
 
 jest.setTimeout(60_000);
@@ -46,7 +46,7 @@ describe('Proof of delivery (real database)', () => {
   const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_pod', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
+    db = await openTestDb('atlas_test_pod', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
     ]);
     await db.query('CREATE TABLE IF NOT EXISTS drivers (id uuid, tenant_id uuid, full_name text)');
     // The dev log line is how the code reaches the tests (no SMS yet).
@@ -235,7 +235,7 @@ describe('Proof of delivery (real database)', () => {
     await pod.agree(driver.token, consent!.version);
     await pod.agree(driver.token, consent!.version);
     expect((await pod.open(driver.token)).consent).toBeNull();
-    expect(await db.getRepository(Consent).findBy({ linkId: driver.linkId })).toEqual([expect.objectContaining({ tenantId: T, kind: 'location', version: 0, userId: null })]);
+    expect(await db.getRepository(Consent).findBy({ tenantId: T })).toEqual([expect.objectContaining({ tenantId: T, kind: 'location', version: 0, userId: null })]);
     await pod.position(driver.token, { latitude: 6.5, longitude: 3.4, accuracy: 11.6 });
     await pod.position(driver.token, { latitude: 6.6, longitude: 3.5 });
     const rows = await db.getRepository(VehiclePosition).findBy({ shipmentId: shipment.id });

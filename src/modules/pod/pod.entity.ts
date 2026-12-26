@@ -3,9 +3,11 @@
  *
  * A delivery link opens one shipment for a driver or receiver without a login. Only a hash of its
  * token is stored. The receiver's code is worked out (code.ts), never stored; the link counts the wrong tries.
+ * rider_pages: one address per rider (/r/<token>) with everything they carry; each delivery on it is opened with "<token>.<delivery id>".
  * Custody records are the handovers (loading confirmed, delivered, corrections): never edited or deleted.
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../../common/numbers';
 
 export enum LinkRole {
@@ -48,11 +50,22 @@ export class DeliveryLink {
   @Column({ name: 'code_attempts', type: 'int', default: 0 })
   codeAttempts: number;
 
+  /** Opened from the rider's own page: what they agreed to there counts here. */
+  @Column({ name: 'rider_page_id', type: 'uuid', nullable: true })
+  riderPageId: string | null;
+
   @Column({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
+}
+
+/** Whoever has the address sees what this rider carries, so it can be renewed. */
+@Entity('rider_pages')
+export class RiderPage extends TenantBaseEntity {
+  @Index({ unique: true }) @Column({ name: 'driver_id', type: 'uuid' }) driverId: string;
+  @Index({ unique: true }) @Column({ length: 43 }) token: string;
 }
 
 export interface CustodyLine {
@@ -92,7 +105,7 @@ export class CustodyRecord {
   @Column({ name: 'receiver_name', type: 'varchar', length: 150, nullable: true })
   receiverName: string | null;
 
-  /** code / signature / both / photo (no code) / none */
+  /** code / signature / both / photo (no code) / wrong_code (typed without network, and wrong) / none */
   @Column({ name: 'proof_method', type: 'varchar', length: 20, nullable: true })
   proofMethod: string | null;
 
@@ -116,6 +129,15 @@ export class CustodyRecord {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   note: string | null;
+
+  /** The phone's own number for it: the same answer sent twice is kept once. */
+  @Index({ unique: true })
+  @Column({ type: 'uuid', nullable: true })
+  ref: string | null;
+
+  /** When it really happened, if the phone had no network and sent it later. */
+  @Column({ name: 'happened_at', type: 'timestamptz', nullable: true })
+  happenedAt: Date | null;
 
   @CreateDateColumn({ name: 'recorded_at', type: 'timestamptz' })
   recordedAt: Date;

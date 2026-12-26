@@ -24,7 +24,7 @@ export class Integration extends TenantBaseEntity {
   @Column({ type: 'enum', enum: IntegrationKind })
   kind: IntegrationKind;
 
-  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary, anthropic, openai, gemini */
+  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary */
   @Column({ length: 30 })
   provider: string;
 

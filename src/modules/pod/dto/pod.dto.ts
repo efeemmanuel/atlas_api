@@ -2,7 +2,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -41,7 +41,16 @@ class WhereDto {
   longitude?: number;
 }
 
-export class ConfirmLoadingDto extends WhereDto {
+/** What a phone may have kept while there was no network. */
+class KeptDto extends WhereDto {
+  @ApiPropertyOptional({ description: "The phone's own number for this answer: sent twice, it counts once" }) @IsOptional() @IsUUID()
+  ref?: string;
+
+  @ApiPropertyOptional({ description: 'It was kept without network and happened so many seconds ago (at most a week)' }) @IsOptional() @IsInt() @Min(0) @Max(604_800)
+  ago?: number;
+}
+
+export class ConfirmLoadingDto extends KeptDto {
   @ApiPropertyOptional({ type: [PodLineDto], description: 'Lines left out are confirmed as planned/loaded' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PodLineDto)
   lines?: PodLineDto[];
@@ -50,7 +59,7 @@ export class ConfirmLoadingDto extends WhereDto {
   note?: string;
 }
 
-export class ReceiveDto extends WhereDto {
+export class ReceiveDto extends KeptDto {
   @ApiPropertyOptional({ type: [PodLineDto], description: 'Lines left out are received in full' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PodLineDto)
   lines?: PodLineDto[];
@@ -79,7 +88,7 @@ export class ReceiveDto extends WhereDto {
   note?: string;
 }
 
-export class CouldNotDeliverDto extends WhereDto {
+export class CouldNotDeliverDto extends KeptDto {
   @ApiProperty({ description: 'One of the failure reasons' }) @IsUUID()
   reasonId: string;
 
