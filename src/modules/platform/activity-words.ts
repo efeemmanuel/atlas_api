@@ -98,6 +98,7 @@ const DID: Record<string, string> = {
   'route.cancelled': 'cancelled the route {it}',
   'route.sent': 'sent out the route {it}',
   'shipment.delivered_without_code': 'marked {it} as delivered without the code',
+  'delivery_code.locked': 'typed 5 wrong codes for {it}, so the code no longer works',
   'rider_page.renewed': 'gave {it} a new address for their page',
   'assistant.asked': 'asked Atlas a question',
   'shipment.client_told': 'sent the client of {it} their page',

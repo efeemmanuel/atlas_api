@@ -13,7 +13,7 @@
  *   confirmLoading driver confirms loaded quantities (custody record)
  *   agree          the driver ticks that sharing their position is fine; without it none is taken
  *   position       where the driver's phone is, while the goods are on the road
- *   sendCode       the 4-digit code again, to the client (who passes it on) or, when they are told directly, to the receiver (5 wrong tries per link; logged in dev when no SMS provider)
+ *   sendCode       the 4-digit code again, to the client (who passes it on) or, when they are told directly, to the receiver (5 wrong tries per delivery, whatever link; logged in dev when no SMS provider)
  *   failed         the driver was there but couldn't deliver: the reason, where they stood and a photo; the receiver is asked if they came
  *   receive        quantities per line (shortages need a reason) + proof as the business requires;
  *                  delivers the shipment and closes the link
@@ -109,7 +109,7 @@ export class PodService {
       await manager.update(DeliveryLink, { tenantId: user.tenantId, shipmentId, role, usedAt: IsNull() }, { usedAt: new Date() });
       const old = page && (await manager.findOneBy(DeliveryLink, { tokenHash: sha256(token) }));
       return manager.save(
-        manager.create(DeliveryLink, { ...old, tenantId: user.tenantId, shipmentId, role, tokenHash: sha256(token), riderPageId: page?.id ?? null, usedAt: null, codeAttempts: 0, expiresAt: new Date(Date.now() + hours * 3600_000), createdBy: user.userId }),
+        manager.create(DeliveryLink, { ...old, tenantId: user.tenantId, shipmentId, role, tokenHash: sha256(token), riderPageId: page?.id ?? null, usedAt: null, expiresAt: new Date(Date.now() + hours * 3600_000), createdBy: user.userId }),
       );
     });
     await this.record(user.tenantId, user.userId, 'delivery_link.issued', shipmentId, { role, linkId: link.id });
@@ -204,6 +204,8 @@ export class PodService {
       proof: { required: proofOf(ops) !== 'none', method: proofOf(ops), photo: link.role === LinkRole.DRIVER && !!ops.photoAlways },
       /** Who has the code and can be sent it again: the client, or the receiver. */
       codeWith: toldTo(ops),
+      /** Too many wrong codes: only a photo and the place finish it now. */
+      codeLocked: asksCode(proofOf(ops)) && (await this.wrongTries(this.links.manager, link)) >= CODE_TRIES,
       /** What to choose from when it can't be delivered. */
       failures: link.role === LinkRole.DRIVER ? (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name })) : [],
       /** What the receiver still has to pay here. */
@@ -309,7 +311,8 @@ export class PodService {
     const link = await this.findLink(this.links.manager, token);
     const shipment = await this.shipments.get(link.tenantId, link.shipmentId);
     if (!RECEIVING_OPEN.includes(shipment.status)) throw PodErrors.wrongStage(shipment.status);
-    const code = this.codeOf(shipment.id);
+    if ((await this.wrongTries(this.links.manager, link)) >= CODE_TRIES) throw PodErrors.codeAttemptsExceeded();
+    const code = codeOf(this.config, shipment.id);
     if (toldTo(await this.settings.getOperational(link.tenantId)) === 'client') {
       const sent = await this.toClient(shipment, 'code', { number: shipment.number, code });
       if (!sent && this.config.get('NODE_ENV') !== 'production') this.logger.warn(`[DEV ONLY] Delivery code for ${shipment.number}, to the client: ${code}`);
@@ -334,8 +337,15 @@ export class PodService {
     return sent.some((r) => r?.sent);
   }
 
-  private codeOf(shipmentId: string) {
-    return codeOf(this.config.get<string>('INTEGRATIONS_KEY') || this.config.get<string>('JWT_ACCESS_SECRET') || 'dev', shipmentId);
+  /** Wrong codes for this delivery through all its links, old ones too: a new link gives no new tries. */
+  private async wrongTries(manager: EntityManager, link: DeliveryLink): Promise<number> {
+    return (await manager.sum(DeliveryLink, 'codeAttempts', { tenantId: link.tenantId, shipmentId: link.shipmentId })) ?? 0;
+  }
+
+  /** Five wrong codes: the owners hear it now, not only when it is delivered. */
+  async codeLocked(tenantId: string, shipmentId: string): Promise<void> {
+    const { number } = await this.shipments.get(tenantId, shipmentId);
+    await this.notices.tell(tenantId, await ownersOf(this.dataSource, tenantId), { title: `${number}: ${CODE_TRIES} wrong codes`, detail: 'The code no longer works for this delivery. The rider can finish it only with a photo and the place, or the office can. Call the client to hear if the goods really arrived.', href: `/shipments/${shipmentId}`, email: true });
   }
 
   /** Nobody there, refused, a wrong address. The place is sent on purpose by this press, like an SOS, so it needs no consent to share a position. */
@@ -371,7 +381,7 @@ export class PodService {
   }
   private async receiveNow(token: string, dto: ReceiveDto) {
     const ops0 = await this.linkSettings(token);
-    let wrongCode: Error | null = null;
+    let wrongCode: Error | null = null, locked = null as Shipment | null;
     const result = await this.dataSource.transaction(async (manager) => {
       const link = await this.findLink(manager, token, true);
       const shipment = await this.lockShipment(manager, link);
@@ -396,17 +406,23 @@ export class PodService {
       if (photo && !dto.photo) throw PodErrors.photoRequired();
       // What waited on a phone without network was done before anybody could ask for it.
       if (ops0.photoAlways && link.role === LinkRole.DRIVER && !dto.photo && !dto.ago) throw PodErrors.photoAlways();
+      const tries = asksCode(asked) ? await this.wrongTries(manager, link) : 0; // the delivery is locked, so two guesses at once are counted one after the other
+      // An answer that waited without network can't go back for its place any more.
+      if (photo && tries >= CODE_TRIES && dto.latitude == null && !dto.ago) throw PodErrors.positionRequired();
       if (asked === 'signature' || asked === 'both') {
         if (!dto.receiverName || !dto.signature) throw PodErrors.signatureRequired();
       }
       if (asksCode(asked) && !photo) {
-        const problem = checkCode(link, this.codeOf(shipment.id), dto.code);
+        const problem = checkCode(tries, codeOf(this.config, shipment.id), dto.code);
         if (problem && dto.ago && dto.code && dto.photo) {
           // Said without network, so nobody could check it then. The goods are gone: it is written down as it is, and told.
           method = 'wrong_code';
         } else if (problem) {
           if (problem.countsAsTry) {
-            // Save the failed try outside this transaction (which is about to roll back).
+            // Nothing is delivered, but the try counts: this transaction is kept, with only this in it.
+            await manager.increment(DeliveryLink, { id: link.id }, 'codeAttempts', 1);
+            if (tries + 1 >= CODE_TRIES) locked = shipment;
+            if (locked) await this.jobs.add('pod.code_locked', { tenantId: link.tenantId, shipmentId: shipment.id }, { tenantId: link.tenantId, manager });
             wrongCode = problem.error;
             return null;
           }
@@ -450,7 +466,7 @@ export class PodService {
     });
 
     if (!result) {
-      await this.links.increment({ tokenHash: sha256(token) }, 'codeAttempts', 1);
+      if (locked) await this.record(locked.tenantId, null, 'delivery_code.locked', locked.id);
       throw wrongCode!;
     }
     if (result.without) await this.jobs.add('pod.no_code', { tenantId: result.link.tenantId, shipmentId: result.shipment.id, by: null, reason: result.without }, { tenantId: result.link.tenantId });
@@ -481,12 +497,12 @@ export class PodService {
     if (!x) throw PodErrors.linkInvalid();
     if (ENDED.includes(x.status)) return;
     const hours = (await this.settings.getOperational(x.tenantId)).deliveryLinkHours;
-    // Closed by the office making another link: that is also how it gives new tries for the code.
+    // Closed by the office making another link, and opened again. The wrong codes typed before still count.
     // The delivery is locked and looked at again: when the same answer comes twice at once, the second must not open what the first just closed.
     await manager.query(
       `INSERT INTO delivery_links (tenant_id, shipment_id, role, token_hash, rider_page_id, expires_at)
        SELECT $1::uuid, id, 'driver', $3, $4::uuid, now() + $5 * interval '1 hour' FROM shipments WHERE id = $2 AND tenant_id = $1 AND NOT status::text = ANY($6) FOR UPDATE
-       ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at, used_at = NULL, code_attempts = CASE WHEN delivery_links.used_at IS NULL THEN delivery_links.code_attempts ELSE 0 END
+       ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at, used_at = NULL
         WHERE delivery_links.used_at IS NOT NULL OR delivery_links.expires_at < now() + $5 * interval '30 minutes'`, [x.tenantId, shipmentId, sha256(token), x.id, hours, ENDED]);
   }
 
@@ -511,11 +527,11 @@ export class PodService {
 }
 
 /** null = the code is right. countsAsTry = a wrong guess that uses up one of the 5 tries. */
-function checkCode(link: DeliveryLink, right: string, code?: string): { error: Error; countsAsTry: boolean } | null {
+function checkCode(tries: number, right: string, code?: string): { error: Error; countsAsTry: boolean } | null {
   if (!code) return { error: PodErrors.codeRequired(), countsAsTry: false };
-  if (link.codeAttempts >= CODE_TRIES) return { error: PodErrors.codeAttemptsExceeded(), countsAsTry: false };
+  if (tries >= CODE_TRIES) return { error: PodErrors.codeAttemptsExceeded(), countsAsTry: false };
   if (code.length === right.length && timingSafeEqual(Buffer.from(code), Buffer.from(right))) return null;
-  const left = CODE_TRIES - link.codeAttempts - 1;
+  const left = CODE_TRIES - tries - 1;
   return { error: left > 0 ? PodErrors.codeInvalid(left) : PodErrors.codeAttemptsExceeded(), countsAsTry: true };
 }
 

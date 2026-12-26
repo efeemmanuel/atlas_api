@@ -2,7 +2,7 @@
  * delivery_links and custody_records.
  *
  * A delivery link opens one shipment for a driver or receiver without a login. Only a hash of its
- * token is stored. The receiver's code is worked out (code.ts), never stored; the link counts the wrong tries.
+ * token is stored. The receiver's code is worked out (code.ts), never stored; a link counts the wrong tries made with it, and all links of a delivery count together.
  * rider_pages: one address per rider (/r/<token>) with everything they carry; each delivery on it is opened with "<token>.<delivery id>".
  * Custody records are the handovers (loading confirmed, delivered, corrections): never edited or deleted.
  */
