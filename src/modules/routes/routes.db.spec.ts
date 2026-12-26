@@ -1,4 +1,5 @@
 /** Routes against a real Postgres database (atlas_test_routes). */
+import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
@@ -46,7 +47,7 @@ describe('Routes (real database)', () => {
   const drops = (p: any) => p.stops.map((s: any) => s.shipmentId);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_routes', [...RIDER_PAY_ENTITIES, Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Branch, OrganisationSettings, TenantSequence]);
+    db = await openTestDb('atlas_test_routes', [KnownPlace, ...RIDER_PAY_ENTITIES, Tenant, User, PlatformAdmin, Route, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, ShipmentArrival, VehiclePosition, Driver, Vehicle, Branch, OrganisationSettings, TenantSequence]);
     [T, OTHER] = (await repo(Tenant).save(['Bello Foods', 'Okoro Foods'].map((name) => ({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' })))).map((t: any) => t.id);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Bello Foods', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
     user = { userId: '00000000-0000-4000-8000-0000000000a1', tenantId: T, email: 'ada@bellofoods.com' };
@@ -232,6 +233,15 @@ describe('Routes (real database)', () => {
     expect([next.free, next.routes.map((x) => x.shipmentIds)]).toEqual([{ vehicles: 1, drivers: 1 }, [[south]]]); // that crew has a route now
     await expect(routes.suggest(T, q, [LEKKI], SEES)).rejects.toMatchObject(code('BRANCH_NOT_FOUND'));
     expect((await routes.suggest(T, { ...q, day: tomorrow }, 'all', SEES)).free).toEqual({ vehicles: 2, drivers: 2 });
+  });
+
+  it('gives a trip to who knows the area, and says so', async () => {
+    await Promise.all([1, 2, 3, 4].map((i) => north(9 + i / 100, { driverId: emeka, status: 'delivered', deliveredAt: new Date(Date.now() - 86_400_000) })));
+    const [a, b, south] = [await north(9), await north(10), await north(-9)];
+    const { routes: [first, second] } = await routes.suggest(T, { day: today, time: '08:00', branchId: IKEJA }, 'all', SEES);
+    expect([first.shipmentIds.sort(), first.driver, second.shipmentIds, second.driver]).toEqual([[a, b].sort(), 'Emeka Obi', [south], 'Musa Sani']);
+    expect(first.why).toContain('Emeka Obi delivered near these places 4 times in the last three months.');
+    expect(second.why.join()).not.toMatch(/near these places/);
   });
 
   it('stays inside the business, the branches and what a person may see', async () => {

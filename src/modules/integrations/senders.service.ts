@@ -16,7 +16,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { askAi, call, WHATSAPP_URL } from './provider-call';
+import { Audio, hear, askAi, call, WHATSAPP_URL } from './provider-call';
 
 interface SendOptions {
   throwOnFail?: boolean;
@@ -264,6 +264,25 @@ export class AiService {
       return { text, provider: p.provider, model: p.settings.model };
     } catch (e) {
       if (!opts.using) await this.integrations.noteUse(p, e as Error);
+      throw e;
+    }
+  }
+}
+
+@Injectable()
+export class SpeechService {
+  constructor(private readonly integrations: IntegrationsService) {}
+
+  /** What was said in a recording. Nothing is kept here. */
+  async words(tenantId: string, audio: Audio, using?: ResolvedIntegration): Promise<string> {
+    const p = using ?? (await this.integrations.resolve(tenantId, IntegrationKind.SPEECH));
+    if (!p) throw IntegrationErrors.notConfigured('speech');
+    try {
+      const text = await hear(p, audio);
+      if (!using) await this.integrations.noteUse(p, null);
+      return text;
+    } catch (e) {
+      if (!using) await this.integrations.noteUse(p, e as Error);
       throw e;
     }
   }

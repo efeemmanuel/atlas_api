@@ -44,6 +44,7 @@ import { FailedVisit, Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLi
 import { earn } from '../rider-pay/earn';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
 import type { FeeFrom } from '../cash/cash.entity';
+import { findPlaces, PlaceAsked, rememberPlace } from './places';
 import { ShipmentErrors } from './shipments.errors';
 
 const S = ShipmentStatus;
@@ -172,6 +173,7 @@ export class ShipmentsService {
     const s = await manager.save(manager.create(Shipment, { tenantId: t, number: await this.sequences.next(t, 'SHP', manager), branchId: dto.branchId, createdBy: user.userId, ...facts }));
     await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, description: x.description, quantityPlanned: x.quantity })));
     await this.addEvent(manager, user, s.id, null, S.DRAFT);
+    await this.keepPlace(manager, s);
     return s;
   }
 
@@ -205,6 +207,18 @@ export class ShipmentsService {
     const last = (what: string) => `(SELECT ${what} FROM shipments WHERE tenant_id = $1 AND customer_partner_id = $2 AND ${what} IS NOT NULL AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1)`;
     const [x] = await this.dataSource.query(`SELECT ${last('fee_from')} AS "feeFrom", ${last('pickup_address')} AS pickup`, [tenantId, customerId]);
     return x;
+  }
+
+  /** Somebody put a pin on it: the next delivery there starts with it. */
+  private async keepPlace(manager: EntityManager, { tenantId, destinationAddress: a }: Shipment) {
+    if (a?.latitude != null && a.longitude != null) await rememberPlace(manager, tenantId, a, { latitude: Number(a.latitude), longitude: Number(a.longitude) }, 'office');
+  }
+
+  /** Places known from earlier deliveries. Whoever sees no phones can't ask by phone either. */
+  async places({ tenantId, hidden }: AuthUser, asked: PlaceAsked[], scope: BranchScope) {
+    const { country } = await this.settings.getOrganisation(tenantId);
+    const phone = (p: string) => { try { return this.settings.normalisePhone(p, country) ?? undefined; } catch { return undefined; } };
+    return findPlaces(this.dataSource, tenantId, asked.map((a) => ({ ...a, phone: a.phone && !hidden?.includes('customers') ? phone(a.phone) : undefined })), scope);
   }
 
   /** What the form says, as the delivery keeps it. */
@@ -242,11 +256,12 @@ export class ShipmentsService {
       const old = await manager.find(ShipmentLine, { where: { shipmentId: id }, order: { lineNumber: 'ASC' } });
       if (old.length > dto.items.length) await manager.delete(ShipmentLine, old.slice(dto.items.length).map((l) => l.id));
       await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { ...(old[i] ?? { tenantId: user.tenantId, shipmentId: id, lineNumber: i + 1 }), description: x.description, quantityPlanned: x.quantity })));
-      const { expectedDeliveryTo: due, destinationAddress: address } = s;
+      const { expectedDeliveryTo: due, destinationAddress: address } = s, spot = (a: AddressCopy | null) => `${a?.line1} ${a?.city} ${a?.latitude} ${a?.longitude}`;
       await assertInvoiceFits(manager, user.tenantId, s, { ...facts, waitingCharge: s.waitingCharge }, s.customerPartnerId !== facts.customerPartnerId);
       Object.assign(s, facts);
       if (s.expectedDeliveryTo !== due || (s.destinationAddress?.line1 ?? null) !== (address?.line1 ?? null)) await this.askAgain(manager, s);
       await manager.save(s);
+      if (spot(address) !== spot(s.destinationAddress)) await this.keepPlace(manager, s);
     });
     await this.record(user, 'shipment.updated', id, { fields: Object.keys(dto) });
     return this.get(user.tenantId, id);

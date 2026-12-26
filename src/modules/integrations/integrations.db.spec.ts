@@ -15,7 +15,7 @@ import { Integration, IntegrationCheck, IntegrationKind, StoredFile } from './in
 import { ProviderBusy } from './integrations.errors';
 import { call } from './provider-call';
 import { IntegrationsService } from './integrations.service';
-import { AiService, FilesService, MessagingService } from './senders.service';
+import { AiService, FilesService, MessagingService, SpeechService } from './senders.service';
 
 const T = '00000000-0000-4000-8000-0000000000aa';
 const OTHER = '00000000-0000-4000-8000-0000000000bb';
@@ -249,6 +249,27 @@ describe('Integrations (real database, providers faked)', () => {
       expect(r.url).toBe(url);
       expect(ok(r)).toBe(50);
       expect(r.body).toContain('Be short.');
+    });
+
+    it.each([
+      ['openai_speech', 'https://api.openai.com/v1/audio/transcriptions', 'Authorization', { model: 'm1', response_format: 'json' }, 'file'],
+      ['groq_speech', 'https://api.groq.com/openai/v1/audio/transcriptions', 'Authorization', { model: 'm1', language: 'en' }, 'file'],
+      ['elevenlabs', 'https://api.elevenlabs.io/v1/speech-to-text', 'xi-api-key', { model_id: 'm1', language_code: 'en' }, 'file'],
+      ['spitch', 'https://api.spitch.app/v1/transcriptions', 'Authorization', { language: 'en' }, 'content'],
+    ])('%s gets a recording the way it wants it', async (provider, url, header, fields, file) => {
+      const settings = { ...(provider !== 'spitch' && { model: 'm1' }), ...(provider !== 'openai_speech' && { language: 'en' }) }, dto = { settings, secrets: { apiKey: KEY } };
+      const { consent } = await integrations.get(B, provider);
+      if (consent) await expectError(integrations.save(bola, provider, dto), 'CONSENT_NEEDED');
+      reply({ text: '' });
+      expect((await integrations.save(bola, provider, { ...dto, ...(consent && { agreed: consent.version }) })).connection).toMatchObject({ lastTestOk: true });
+      await integrations.use(bola, provider);
+      reply({ text: ' Who has my cash? ' });
+      expect(await new SpeechService(integrations).words(B, { buffer: Buffer.from('OggS'), type: 'audio/ogg', name: 'voice.ogg' })).toBe('Who has my cash?');
+      const r = lastRequest(), form = r.body as FormData;
+      expect(r.url).toBe(url);
+      expect(r.headers[header]).toContain(KEY);
+      expect(Object.fromEntries([...form].filter(([, v]) => typeof v === 'string'))).toMatchObject(fields);
+      expect((form.get(file) as File).name).toBe('voice.ogg');
     });
 
     it("uses Atlas's own AI while a business has none, only when it is set up whole", async () => {

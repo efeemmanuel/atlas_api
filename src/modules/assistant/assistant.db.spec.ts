@@ -27,6 +27,8 @@ import { FailedVisit, Shipment, ShipmentEvent, ShipmentLine } from '../shipments
 import { MessageTemplate } from '../templates/template.entity';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
 import { AssistantService, READY } from './assistant.service';
+import { AiGate } from './gate.service';
+import { audioKind, ReadingService } from './reading.service';
 import { LookupsService } from './lookups.service';
 import { AssistantQuestion, AssistantUse } from './question.entity';
 
@@ -37,8 +39,8 @@ const code = (c: string) => ({ response: { code: c } });
 const plain = (x: unknown) => JSON.stringify(x).replace(/\u00a0/g, ' ');
 
 describe('Ask Atlas (real database)', () => {
-  let db: DataSource, s: AssistantService, lookups: LookupsService, morning: MorningService, T: string, IKEJA: string, LEKKI: string, musa: string, emeka: string, tolu: string, bisi: string, amaka: string, tunde: string, n = 0;
-  let rights: Map<string, any>, live: any, most: number | null, replies: unknown[] = [], asked: { prompt: string; system: string }[] = [], told: any[] = [], emails: any[] = [];
+  let db: DataSource, s: AssistantService, reading: ReadingService, lookups: LookupsService, morning: MorningService, T: string, IKEJA: string, LEKKI: string, musa: string, emeka: string, tolu: string, bisi: string, amaka: string, tunde: string, n = 0;
+  let rights: Map<string, any>, live: any, ears: any, heard: any[] = [], spoken = '', most: number | null, replies: unknown[] = [], asked: { prompt: string; system: string }[] = [], told: any[] = [], emails: any[] = [];
   const repo = (e: any) => db.getRepository<any>(e);
   const user = (userId = amaka) => ({ userId, tenantId: T, email: 'a@b.ng' }) as any;
   const run = async (name: string, args: object = {}, branchId?: string) => lookups.run(await lookups.asker(user(), branchId), name, args as any);
@@ -68,13 +70,15 @@ describe('Ask Atlas (real database)', () => {
     lookups = new LookupsService(db, { getAccess: async () => rights } as any);
     morning = new MorningService(db, { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) } as any, { emailLater: async (...x: any[]) => void emails.push(x) } as any, { get: () => 'https://atlas.example' } as any);
     const ai = { ask: async (_t: string, prompt: string, o: any) => { asked.push({ prompt, system: o.system }); const r = replies.shift(); if (r instanceof Error) throw r; return { text: typeof r === 'string' ? r : JSON.stringify(r ?? {}) }; } };
-    s = new AssistantService(repo(AssistantQuestion), lookups, ai as any, { resolve: async () => live } as any, { getPlan: async () => ({ maxQuestions: most }) } as any, morning, { record: jest.fn() } as any);
+    const gate = new AiGate(db, { resolve: async (_t: string, kind: string) => (kind === 'speech' ? ears : live) } as any, { getPlan: async () => ({ maxQuestions: most }) } as any);
+    reading = new ReadingService(db, gate, ai as any, { words: async (_t: string, x: any) => { heard.push(x); return spoken; } } as any, { getAccess: async () => rights } as any);
+    s = new AssistantService(repo(AssistantQuestion), lookups, ai as any, gate, morning, { record: jest.fn() } as any);
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => {
     await db.query('TRUNCATE rider_rates, rider_earnings, rider_payments, cash_collections, cash_handovers, shipments, shipment_lines, failed_visits, road_events, sales_invoices, sales_payments, assistant_questions, assistant_use, consents, morning_messages, delivery_requests');
     await repo(Consent).save({ tenantId: T, kind: 'ai', version: 0, userId: amaka, name: 'Amaka Eze' });
-    rights = new Map(ALL.map((k) => [k, 'all'])); live = { provider: 'gemini' }; most = null; replies = []; asked = []; told = []; emails = [];
+    rights = new Map(ALL.map((k) => [k, 'all'])); live = { provider: 'gemini', settings: { model: 'm' } }; ears = null; heard = []; most = null; replies = []; asked = []; told = []; emails = [];
   });
 
   it('chooses, looks up and puts into words; the AI sees no figure before it chose', async () => {
@@ -209,5 +213,63 @@ describe('Ask Atlas (real database)', () => {
     expect(emails).toHaveLength(1);
     expect(emails[0][3]).toContain('https://atlas.example/today');
     expect(await morning.tell(OTHER)).toBe(false);
+  });
+
+  describe('reading deliveries and listening', () => {
+    const TEXT = 'Mama Tolu say make una carry 3 bags of rice go give Tunde Bello 0803 111-2222, opposite the yellow church Yaba. He go pay 20k. Tomorrow.';
+    const agreed = (kind: string) => repo(Consent).save({ tenantId: T, kind, version: 0, userId: amaka, name: 'Amaka Eze' });
+    const row = { name: 'Tunde Bello', phone: '08031112222', address: 'opposite the yellow church Yaba', item: 'bags of rice', quantity: 3, collect: '20000', note: '' };
+
+    it('reads a message into rows, finds the client on our side, and saves nothing', async () => {
+      rights.set('shipments.manage', 'all');
+      expect(await reading.read(user(), TEXT)).toMatchObject({ deliveries: [], why: 'Nobody has agreed yet to what goes to the AI.' });
+      expect(asked).toHaveLength(0);
+      await agreed('orders');
+      replies = [{ client: 'Mama Tolu', pickup: '', day: addDays(today, 1), deliveries: [row] }];
+      expect(await reading.read(user(), TEXT)).toMatchObject({
+        why: null, client: { id: tolu, label: 'Mama Tolu Cakes' }, deliverOn: addDays(today, 1), pickup: null,
+        deliveries: [{ name: 'Tunde Bello', phone: '08031112222', address: 'opposite the yellow church Yaba', item: 'bags of rice', quantity: '3', collect: '20000', check: {} }],
+      });
+      expect(asked[0].prompt).toBe(`Text:\n${TEXT}`); // the text, and no list of clients
+      expect(await repo(Shipment).count()).toBe(0);
+      expect((await repo(AssistantUse).find())[0]).toMatchObject({ used: 1, spoken: 0 });
+    });
+
+    it('leaves out a phone and an amount that are not in the text, and says which words are strange', async () => {
+      await agreed('orders');
+      replies = [{ client: 'Nobody Known', day: '2020-01-01', deliveries: [{ ...row, phone: '08039998888', collect: '25000', address: '12 Herbert Macaulay Way Yaba', quantity: 7 }, 'nonsense', {}] }];
+      const r = await reading.read(user(), TEXT);
+      expect(r).toMatchObject({ client: null, clientSaid: 'Nobody Known', deliverOn: null });
+      expect(r.deliveries).toHaveLength(1);
+      expect(r.deliveries[0]).toMatchObject({ phone: '', collect: '', quantity: '1', check: { phone: expect.stringContaining('not in the text'), collect: expect.stringContaining('25,000'), address: 'Not in the text: 12 Herbert Macaulay Way. Check it.', quantity: expect.any(String) } });
+    });
+
+    it('says so when the AI is silent, or the month is used up', async () => {
+      await agreed('orders');
+      replies = [new Error('down')];
+      expect(await reading.read(user(), TEXT)).toMatchObject({ deliveries: [], why: 'The AI did not answer just now.' });
+      most = 1;
+      expect((await reading.read(user(), TEXT)).why).toContain('used up');
+    });
+
+    it('turns a recording into words, only a real one, after the yes, within the month', async () => {
+      rights.set('ai.ask', 'all');
+      const file = (head: string) => ({ buffer: Buffer.from(head, 'latin1'), originalname: 'x', mimetype: 'text/plain', size: 20 });
+      ears = { provider: 'spitch', settings: {} }; spoken = 'Who still has my cash?';
+      await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('CANNOT_LISTEN'));
+      const { voice } = await reading.tools(user());
+      expect(voice).toMatchObject({ by: 'Spitch', consent: { kind: 'voice' } });
+      expect((await reading.agree(user(), 'voice', voice.consent!.version)).voice.consent).toBeNull();
+      await expect(reading.listen(user(), file('<html>'))).rejects.toMatchObject(code('NOT_AUDIO'));
+      expect(await reading.listen(user(), file('OggS0000'))).toEqual({ text: 'Who still has my cash?' });
+      expect(heard[0]).toMatchObject({ type: 'audio/ogg', name: 'voice.ogg' });
+      spoken = ' ... ';
+      await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('HEARD_NOTHING'));
+      most = 2;
+      await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('CANNOT_LISTEN'));
+      rights = new Map();
+      await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('PERMISSION_DENIED'));
+      expect(['\x1a\x45\xdf\xa3', '0000ftypM4A ', 'RIFF0000WAVE', 'ID3', '\xff\xfb'].map((h) => audioKind(Buffer.from(h, 'latin1'))?.ending)).toEqual(['webm', 'm4a', 'wav', 'mp3', 'mp3']);
+    });
   });
 });

@@ -1,4 +1,5 @@
 /** Rented trucks and going along with a load, against a real Postgres database (atlas_test_followers, emptied on every run). */
+import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
 import { ROAD_ENTITIES } from '../road/road.entity';
@@ -31,7 +32,7 @@ describe('Rented trucks and following a load (real database)', () => {
   const notices = { tell: async (_t: string, to: string[], what: any) => void told.push({ to: [...new Set(to)], ...what }) } as any;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_followers', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
+    db = await openTestDb('atlas_test_followers', [KnownPlace, ...CONSENT_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
     // Only the columns these questions read.
     await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, roles, role_assignments, branches CASCADE`);
     await db.query(`CREATE TABLE branches (id uuid, tenant_id uuid, name text, address jsonb)`);

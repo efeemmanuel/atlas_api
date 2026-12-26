@@ -31,4 +31,6 @@ export class AssistantUse {
   /** 2026-12 */
   @Column({ length: 7, primary: true }) month: string;
   @Column({ type: 'int', default: 0 }) used: number;
+  /** Recordings turned into words. */
+  @Column({ type: 'int', default: 0 }) spoken: number;
 }

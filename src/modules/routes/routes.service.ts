@@ -15,6 +15,7 @@ import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
 import { todayIn } from '../billing/days';
 import { Provision, Shipment } from '../shipments/shipment.entity';
+import { pastDrops, timesNear } from '../shipments/riders.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { Point, TrafficService } from '../tracking/traffic.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
@@ -176,8 +177,9 @@ export class RoutesService {
     const trips = groupLoads(home, loads, crews.list.length, { minutes: hours * 60, stopMinutes, mostStops: MOST_STOPS });
 
     const num = (n: number) => new Intl.NumberFormat('en-NG', { maximumFractionDigits: 1 }).format(n);
-    const routes = await Promise.all(trips.filter((t) => t.taken).map(async (t, n) => {
-      const { driver, vehicle, own } = crews.list[n], on = cargo.filter((c) => t.loads.includes(c.id));
+    const taken = trips.filter((t) => t.taken), chosen = this.whoTakes(taken.map((t) => loads.filter((l) => t.loads.includes(l.id)).map((l) => l.to)), crews.list, await pastDrops(this.db, tenantId, crews.list.map((c) => c.driver.id)));
+    const routes = await Promise.all(taken.map(async (t, n) => {
+      const { driver, vehicle, own, knows } = chosen[n], on = cargo.filter((c) => t.loads.includes(c.id));
       const plan = await this.plan(tenantId, { day: dto.day, time: dto.time, branchId: start.id, stopMinutes, shipmentIds: t.loads }, on, start, vehicle.type, false);
       // Each one taken there and back by itself.
       const alone = loads.filter((l) => t.loads.includes(l.id)).flatMap((l) => [leg(home, l.from), leg(l.from, l.to), leg(l.to, home)]);
@@ -188,7 +190,7 @@ export class RoutesService {
         stops: plan.stops.map((s) => ({ ...s, ...words(s, on.find((c) => c.id === s.shipmentId)!) })), leavesAt: plan.leavesAt, backAt: plan.backAt, km: plan.km, minutes: plan.minutes, source: plan.source,
         why: [
           t.loads.length > 1 ? `${t.loads.length} deliveries in one trip of ${num(plan.km)} km. One by one they would take ${num(apart.km)} km.` : 'No other delivery is close enough to it to save driving.',
-          ...(sees.drivers ? [own ? `${driver.name} is free that day and has this vehicle.` : `${driver.name} is free that day.`] : []),
+          ...(sees.drivers ? [own ? `${driver.name} is free that day and has this vehicle.` : `${driver.name} is free that day.`, ...(knows >= 3 ? [`${driver.name} delivered near these places ${knows} times in the last three months.`] : [])] : []),
           ...(overdue ? [`${overdue} of them should have been there already.`] : []),
         ],
         saves: { km: Math.max(0, Math.round(apart.km - plan.km)), minutes: Math.max(0, Math.round(apart.minutes - plan.minutes)) },
@@ -199,6 +201,17 @@ export class RoutesService {
       leave(cargo.find((x) => x.id === id)!, !crews.vehicles ? 'No vehicle is free that day.' : !crews.drivers ? 'No rider is free that day.' : t.minutes > hours * 60 ? `Takes longer than ${hours} hours there and back.` : 'No rider and vehicle left for it.');
     }
     return { start, routes, left, free: { vehicles: crews.vehicles, drivers: crews.drivers }, saves: { km: routes.reduce((t, r) => t + r.saves.km, 0), minutes: routes.reduce((t, r) => t + r.saves.minutes, 0) } };
+  }
+
+  /** Who knows an area takes the trip there; their own vehicle counts too. The longest trip chooses first. */
+  private whoTakes<C extends { driver: { id: string }; own: boolean }>(trips: Point[][], crews: C[], past: Map<string, Point[]>): (C & { knows: number })[] {
+    const free = [...crews], chosen: (C & { knows: number })[] = [];
+    for (const n of trips.map((_, i) => i).sort((a, b) => trips[b].length - trips[a].length || a - b)) {
+      const best = free.map((c) => ({ ...c, knows: timesNear(past.get(c.driver.id), trips[n]) })).reduce((a, b) => (Math.min(b.knows, 10) + (b.own ? 3 : 0) > Math.min(a.knows, 10) + (a.own ? 3 : 0) ? b : a));
+      chosen[n] = best;
+      free.splice(free.findIndex((c) => c.driver.id === best.driver.id), 1);
+    }
+    return chosen;
   }
 
   /** Drivers of the branch who could take a route that day, each with a vehicle: their own first, else one nobody else has. The same rules as when somebody gives them a delivery. */

@@ -125,6 +125,43 @@ export class UsualQuery {
   @ApiProperty() @IsUUID()
   customerId: string;
 }
+/** Either a saved delivery, or the branch and the places of one that is still being typed. */
+export class BestRiderQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  shipmentId?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsUUID()
+  branchId?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-24' }) @IsOptional() @IsDateString(date)
+  date?: string;
+
+  @ApiPropertyOptional({ description: 'Where it goes' }) @IsOptional() @IsLatitude()
+  latitude?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsLongitude()
+  longitude?: number;
+
+  @ApiPropertyOptional({ description: 'Where it is picked up; left out, the branch' }) @IsOptional() @IsLatitude()
+  fromLatitude?: number;
+
+  @ApiPropertyOptional() @IsOptional() @IsLongitude()
+  fromLongitude?: number;
+}
+export class PlaceAskedDto {
+  @ApiPropertyOptional({ example: 'Opposite the yellow church' }) @IsOptional() @IsString() @MaxLength(200) @Transform(trim)
+  line1?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) @Transform(trim)
+  city?: string;
+
+  @ApiPropertyOptional({ description: "The receiver's, when there is no address yet" }) @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
+  phone?: string;
+}
+export class FindPlacesDto {
+  @ApiProperty({ type: [PlaceAskedDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PlaceAskedDto)
+  places: PlaceAskedDto[];
+}
 /** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
 export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {}
 

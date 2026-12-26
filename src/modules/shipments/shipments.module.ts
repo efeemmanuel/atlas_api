@@ -10,11 +10,13 @@ import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, FailedVisit } fr
 import { ShipmentsController } from './shipments.controller';
 import { NoticesModule } from '../notices/notices.module';
 import { DeliveriesService } from './deliveries.service';
+import { KnownPlace } from './known-place.entity';
+import { RidersService } from './riders.service';
 import { ShipmentsService } from './shipments.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit]),
+    TypeOrmModule.forFeature([Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, KnownPlace]),
     AccessModule,
     NoticesModule,
     DriversModule,
@@ -23,7 +25,7 @@ import { ShipmentsService } from './shipments.service';
     SequencesModule,
   ],
   controllers: [ShipmentsController],
-  providers: [ShipmentsService, DeliveriesService],
+  providers: [ShipmentsService, DeliveriesService, RidersService],
   exports: [ShipmentsService],
 })
 export class ShipmentsModule {}

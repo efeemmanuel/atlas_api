@@ -3,8 +3,8 @@
  * Up to ten stops every order is compared, so the answer is the best one; above that a good order is improved until no change helps.
  * Goods are always picked up before they are dropped.
  */
-import { kmBetween } from '../tracking/tracking.service';
-import { Point } from '../tracking/traffic.service';
+import { kmBetween } from '../../common/numbers';
+import type { Point } from '../tracking/traffic.service';
 
 export interface Place { shipmentId: string; kind: 'pickup' | 'drop'; lat: number; lng: number }
 export interface Leg { km: number; minutes: number }

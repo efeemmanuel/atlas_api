@@ -20,7 +20,7 @@ import { Integration, IntegrationCheck, IntegrationKind } from './integration.en
 import { agree, ConsentErrors, nameOf, toAgree } from '../consent/consent';
 import { IntegrationErrors } from './integrations.errors';
 import { canCheck, checkConnection } from './provider-call';
-import { PROVIDERS } from './providers';
+import { CONSENT_FOR, PROVIDERS } from './providers';
 
 /** Checks kept per connection. */
 const KEEP = 50;
@@ -72,7 +72,7 @@ export class IntegrationsService {
         [tenantId, provider],
       ),
     ]);
-    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId, business: true }, 'ai') : null;
+    const asks = CONSENT_FOR[def.kind], consent = asks ? await toAgree(this.integrations.manager, { tenantId, business: true }, asks) : null;
     return { ...service, checks, changes, /** What somebody has to agree to before a key is saved. */ consent };
   }
 
@@ -112,8 +112,8 @@ export class IntegrationsService {
     const secrets = { ...(existing ? this.decrypt(existing.secret) : {}), ...given };
     for (const k of def.secrets) if (!secrets[k]) throw IntegrationErrors.fieldRequired(k);
 
-    // An AI service gets what people ask it and what it reads, so somebody says yes to that first.
-    const consent = def.kind === IntegrationKind.AI ? await toAgree(this.integrations.manager, { tenantId: user.tenantId, business: true }, 'ai') : null;
+    // An AI or a speech service gets what people write or say, so somebody says yes to that first.
+    const asks = CONSENT_FOR[def.kind], consent = asks ? await toAgree(this.integrations.manager, { tenantId: user.tenantId, business: true }, asks) : null;
     if (consent && dto.agreed === undefined) throw ConsentErrors.needed(consent.title);
     if (consent && dto.agreed !== consent.version) throw ConsentErrors.changed();
 
@@ -137,7 +137,7 @@ export class IntegrationsService {
         lastTestOk: null,
       }),
     );
-    if (consent) await agree(this.integrations.manager, { tenantId: user.tenantId, userId: user.userId, name: await nameOf(this.integrations.manager, user) }, 'ai', consent.version);
+    if (consent) await agree(this.integrations.manager, { tenantId: user.tenantId, userId: user.userId, name: await nameOf(this.integrations.manager, user) }, asks!, consent.version);
     if (result) await this.note(row, 'check', result.ok, result.detail);
     // Never the secret values: only which ones were changed.
     await this.log(user, row, existing ? 'integration.changed' : 'integration.connected', { settings, secretsChanged: Object.keys(given) });
@@ -215,10 +215,10 @@ export class IntegrationsService {
     }
   }
 
-  /** Every service in use, in every business, a few at a time. An AI costs money each time, so its health comes from real use. */
+  /** Every service in use, in every business, a few at a time. AI and speech cost money each time, so their health comes from real use. */
   async checkAll() {
     try {
-      const rows = (await this.integrations.find({ where: { live: true } })).filter((r) => canCheck(r.provider) && r.kind !== IntegrationKind.AI);
+      const rows = (await this.integrations.find({ where: { live: true } })).filter((r) => canCheck(r.provider) && !CONSENT_FOR[r.kind]);
       for (let i = 0; i < rows.length; i += 5) {
         await Promise.all(rows.slice(i, i + 5).map((r) => this.check(r.tenantId, r.provider).catch((e) => this.logger.warn(`Check of ${r.provider} failed: ${e.message}`))));
       }
@@ -285,6 +285,10 @@ export class IntegrationsService {
     }
     if (kind === IntegrationKind.AI && PROVIDERS[env('AI_PROVIDER')]?.kind === IntegrationKind.AI && env('AI_MODEL') && env('AI_API_KEY')) {
       return { provider: env('AI_PROVIDER'), settings: { model: env('AI_MODEL') }, secrets: { apiKey: env('AI_API_KEY') }, source: 'platform' };
+    }
+    const speech = PROVIDERS[env('SPEECH_PROVIDER')];
+    if (kind === IntegrationKind.SPEECH && speech?.hears && (env('SPEECH_MODEL') || !speech.hears.model) && env('SPEECH_API_KEY')) {
+      return { provider: env('SPEECH_PROVIDER'), settings: { model: env('SPEECH_MODEL'), language: env('SPEECH_LANGUAGE') }, secrets: { apiKey: env('SPEECH_API_KEY') }, source: 'platform' };
     }
     return null;
   }

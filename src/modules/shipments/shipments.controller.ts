@@ -7,6 +7,8 @@
  *   POST /deliveries                   a new delivery                       shipments.manage
  *   POST /deliveries/many              a pasted list for one client         shipments.manage
  *   GET  /deliveries/usual?customerId= how this client did it last time     shipments.manage
+ *   GET  /deliveries/riders            who could best carry it, and why    shipments.assign
+ *   POST /deliveries/places            places known from before             shipments.manage
  *   GET  /shipments/:id                lines and events                       shipments.view
  *   PATCH /shipments/:id               draft only                             shipments.manage
  *   POST /shipments/:id/assign | ready | dispatch | in-transit | fail | retry | deliver | return | cancel | delay-reason
@@ -21,10 +23,11 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import {
-  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, CreateManyDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, BestRiderQuery, CreateManyDto, FindPlacesDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, UpdateDeliveryDto, UpdateShipmentDto, UsualQuery,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
+import { RidersService } from './riders.service';
 import { ShipmentErrors } from './shipments.errors';
 import { ShipmentsService } from './shipments.service';
 
@@ -38,7 +41,7 @@ const MANAGE = 'shipments.manage';
 export class ShipmentsController {
   constructor(
     private readonly shipments: ShipmentsService,
-    private readonly deliveries: DeliveriesService,
+    private readonly deliveries: DeliveriesService, private readonly riders: RidersService,
     private readonly access: AccessService,
     private readonly jobs: JobsService,
   ) {}
@@ -102,9 +105,17 @@ export class ShipmentsController {
 
   @Get('deliveries/riders')
   @RequirePermission('shipments.assign')
-  @ApiOperation({ summary: 'Riders who already carry deliveries, with their vehicle: they can take more' })
-  async riders(@CurrentUser() user: AuthUser) {
-    return this.deliveries.riders(user.tenantId, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, 'shipments.assign'));
+  @ApiOperation({ summary: 'Who could best carry a delivery (saved, or still being typed), the best first, and why. A person chooses' })
+  async bestRiders(@CurrentUser() user: AuthUser, @Query() q: BestRiderQuery) {
+    return this.riders.best(user.tenantId, q, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, 'shipments.assign'));
+  }
+
+  @Post('deliveries/places')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'For each address, or the phone of a receiver without one, the place this business knows from earlier deliveries, or null' })
+  async places(@CurrentUser() user: AuthUser, @Body() dto: FindPlacesDto) {
+    return this.shipments.places(user, dto.places, await this.scope(user));
   }
 
   @Get('shipments/summary')

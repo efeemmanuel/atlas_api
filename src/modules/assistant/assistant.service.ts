@@ -16,15 +16,11 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { ownersOf } from '../access/holders';
 import { addDays } from '../billing/days';
-import { agree, nameOf, toAgree } from '../consent/consent';
 import { MorningService } from '../day/morning.service';
-import { IntegrationKind } from '../integrations/integration.entity';
-import { IntegrationsService, ResolvedIntegration } from '../integrations/integrations.service';
-import { PROVIDERS } from '../integrations/providers';
 import { AiService } from '../integrations/senders.service';
-import { SettingsService } from '../settings/settings.service';
 import { AskDto } from './assistant.dto';
 import { AssistantErrors } from './assistant.errors';
+import { AiGate, labelOf } from './gate.service';
 import { Args, Asker, Found, LookupsService } from './lookups.service';
 import { inventedNumbers, readJson } from './numbers';
 import { AssistantQuestion } from './question.entity';
@@ -64,8 +60,7 @@ export class AssistantService {
     @InjectRepository(AssistantQuestion) private readonly questions: Repository<AssistantQuestion>,
     private readonly lookups: LookupsService,
     private readonly ai: AiService,
-    private readonly integrations: IntegrationsService,
-    private readonly settings: SettingsService,
+    private readonly gate: AiGate,
     private readonly morning: MorningService,
     private readonly audit: AuditService,
   ) {}
@@ -73,13 +68,13 @@ export class AssistantService {
   /** What the screen starts with: how things stand (for owners), the ready-made questions this person can ask, the AI, and what is left of the month's questions. */
   async start(user: AuthUser) {
     const a = await this.lookups.asker(user);
-    const [live, { maxQuestions }, used, owners] = await Promise.all([this.integrations.resolve(user.tenantId, IntegrationKind.AI), this.settings.getPlan(user.tenantId), this.used(a), ownersOf(this.questions.manager, user.tenantId)]);
+    const [{ by, consent }, left, owners] = await Promise.all([this.gate.state(user.tenantId, 'ai'), this.gate.left(user.tenantId), ownersOf(this.questions.manager, user.tenantId)]);
     const names = this.lookups.names(a);
     return {
-      ai: live ? label(live) : null,
+      ai: by,
       /** Atlas provides the AI and nobody in the business has said yes to it yet. */
-      consent: await this.toSay(user.tenantId, live),
-      left: maxQuestions === null ? null : { of: maxQuestions, used: Math.min(used, maxQuestions) },
+      consent,
+      left,
       brief: owners.includes(user.userId) ? await this.morning.lines(user.tenantId) : [],
       // How today goes is what people ask first; it stands last in the list because its words fit nearly anything.
       ready: [READY.at(-1)!, ...READY.slice(0, -1)].filter((r) => names.includes(r.look[0][0])).map(({ key, text }) => ({ key, text })),
@@ -88,7 +83,7 @@ export class AssistantService {
 
   /** Yes to what goes to the AI that Atlas provides. For its own AI a business says it when connecting. */
   async agree(user: AuthUser, version: number) {
-    await agree(this.questions.manager, { tenantId: user.tenantId, userId: user.userId, name: await nameOf(this.questions.manager, user) }, 'ai', version);
+    await this.gate.agree(user, 'ai', version);
     return this.start(user);
   }
 
@@ -98,7 +93,7 @@ export class AssistantService {
     const ready = dto.ready ? ours.find((r) => r.key === dto.ready) : undefined;
     if (dto.ready && !ready) throw AssistantErrors.notFound();
     const question = ready?.text ?? dto.question!;
-    const { live, why } = await this.mayAsk(a);
+    const { live, why } = await this.gate.take(user.tenantId, 'ai');
 
     const said = dto.chatId ? await this.earlier(a, dto.chatId) : [];
     let found: Found[] = [], answer: string | null = null, note: string | null = null;
@@ -131,7 +126,7 @@ export class AssistantService {
     }
 
     const saved = await this.questions.save(this.questions.create({
-      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.riders').sort(), provider: answer && live ? label(live) : null,
+      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.riders').sort(), provider: answer && live ? labelOf(live) : null,
     }));
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'assistant.asked', entityType: 'assistant_question', entityId: saved.id, details: {} });
     return view(saved);
@@ -156,22 +151,6 @@ export class AssistantService {
   }
 
   tidy = () => this.questions.delete({ createdAt: LessThan(new Date(Date.now() - KEEP_DAYS * 86_400_000)) });
-
-  // ================================================================ may the AI be used
-
-  private toSay = async (tenantId: string, live: ResolvedIntegration | null) => (live ? toAgree(this.questions.manager, { tenantId, business: true }, 'ai') : null);
-  private used = async (a: Asker): Promise<number> => (await this.questions.query('SELECT used FROM assistant_use WHERE tenant_id = $1 AND month = $2', [a.user.tenantId, a.today.slice(0, 7)]))[0]?.used ?? 0;
-
-  /** The AI for this question, counted; or why there is none. Two people asking at once can't both take the last one. */
-  private async mayAsk(a: Asker): Promise<{ live: ResolvedIntegration | null; why: string }> {
-    const live = await this.integrations.resolve(a.user.tenantId, IntegrationKind.AI);
-    if (!live) return { live: null, why: 'No AI is connected.' };
-    if (await this.toSay(a.user.tenantId, live)) return { live: null, why: 'Nobody has agreed yet to what goes to the AI.' };
-    const { maxQuestions } = await this.settings.getPlan(a.user.tenantId);
-    const [took] = await this.questions.query(
-      `INSERT INTO assistant_use AS u (tenant_id, month, used) VALUES ($1, $2, 1) ON CONFLICT (tenant_id, month) DO UPDATE SET used = u.used + 1 WHERE $3::int IS NULL OR u.used < $3 RETURNING u.used`, [a.user.tenantId, a.today.slice(0, 7), maxQuestions]);
-    return took ? { live, why: '' } : { live: null, why: `The ${maxQuestions} AI questions of this month are used up.` };
-  }
 
   // ================================================================ the AI
 
@@ -212,6 +191,5 @@ Reply {"answer":"..."}.`;
   }
 }
 
-const label = (p: ResolvedIntegration) => PROVIDERS[p.provider]?.label ?? p.provider;
 const stillMay = (a: Asker, q: AssistantQuestion) => q.rights.every((k) => a.access.has(k));
 const view = ({ id, chatId, question, answer, note, found, provider, helpful, createdAt }: AssistantQuestion) => ({ id, chatId, question, answer, note, found, provider, helpful, createdAt });

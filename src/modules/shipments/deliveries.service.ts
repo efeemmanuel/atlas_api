@@ -26,18 +26,6 @@ const MOST = 300;
 export class DeliveriesService {
   constructor(@InjectDataSource() private readonly db: DataSource, private readonly settings: SettingsService) {}
 
-  /** Riders already carrying deliveries, with their vehicle and how many are still open. They can take more. */
-  riders(tenantId: string, access: Map<string, BranchScope>, scope: BranchScope) {
-    if (!access.has('drivers.view') || !access.has('vehicles.view')) return [];
-    return this.db.query(
-      `SELECT s.driver_id AS "driverId", d.full_name AS driver, s.vehicle_id AS "vehicleId", v.registration_number AS vehicle, v.type AS "vehicleType", count(*)::int AS open
-         FROM shipments s JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
-        WHERE s.tenant_id = $1 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2))
-        GROUP BY 1, 2, 3, 4, 5 ORDER BY 2 LIMIT 30`,
-      [tenantId, scope === 'all' ? null : scope],
-    );
-  }
-
   /** Who has the goods and the money of one delivery now. */
   async holder(tenantId: string, id: string, access: Map<string, BranchScope>, scope: BranchScope, hidden: string[] = []) {
     const x = await holderOf(this.db, tenantId, id, scope, { money: access.has('cash.view') && !hidden.includes('prices'), riders: access.has('drivers.view'), clients: access.has('partners.view') });

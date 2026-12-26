@@ -38,6 +38,7 @@ import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import { FailedVisit, ReasonKind, Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
+import { learnFromDoor } from '../shipments/places';
 import { ShipmentsService, whenItWas } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { RoadService } from '../road/road.service';
@@ -403,6 +404,12 @@ export class PodService {
         }),
       );
       await this.chain.append(manager, link.tenantId, 'custody_record', delivered);
+      // The rider's phone was at the door, so this is the place. Not without the code, and not from the receiver's own phone, which can be anywhere.
+      if (!without && link.role === LinkRole.DRIVER) {
+        // Without a place of its own: where the phone was a moment ago, when it shares its position (never for an answer that waited without network).
+        const [seen] = dto.latitude != null || dto.ago ? [] : await manager.query(`SELECT latitude::float8 AS latitude, longitude::float8 AS longitude FROM vehicle_positions WHERE shipment_id = $1 AND tenant_id = $2 AND source = 'driver' AND seen_at > now() - interval '3 minutes' AND coalesce(accuracy_m, 0) <= 100`, [shipment.id, link.tenantId]);
+        await learnFromDoor(manager, link.tenantId, shipment.destinationAddress, dto.latitude ?? seen?.latitude, dto.longitude ?? seen?.longitude);
+      }
       // The delivery is done: close every open link for this shipment.
       await manager.update(DeliveryLink, { tenantId: link.tenantId, shipmentId: shipment.id, usedAt: IsNull() }, { usedAt: new Date() });
       const shortLines = rows.map((r, i) => ({ lineNumber: r.lineNumber, loaded: r.quantityLoaded ?? 0, received: lines[i].quantity, reason: lines[i].reason }));

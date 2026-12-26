@@ -6,6 +6,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
+import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
@@ -47,7 +48,7 @@ describe('Proof of delivery (real database)', () => {
   const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_pod', [...RIDER_PAY_ENTITIES, OrganisationSettings, ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
+    db = await openTestDb('atlas_test_pod', [KnownPlace, ...RIDER_PAY_ENTITIES, OrganisationSettings, ...CONSENT_ENTITIES, ...ROAD_ENTITIES, VehiclePosition, VehicleTrail, ShipmentArrival, DeliveryLink, RiderPage, CustodyRecord, ChainLink, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, FailedVisit, Branch, Partner, TenantSequence,
     ]);
     await db.query('CREATE TABLE IF NOT EXISTS drivers (id uuid, tenant_id uuid, full_name text)');
     // The dev log line is how the code reaches the tests (no SMS yet).
@@ -146,6 +147,23 @@ describe('Proof of delivery (real database)', () => {
     expect(await pod.receive(link.token, { noCode: 'Their phone is off', photo: PHOTO })).toMatchObject({ delivered: true, proof: 'photo' });
     expect(later).toEqual([['pod.no_code', { tenantId: T, shipmentId: shipment.id, by: null, reason: 'Their phone is off' }, { tenantId: T }]]);
     expect((await pod.proof(T, shipment.id)).custody[0]).toMatchObject({ proofMethod: 'photo', photo: PHOTO, note: 'No code: Their phone is off' });
+  });
+
+  it('remembers the place from the phone of the rider, not from the receiver\'s own phone', async () => {
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    const spot = { latitude: 6.51, longitude: 3.37 }, known = () => db.getRepository(KnownPlace).find({ where: { tenantId: T } });
+    const bring = async (role: LinkRole, place: object, sharing = false) => {
+      const { shipment } = await dispatched(1);
+      await db.getRepository(Shipment).update(shipment.id, { destinationAddress: { line1: 'Opposite the yellow church', city: 'Yaba' } as any });
+      if (sharing) await db.getRepository(VehiclePosition).save({ tenantId: T, shipmentId: shipment.id, vehicleId: null, ...spot, accuracyM: 20, seenAt: new Date() } as any);
+      await pod.receive((await pod.issueLink(ada, shipment.id, role)).token, place);
+    };
+    await bring(LinkRole.RECEIVER, spot);
+    await bring(LinkRole.DRIVER, {});
+    expect(await known()).toEqual([]);
+    await bring(LinkRole.DRIVER, spot);
+    await bring(LinkRole.DRIVER, {}, true); // no place of its own, but the phone was sharing where it is
+    expect(await known()).toMatchObject([{ line1: 'Opposite the yellow church', ...spot, times: 2, source: 'rider' }]);
   });
 
   it("couldn't deliver: the reason, how far the rider stood from the address, and a photo", async () => {
