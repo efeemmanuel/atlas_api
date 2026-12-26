@@ -26,7 +26,7 @@ export function maskText(v: string) {
 /** "contact" is whoever the record is about: a member of staff or a customer. Names as sent, without underscores, in small letters. */
 const FIELDS: Record<string, Secret | 'contact'> = {
   phone: 'contact', email: 'contact',
-  receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
+  receiverphone: 'customers', customerpersonphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
   sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff', truckdriveremail: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
   unitprice: 'prices', price: 'prices', linetotal: 'prices', subtotal: 'prices', charge: 'prices', declaredvalue: 'prices', collectgoods: 'prices', collectatdoor: 'prices',

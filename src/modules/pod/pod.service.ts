@@ -194,6 +194,9 @@ export class PodService {
         expectedDeliveryFrom: shipment.expectedDeliveryFrom,
         expectedDeliveryTo: shipment.expectedDeliveryTo,
       },
+      /** What the receiver said about being there. Only the rider needs it. */
+      answer: link.role === LinkRole.DRIVER && !ENDED.includes(shipment.status) && shipment.customerAnswer
+        ? { is: shipment.customerAnswer, person: shipment.customerPerson, phone: shipment.customerPersonPhone, note: shipment.customerNote, day: shipment.customerDay, before: shipment.customerBefore } : null,
       lines: shipment.lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, product: l.description, planned: l.quantityPlanned, loaded: l.quantityLoaded })),
       proof: { required: proofOf(ops) !== 'none', method: proofOf(ops) },
       /** What to choose from when it can't be delivered. */

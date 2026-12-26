@@ -295,7 +295,7 @@ export class ShipmentsService {
   private askAgain(manager: EntityManager, s: Shipment) {
     // The day they asked for themselves needs no second question.
     if (s.customerAnswer === 'another_day' && s.customerDay === s.expectedDeliveryTo) Object.assign(s, { customerAnswer: 'yes', customerDay: null });
-    else Object.assign(s, { customerAnswer: null, customerDay: null, customerNote: null, customerAnsweredAt: null });
+    else Object.assign(s, { customerAnswer: null, customerDay: null, customerNote: null, customerPerson: null, customerPersonPhone: null, customerBefore: null, customerAnsweredAt: null });
     return manager.query(`UPDATE road_events SET ended_at = now(), updated_at = now() WHERE shipment_id = $1 AND kind = 'not_ready' AND ended_at IS NULL`, [s.id]);
   }
 

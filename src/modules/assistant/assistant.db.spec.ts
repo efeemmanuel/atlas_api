@@ -255,6 +255,8 @@ describe('Ask Atlas (real database)', () => {
     it('turns a recording into words, only a real one, after the yes, within the month', async () => {
       rights.set('ai.ask', 'all');
       const file = (head: string) => ({ buffer: Buffer.from(head, 'latin1'), originalname: 'x', mimetype: 'text/plain', size: 20 });
+      await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('PERMISSION_DENIED')); // it is for deliveries, not for questions
+      rights.set('shipments.manage', 'all');
       ears = { provider: 'spitch', settings: {} }; spoken = 'Who still has my cash?';
       await expect(reading.listen(user(), file('OggS0000'))).rejects.toMatchObject(code('CANNOT_LISTEN'));
       const { voice } = await reading.tools(user());

@@ -110,7 +110,7 @@ describe('Deliveries (real database)', () => {
   it('always names one person for the goods and one for the money', async () => {
     const who = (id: string, access: any = { has: () => true }, scope: any = 'all') => deliveries.holder(T, id, access, scope);
     const s = await make({ driverId: musa, vehicleId: bike, charge: 3000, feeFrom: 'receiver', collectGoods: 20000 }), here = await make({ pickup: undefined });
-    expect(await who(s.id)).toEqual({ goods: { with: 'client', name: 'Mama Ngozi', since: null, driverId: null, sure: null }, money: null });
+    expect(await who(s.id)).toEqual({ goods: { with: 'client', name: 'Mama Ngozi', since: null, driverId: null, clientId: expect.any(String), sure: null }, money: null });
     expect((await who(here.id)).goods).toMatchObject({ with: 'office', name: 'Ikeja' });
     await shipments.dispatch(user, s.id, undefined);
     expect((await who(s.id)).goods).toMatchObject({ with: 'rider', name: 'Musa Sani', driverId: musa, sure: false });

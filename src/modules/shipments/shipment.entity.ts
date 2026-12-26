@@ -35,6 +35,10 @@ export enum ReasonKind {
   FAILURE = 'failure',
 }
 
+/** Will somebody be there? `leave_with`: the gate or a neighbour, in the note. */
+export const CUSTOMER_ANSWERS = ['yes', 'someone_else', 'leave_with', 'before', 'another_day', 'wrong_address'] as const;
+export type CustomerAnswer = (typeof CUSTOMER_ANSWERS)[number];
+
 @Entity('shipments')
 @Index(['tenantId', 'number'], { unique: true })
 export class Shipment extends TenantBaseEntity {
@@ -152,10 +156,21 @@ export class Shipment extends TenantBaseEntity {
 
   /** What the customer said when asked if somebody can receive it (delivery-updates), and the day or address they gave. */
   @Column({ name: 'customer_answer', type: 'varchar', length: 14, nullable: true })
-  customerAnswer: 'yes' | 'another_day' | 'wrong_address' | null;
+  customerAnswer: CustomerAnswer | null;
 
   @Column({ name: 'customer_day', type: 'date', nullable: true })
   customerDay: string | null;
+
+  /** Somebody else who receives it, and how to reach them. */
+  @Column({ name: 'customer_person', type: 'varchar', length: 150, nullable: true })
+  customerPerson: string | null;
+
+  @Column({ name: 'customer_person_phone', type: 'varchar', length: 20, nullable: true })
+  customerPersonPhone: string | null;
+
+  /** They leave at this time: it has to be there before. */
+  @Column({ name: 'customer_before', type: 'timestamptz', nullable: true })
+  customerBefore: Date | null;
 
   @Column({ name: 'customer_note', type: 'varchar', length: 300, nullable: true })
   customerNote: string | null;

@@ -8,6 +8,7 @@
  *   POST   /delivery-requests/:id/refuse       with a reason the client reads         shipments.manage
  *   GET    /client-page/:token                 no sign-in; the token is the key; rate-limited
  *   GET    /client-page/:token/deliveries/:id  one of them on the map
+ *   POST   /client-page/:token/deliveries/:id/share  an address to send to whoever asks where it is
  *   POST   /client-page/:token/requests        send deliveries;  /requests/:id/withdraw takes one back
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
@@ -83,6 +84,11 @@ export class ClientPageController {
   @Get('deliveries/:id') @ApiOperation({ summary: 'Where one of their deliveries is' })
   follow(@Param('token') token: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.links.follow(token, id);
+  }
+
+  @Post('deliveries/:id/share') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'A page to send to whoever asks where it is: without the delivery code' })
+  share(@Param('token') token: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.links.share(token, id);
   }
 
   @Post('requests') @Throttle({ default: { limit: 20, ttl: 60_000 } }) @ApiOperation({ summary: 'Send deliveries to the business' })

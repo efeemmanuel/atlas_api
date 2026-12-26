@@ -61,9 +61,9 @@ export class RiderPageService {
 
   async page(token: string) {
     const r = await this.rider(token), mine = [r.tenantId, r.driverId];
-    const open: { id: string }[] = await this.db.query(
-      `SELECT s.id FROM shipments s LEFT JOIN routes ro ON ro.id = s.route_id AND ro.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
-        ORDER BY ro.day NULLS LAST, ro.leaves_at, s.route_stop, s.expected_delivery_to NULLS LAST, s.created_at LIMIT ${MOST}`, mine);
+    const open: { id: string; arrivesAt: Date | null }[] = await this.db.query(
+      `SELECT s.id, a.arrives_at AS "arrivesAt" FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit') LEFT JOIN routes ro ON ro.id = s.route_id AND ro.tenant_id = s.tenant_id WHERE s.tenant_id = $1 AND s.driver_id = $2 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
+        ORDER BY a.stops_before NULLS LAST, ro.day NULLS LAST, ro.leaves_at, s.route_stop, s.expected_delivery_to NULLS LAST, s.created_at LIMIT ${MOST}`, mine);
     const [done, [held], [pay], consent] = await Promise.all([
       this.db.query(
         `SELECT s.number, s.receiver_name AS receiver, s.delivered_at AS at FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
@@ -74,8 +74,8 @@ export class RiderPageService {
            FROM rider_earnings e JOIN shipments s ON s.id = e.shipment_id JOIN organisation_settings o ON o.tenant_id = e.tenant_id WHERE e.tenant_id = $1 AND e.driver_id = $2`, mine),
       toAgree(this.db, { tenantId: r.tenantId, linkId: r.id }, 'location'),
     ]);
-    const deliveries: ({ key: string } & Awaited<ReturnType<PodService['open']>>)[] = [];
-    for (const { id } of open) deliveries.push({ key: `${token}.${id}`, ...(await this.pod.open(`${token}.${id}`)) });
+    const deliveries: ({ key: string; /** When Atlas thinks they are there. The list is in the best order to go. */ arrivesAt: Date | null } & Awaited<ReturnType<PodService['open']>>)[] = [];
+    for (const { id, arrivesAt } of open) deliveries.push({ key: `${token}.${id}`, arrivesAt, ...(await this.pod.open(`${token}.${id}`)) });
     return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, brandColor: r.brandColor, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, pay: pay.n ? { today: pay.today, owed: pay.owed } : null, deliveries, done };
   }
 

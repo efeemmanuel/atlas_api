@@ -7,6 +7,7 @@
  *   waiting                what clients sent, for the office
  *   accept / refuse        accepting makes the deliveries, all of them or none
  */
+import { UNSURE } from '../tracking/crew';
 import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'crypto';
@@ -105,9 +106,9 @@ export class ClientLinksService {
     const o = await this.owner(token), mine = [o.tenantId, o.partnerId];
     const [deliveries, requests, invoices, [notBilled], [collected], usual] = await Promise.all([
       this.db.query(
-        `SELECT s.id, s.number, s.status, s.receiver_name AS receiver, concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city') AS place, s.expected_delivery_to::text AS "dueBy", s.delivered_at AS "deliveredAt",
+        `SELECT s.id, s.number, s.status, s.receiver_name AS receiver, concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city') AS place, s.expected_delivery_to::text AS "dueBy", s.delivered_at AS "deliveredAt", CASE WHEN s.status IN ('dispatched','in_transit') AND ${UNSURE} = 0 THEN a.arrives_at END AS "arrivesAt",
                 s.charge::float8 AS charge, s.fee_from AS "feeFrom", s.collect_goods::float8 AS "collectGoods", split_part(coalesce(d.full_name, s.truck_driver, ''), ' ', 1) AS rider
-           FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id
+           FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes'
           WHERE s.tenant_id = $1 AND s.customer_partner_id = $2 AND s.status <> 'cancelled' AND (s.status NOT IN ('delivered','returned') OR coalesce(s.delivered_at, s.updated_at) > now() - $3 * interval '1 day')
           ORDER BY (s.status IN ('delivered','returned')), coalesce(s.delivered_at, s.created_at) DESC LIMIT ${MOST}`, [...mine, DAYS]),
       this.db.query(
@@ -134,10 +135,18 @@ export class ClientLinksService {
   }
 
   async follow(token: string, shipmentId: string) {
+    await this.own(token, shipmentId);
+    return this.updates.pageForSender(shipmentId);
+  }
+  /** A link to send to whoever asks "where is it?". */
+  async share(token: string, shipmentId: string) {
+    return this.updates.shareLink(shipmentId, (await this.own(token, shipmentId)).tenantId);
+  }
+  private async own(token: string, shipmentId: string) {
     const o = await this.owner(token);
     const [mine] = await this.db.query('SELECT 1 FROM shipments WHERE id = $1 AND tenant_id = $2 AND customer_partner_id = $3', [shipmentId, o.tenantId, o.partnerId]);
     if (!mine) throw ClientLinkErrors.requestNotFound();
-    return this.updates.pageForSender(shipmentId);
+    return o;
   }
 
   async ask(token: string, deliveries: RequestDto[]) {

@@ -79,7 +79,7 @@ export class ReadingService {
   /** The words of a recording. The recording is not kept. */
   async listen(user: AuthUser, file?: UploadInput) {
     const rights = await this.access.getAccess(user.tenantId, user.userId);
-    if (!rights.has('ai.ask') && !rights.has('shipments.manage')) throw AssistantErrors.notForYou();
+    if (!rights.has('shipments.manage')) throw AssistantErrors.notForYou();
     const kind = file && audioKind(file.buffer);
     if (!file || !kind) throw AssistantErrors.notAudio();
     const { live, why } = await this.gate.take(user.tenantId, 'voice');

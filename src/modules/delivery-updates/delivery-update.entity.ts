@@ -22,6 +22,11 @@ export class TrackingLink extends TenantBaseEntity {
   @Column({ length: 43 })
   token: string;
 
+  /** The same page for whoever paid or waits with the receiver: no delivery code, and nothing to answer. Made when somebody shares it. */
+  @Index({ unique: true })
+  @Column({ name: 'share_token', type: 'varchar', length: 43, nullable: true })
+  shareToken: string | null;
+
   /** Nobody hears any more every so many minutes where this one is: the customer or the office stopped it. */
   @Column({ name: 'regular_off', default: false })
   regularOff: boolean;

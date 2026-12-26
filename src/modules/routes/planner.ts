@@ -31,6 +31,24 @@ export function bestOrder(start: Point, stops: Place[], end: Point | null): numb
   return n <= EXACT ? exact(n, between, first, last, before) : improve(n, between, first, last, before);
 }
 
+/**
+ * A rider with several deliveries and no planned route: which one comes first. The shortest way through all of them, from where the rider is.
+ * Whoever has to get theirs before a time, and would be too late that way, goes first.
+ */
+export function dropOrder<T extends { lat: number; lng: number; before?: Date | string | null }>(start: Point, drops: T[], stopMinutes: number, now = new Date()): T[] {
+  const best = (from: Point, list: T[]) => bestOrder(from, list.map((d, i) => ({ shipmentId: String(i), kind: 'drop' as const, lat: d.lat, lng: d.lng })), null).map((i) => list[i]);
+  const order = best(start, drops);
+  let at = start, minutes = 0;
+  const late = order.filter((d, n) => {
+    minutes += leg(at, [d.lat, d.lng]).minutes + (n ? stopMinutes : 0);
+    at = [d.lat, d.lng];
+    return d.before && now.getTime() + minutes * 60_000 > new Date(d.before).getTime();
+  });
+  if (!late.length || late.length === drops.length) return order;
+  const first = [...late].sort((a, b) => new Date(a.before!).getTime() - new Date(b.before!).getTime()), last = first[first.length - 1];
+  return [...first, ...best([last.lat, last.lng], drops.filter((d) => !late.includes(d)))];
+}
+
 function exact(n: number, between: number[][], first: number[], last: number[], before: number[]) {
   const all = 1 << n;
   const cost = Array.from({ length: all }, () => new Float64Array(n).fill(Infinity));

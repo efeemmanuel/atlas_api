@@ -6,14 +6,14 @@ import type { DataSource } from 'typeorm';
 import type { BranchScope } from '../access/access.service';
 
 export interface Holder {
-  goods: { with: 'client' | 'office' | 'rider' | 'receiver'; name: string | null; driverId: string | null; since: Date | null; /** Only with a rider: they said themselves that they have it. */ sure: boolean | null } | null;
+  goods: { with: 'client' | 'office' | 'rider' | 'receiver'; name: string | null; driverId: string | null; clientId: string | null; since: Date | null; /** Only with a rider: they said themselves that they have it. */ sure: boolean | null } | null;
   /** Money collected at the door. Null: nothing was, or this person may not see it. */
   money: { with: 'rider' | 'counting' | 'bank' | 'office' | 'client'; name: string | null; amount: number | null; currency: string } | null;
 }
 
 export async function holderOf(db: Pick<DataSource, 'query'>, tenantId: string, id: string, scope: BranchScope, may: { money: boolean; riders: boolean; clients: boolean }): Promise<Holder | null> {
   const [x] = await db.query(
-    `SELECT s.branch_id AS "branchId", s.status::text AS status, s.pickup_address IS NOT NULL AS pickup, b.name AS branch, p.name AS client, s.receiver_name AS receiver, s.driver_id AS "driverId", d.full_name AS driver, coalesce(s.truck_driver, s.provider_name) AS outside,
+    `SELECT s.branch_id AS "branchId", s.status::text AS status, s.pickup_address IS NOT NULL AS pickup, b.name AS branch, p.name AS client, p.id AS "clientId", s.receiver_name AS receiver, s.driver_id AS "driverId", d.full_name AS driver, coalesce(s.truck_driver, s.provider_name) AS outside,
             s.created_at AS "createdAt", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", (SELECT max(e.occurred_at) FROM shipment_events e WHERE e.shipment_id = s.id AND e.to_status::text = s.status::text) AS "statusAt",
             k.at AS "loadedAt", c.id IS NOT NULL AS paid, c.status AS "moneyAt", c.method, c.collected::float8 AS collected, c.for_client::float8 AS "forClient", c.payout_id AS "payoutId", c.currency, coalesce(cd.full_name, c.carrier) AS "moneyWho"
        FROM shipments s LEFT JOIN branches b ON b.id = s.branch_id LEFT JOIN partners p ON p.id = s.customer_partner_id LEFT JOIN drivers d ON d.id = s.driver_id
@@ -22,7 +22,7 @@ export async function holderOf(db: Pick<DataSource, 'query'>, tenantId: string, 
   if (!x || (scope !== 'all' && !scope.includes(x.branchId))) return null;
   const client = may.clients ? x.client : null, rider = x.driverId ? (may.riders ? x.driver : null) : x.outside;
   const goods = ((): Holder['goods'] => {
-    const at = (w: NonNullable<Holder['goods']>['with'], name: string | null, since: Date | null, more: object = {}) => ({ with: w, name, since, driverId: null, sure: null, ...more });
+    const at = (w: NonNullable<Holder['goods']>['with'], name: string | null, since: Date | null, more: object = {}) => ({ with: w, name, since, driverId: null, clientId: w === 'client' && may.clients ? x.clientId : null, sure: null, ...more });
     if (x.status === 'cancelled') return null;
     if (x.status === 'delivered') return at('receiver', x.receiver, x.deliveredAt);
     if (x.status === 'returned') return at('client', client, x.statusAt);

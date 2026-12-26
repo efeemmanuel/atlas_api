@@ -88,6 +88,14 @@ export class ShipmentArrival {
   @Column({ length: 10 })
   source: 'traffic' | 'guess';
 
+  /** How many deliveries the rider brings before this one, in the best order from where they are (or the order of their route). */
+  @Column({ name: 'stops_before', type: 'int', default: 0 })
+  stopsBefore: number;
+
+  /** False: the phone of the rider is silent, so it is counted from the last place they were surely at. */
+  @Column({ default: true })
+  heard: boolean;
+
   /** The road it takes: [latitude, longitude] points. */
   @Column({ type: 'jsonb', nullable: true })
   route: [number, number][] | null;

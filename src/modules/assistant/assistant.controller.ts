@@ -10,7 +10,7 @@
  *   GET  /assistant/tools         no permission       what reads deliveries and turns speech into words; words to agree to
  *   POST /assistant/tools/agree   integrations.manage
  *   POST /assistant/read          shipments.manage    a message into deliveries, to check
- *   POST /assistant/listen        ai.ask or shipments.manage   a recording into words
+ *   POST /assistant/listen        shipments.manage   a recording into words
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';

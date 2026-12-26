@@ -4,6 +4,7 @@ import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { ShipmentArrival } from '../tracking/position.entity';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';
 import { Tenant } from '../auth/entities/tenant.entity';
@@ -38,7 +39,7 @@ describe("A client's own page (real database)", () => {
   const waiting = async () => (await links.waiting(T, undefined, 'all')).data;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_client_links', [KnownPlace, ClientLink, DeliveryRequest, Tenant, SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantSequence, User, Role, RoleAssignment]);
+    db = await openTestDb('atlas_test_client_links', [ShipmentArrival, KnownPlace, ClientLink, DeliveryRequest, Tenant, SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantSequence, User, Role, RoleAssignment]);
     for (const id of [T, OTHER]) {
       await repo(Tenant).save({ id, name: 'Horizon Dispatch', slug: id, status: 'active', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: id, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: {} });

@@ -24,7 +24,8 @@ import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, UpdateMoment, Update
 import { TrafficService } from '../tracking/traffic.service';
 import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
-import { FailedVisit, type Shipment } from '../shipments/shipment.entity';
+import { type CustomerAnswer, FailedVisit, type Shipment } from '../shipments/shipment.entity';
+import { UNSURE } from '../tracking/crew';
 import { asksCode, codeOf, proofOf } from '../pod/code';
 import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
@@ -43,6 +44,8 @@ const ASK_FROM = 8, ASK_UNTIL = 20;
 const MOVED_KM = 0.3, OTHER_TIME = 10, NIGHT_FROM = 22, NIGHT_UNTIL = 6, SOON_MINUTES = 120;
 /** So many messages go out at the same time. */
 const AT_ONCE = 10;
+/** What the address of a shared page looks like. */
+const SHARE = /^[\w-]{24}$/;
 /** The customer's page closes this long after the delivery ended. */
 const PAGE_HOURS = 48;
 /** The job that sends a message again. */
@@ -61,14 +64,14 @@ interface Row {
   receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
   customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdateWay | 'none' | null; regularOff: boolean;
   business: string; timezone: string; settings: Partial<OperationalSettings>;
-  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; otherStops: number;
+  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; /** Deliveries that come first. */ before: number | null; heard: boolean | null; /** On the same trip, and nobody knows in which order. */ unsure: number;
 }
 
 const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
     (now() AT TIME ZONE o.timezone)::date::text AS today, extract(hour FROM now() AT TIME ZONE o.timezone)::int AS hour, s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
     c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
-    o.trading_name AS business, o.currency, (coalesce(s.collect_goods, 0) + CASE WHEN s.fee_from = 'receiver' THEN coalesce(s.charge, 0) ELSE 0 END)::float8 AS pay, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
-    (SELECT count(*)::int FROM shipments x WHERE x.tenant_id = s.tenant_id AND x.vehicle_id = s.vehicle_id AND x.id <> s.id AND x.status IN ('dispatched','in_transit')) AS "otherStops"
+    o.trading_name AS business, o.currency, (coalesce(s.collect_goods, 0) + CASE WHEN s.fee_from = 'receiver' THEN coalesce(s.charge, 0) ELSE 0 END)::float8 AS pay, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.stops_before AS before, a.heard, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
+    ${UNSURE} AS unsure
   FROM shipments s
   JOIN tenants t ON t.id = s.tenant_id
   JOIN organisation_settings o ON o.tenant_id = s.tenant_id
@@ -209,10 +212,10 @@ export class DeliveryUpdatesService {
 
   /** One message by each way. Those another server already sent are left out. */
   private async send(x: Row, moment: Told, by: string | null, turn = 0) {
-    const known = x.arrivesAt && x.otherStops === 0 ? windowOf(x.arrivesAt, x.source!) : null;
+    const known = x.arrivesAt && !x.unsure ? windowOf(x.arrivesAt, x.source!, new Date(), x) : null;
     const when = known ? clock(known.from, known.to, x.timezone) : '';
     const text =
-      moment === 'where_now' ? whereSentence({ place: await this.traffic.placeName(x.lat!, x.lng!), km: x.otherStops ? null : x.kmLeft, when, otherStops: x.otherStops > 0 })
+      moment === 'where_now' ? whereSentence({ place: await this.traffic.placeName(x.lat!, x.lng!), km: x.unsure || x.before ? null : x.kmLeft, when, before: x.unsure ? null : (x.before ?? 0) })
       : sentence(moment, moment === 'ready' ? (x.dueBy ? dayWords(x.dueBy) : '') : when);
     const about = { moment: by ? ('by_hand' as const) : moment, turn, text, toldArrivesAt: known && x.arrivesAt, latitude: x.lat, longitude: x.lng };
     const sent = await Promise.all(waysOf(x).map((w) => this.sendBy(x, moment, about, w, by)));
@@ -274,6 +277,9 @@ export class DeliveryUpdatesService {
 
   async page(token: string) {
     const link = await this.db.getRepository(TrackingLink).findOneBy({ token });
+    // The page somebody shared: it only shows, and never the code.
+    const shared = !link && SHARE.test(token) && (await this.db.getRepository(TrackingLink).findOneBy({ shareToken: token }));
+    if (shared) return { ...(await this.pageForSender(shared.shipmentId)), code: null, visit: null };
     const page = await this.pageOf(link?.shipmentId ?? null);
     if (!link!.openedAt) await this.db.getRepository(TrackingLink).update({ id: link!.id, openedAt: IsNull() }, { openedAt: new Date() });
     const { shipmentId } = link!, [o] = await this.db.query(`SELECT o.settings FROM organisation_settings o JOIN shipments s ON s.tenant_id = o.tenant_id WHERE s.id = $1`, [shipmentId]);
@@ -313,6 +319,14 @@ export class DeliveryUpdatesService {
     return { ...(await this.pageOf(shipmentId)), ready: null, regular: null };
   }
 
+  /** An address for whoever the sender wants to show it to. Never the receiver's own: that one has the code on it. */
+  async shareLink(shipmentId: string, tenantId: string) {
+    await this.urlFor({ id: shipmentId, tenantId });
+    const links = this.db.getRepository(TrackingLink);
+    await links.update({ shipmentId, shareToken: IsNull() }, { shareToken: randomBytes(18).toString('base64url') });
+    return { url: this.address((await links.findOneByOrFail({ shipmentId })).shareToken!) };
+  }
+
   private async pageOf(shipmentId: string | null) {
     const [x] = shipmentId
       ? await this.db.query(
@@ -323,7 +337,7 @@ export class DeliveryUpdatesService {
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.seen_at AS "seenAt",
                   a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
                   c.updates_by AS "updatesBy",
-                  (SELECT count(*)::int FROM shipments y WHERE y.tenant_id = s.tenant_id AND y.vehicle_id = s.vehicle_id AND y.id <> s.id AND y.status IN ('dispatched','in_transit')) AS "otherStops"
+                  a.stops_before AS before, a.heard, ${UNSURE} AS unsure, s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
              LEFT JOIN tracking_links k ON k.shipment_id = s.id
@@ -343,21 +357,21 @@ export class DeliveryUpdatesService {
     // The vehicle is shown only while these goods are on it.
     const onRoad = ROAD.includes(x.status);
     const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
-    const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source) : null;
+    const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source, new Date(), x) : null;
     return {
       business: { name: x.business, logoUrl: x.logoUrl, brandColor: x.brandColor, phone: x.phone, email: x.email, timezone: x.timezone, country: x.country },
       number: x.number,
       status: x.status,
       dueBy: x.dueBy,
-      /** Before it leaves: can somebody receive it? They may change their answer until then. */
-      ready: BEFORE.includes(x.status) ? { answer: x.answer, day: x.answerDay, today: x.today } : null,
+      /** Can somebody receive it? They may change their answer until it is there. */
+      ready: BEFORE.includes(x.status) || onRoad ? { answer: x.answer as CustomerAnswer | null, day: x.answerDay as string | null, note: x.answerNote as string | null, person: x.person as string | null, before: x.answerBefore as Date | null, today: x.today as string, left: onRoad } : null,
       deliveredAt: x.deliveredAt,
       carrier: onRoad ? { driver: x.driver, vehicleType: x.vehicleType, registrationNumber: x.registration } : null,
-      /** With other stops on the vehicle the time is the earliest: nobody knows yet which comes first. */
-      arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, otherStops: x.otherStops } : null,
+      /** `before`: how many deliveries come first. Not `sure`: others on this trip are not on the map, so it may be later. Not `heard`: the rider's phone is silent. */
+      arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, before: x.before as number, sure: !x.unsure, heard: x.heard as boolean } : null,
       position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
-      route: onRoad && x.lat != null && x.otherStops === 0 ? x.route : null,
+      route: onRoad && x.lat != null && !x.unsure && !x.before ? x.route : null,
       /** They hear every so many minutes where it is, and may stop that here. */
       regular: onRoad && ops.customerUpdates && ops.customerUpdatesEvery && x.updatesBy !== 'none' ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null,
     };
@@ -370,21 +384,33 @@ export class DeliveryUpdatesService {
     return this.page(token);
   }
 
-  /** The customer says if somebody can receive it. What isn't a yes goes on the list of what needs attention; a person changes the day or the address. */
+  /**
+   * The receiver says who will be there, also while it is on the way. A person who receives it for them, or the gate, needs nobody's yes: the rider reads it.
+   * Another day, another address, or a time that can't be made goes on the list of what needs attention.
+   */
   async ready(token: string, dto: ReadyDto) {
-    const page = await this.page(token);
-    if (!page.ready) throw new ConflictException({ code: 'LEFT_ALREADY', message: 'It is on its way already. Call us if something changed.' });
-    if (dto.answer === 'another_day' && (!dto.day || dto.day <= page.ready.today)) throw new BadRequestException({ code: 'DAY_NEEDED', message: 'Choose a day after today.' });
-    if (dto.answer === 'wrong_address' && !dto.note) throw new BadRequestException({ code: 'ADDRESS_NEEDED', message: 'Write the right address.' });
-    const { shipmentId } = await this.db.getRepository(TrackingLink).findOneByOrFail({ token });
-    const day = dto.answer === 'another_day' ? dto.day! : null;
+    const page = await this.page(token), link = await this.db.getRepository(TrackingLink).findOneBy({ token });
+    if (!link || !page.ready) throw new ConflictException({ code: 'NOTHING_TO_ANSWER', message: 'This can not be changed any more. Call us if something is wrong.' });
+    const no = (code: string, message: string) => new BadRequestException({ code, message });
+    if (dto.answer === 'another_day' && (!dto.day || dto.day <= page.ready.today)) throw no('DAY_NEEDED', 'Choose a day after today.');
+    if (dto.answer === 'wrong_address' && !dto.note) throw no('ADDRESS_NEEDED', 'Write the right address.');
+    if (dto.answer === 'someone_else' && (!dto.person || !dto.personPhone)) throw no('PERSON_NEEDED', 'Write who receives it and their phone number.');
+    if (dto.answer === 'leave_with' && !dto.note) throw no('PLACE_NEEDED', 'Write who we can leave it with.');
+    if (dto.answer === 'before' && !dto.time) throw no('TIME_NEEDED', 'Choose the time you leave.');
+    const day = dto.answer === 'another_day' ? dto.day! : null, other = dto.answer === 'someone_else';
     const s = await this.db.transaction(async (m) => {
-      const [rows]: [Shipment[]] = await m.query(
-        `UPDATE shipments SET customer_answer = $2, customer_day = $3, customer_note = $4, customer_answered_at = now(), updated_at = now() WHERE id = $1 AND status = ANY($5::text[]::shipments_status_enum[])
-         RETURNING id, tenant_id AS "tenantId", number, vehicle_id AS "vehicleId", driver_id AS "driverId"`, [shipmentId, dto.answer, day, dto.note || null, BEFORE]);
-      if (!rows.length) throw new ConflictException({ code: 'LEFT_ALREADY', message: 'It is on its way already. Call us if something changed.' });
-      if (dto.answer === 'yes') await m.query(`UPDATE road_events SET ended_at = now(), updated_at = now() WHERE shipment_id = $1 AND kind = 'not_ready' AND ended_at IS NULL`, [shipmentId]);
-      else await roadNews(m, rows[0], 'not_ready', day ? `They ask for ${dayWords(day)}.${dto.note ? ` "${dto.note}"` : ''}` : `They gave another address: "${dto.note}"`);
+      const [rows]: [(Shipment & { until: Date | null })[]] = await m.query(
+        `UPDATE shipments s SET customer_answer = $2, customer_day = $3, customer_note = $4, customer_person = $5, customer_person_phone = $6, customer_answered_at = now(), updated_at = now(),
+                customer_before = ((CASE WHEN s.status IN ('dispatched','in_transit') THEN (now() AT TIME ZONE o.timezone)::date ELSE coalesce(s.expected_delivery_to, (now() AT TIME ZONE o.timezone)::date) END) + $7::time) AT TIME ZONE o.timezone
+           FROM organisation_settings o WHERE o.tenant_id = s.tenant_id AND s.id = $1 AND s.status = ANY($8::text[]::shipments_status_enum[])
+         RETURNING s.id, s.tenant_id AS "tenantId", s.number, s.vehicle_id AS "vehicleId", s.driver_id AS "driverId", s.customer_before AS until`,
+        [link.shipmentId, dto.answer, day, dto.note || null, other ? dto.person : null, other ? dto.personPhone : null, dto.answer === 'before' ? dto.time : null, [...BEFORE, ...ROAD]]);
+      if (!rows.length) throw new ConflictException({ code: 'NOTHING_TO_ANSWER', message: 'This can not be changed any more. Call us if something is wrong.' });
+      const until = rows[0].until && new Date(rows[0].until);
+      if (until && until.getTime() < Date.now()) throw no('TIME_PASSED', 'That time has passed already. Choose a later one, or somebody else who receives it.');
+      const says = day ? `They ask for ${dayWords(day)}.` : dto.answer === 'wrong_address' ? 'They gave another address:' : until ? `They leave at ${new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: page.business.timezone }).format(until)}.` : null;
+      if (says) await roadNews(m, rows[0], 'not_ready', `${says}${dto.note ? ` "${dto.note}"` : ''}`);
+      else await m.query(`UPDATE road_events SET ended_at = now(), updated_at = now() WHERE shipment_id = $1 AND kind = 'not_ready' AND ended_at IS NULL`, [link.shipmentId]);
       return rows[0];
     });
     await this.audit.record({ tenantId: s.tenantId, actorUserId: null, action: 'shipment.customer_answered', entityType: 'shipment', entityId: s.id, details: { answer: dto.answer, day } });
@@ -403,6 +429,9 @@ export class DeliveryUpdatesService {
     const links = this.db.getRepository(TrackingLink);
     await links.createQueryBuilder().insert().values({ tenantId: x.tenantId, shipmentId: x.id, token: randomBytes(18).toString('base64url') }).orIgnore().execute();
     const { token } = await links.findOneByOrFail({ shipmentId: x.id });
+    return this.address(token);
+  }
+  private address(token: string) {
     return `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/t/${token}`;
   }
 }
@@ -420,7 +449,7 @@ function waysOf(x: Row): Way[] {
 }
 
 interface Past { moment: string; at: Date; toldArrivesAt: Date | null; turn?: number; lat?: number | null; lng?: number | null }
-type Now = Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'lat' | 'lng' | 'regularOff' | 'otherStops' | 'settings'>;
+type Now = Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'lat' | 'lng' | 'regularOff' | 'unsure' | 'before' | 'settings'>;
 
 /** The one thing to tell now, if any. Exported for its test. */
 export function dueNow(x: Now, told: Past[], now = new Date()): Told | null {
@@ -438,12 +467,12 @@ export function dueNow(x: Now, told: Past[], now = new Date()): Told | null {
   const last = told.filter((t) => t.moment !== 'ready').at(-1);
   // The timer looks once a minute, so half a minute early is on time.
   if (last && ago(last.at) < 4.5) return null;
-  // A time is named only when these goods come next for sure.
-  const arrivesAt = x.otherStops > 0 ? null : x.arrivesAt;
+  // A time is named only when it is known which delivery comes when.
+  const arrivesAt = x.unsure ? null : x.arrivesAt;
   if (arrivesAt) {
     const named = told.filter((t) => t.toldArrivesAt).at(-1);
     if (named && may('delayed') && (new Date(arrivesAt).getTime() - new Date(named.toldArrivesAt!).getTime()) / MINUTE >= DELAY_MINUTES) return 'delayed';
-    if (may('nearby') && -ago(arrivesAt) <= NEARBY_MINUTES) return 'nearby';
+    if (may('nearby') && !x.before && -ago(arrivesAt) <= NEARBY_MINUTES) return 'nearby';
   }
   if (!every || x.regularOff || x.lat === null || x.lng === null || ago(last?.at ?? x.dispatchedAt) < every - 0.5) return null;
   const night = x.hour >= NIGHT_FROM || x.hour < NIGHT_UNTIL;

@@ -217,7 +217,7 @@ export class RoadService {
 
   /** Before it is late: the time of arrival is past the last hour of the day it was promised for. */
   private async lateAhead() {
-    const LATE = `s.status IN ('dispatched','in_transit') AND a.checked_at > now() - interval '20 minutes' AND ${CLOSING} > now() AND a.arrives_at > ${CLOSING}`;
+    const LATE = `s.status IN ('dispatched','in_transit') AND a.checked_at > now() - interval '20 minutes' AND a.heard AND ${CLOSING} > now() AND a.arrives_at > ${CLOSING}`;
     await this.db.query(
       `INSERT INTO road_events (tenant_id, shipment_id, vehicle_id, driver_id, kind, started_at)
        SELECT s.tenant_id, s.id, s.vehicle_id, s.driver_id, 'late_ahead', now() FROM shipments s JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = s.tenant_id JOIN shipment_arrivals a ON a.shipment_id = s.id
