@@ -210,6 +210,8 @@ export class PodService {
       timezone: organisation.timezone,
       collect: toCollect(shipment) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
       business: organisation.tradingName,
+      logoUrl: organisation.logoUrl,
+      brandColor: organisation.brandColor,
       /** Whom to call, and the country for its emergency number. */
       office: { phone: organisation.contactPhone, country: organisation.country },
       /** Atlas wants to know why the vehicle stopped, or left the planned road. */

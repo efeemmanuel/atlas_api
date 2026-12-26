@@ -14,5 +14,7 @@ export const SettingsErrors = {
 
   cashOpen: (what: string[]) => new ConflictException({ code: 'CASH_STILL_OPEN', message: `Settle this first, then switch it off: ${what.join(', ')}.` }),
 
+  logoNotPicture: () => new BadRequestException({ code: 'LOGO_NOT_PICTURE', message: "This picture can't be read. Choose a JPG or PNG." }),
+
   invalidTimezone: (tz: string) => new BadRequestException({ code: 'INVALID_TIMEZONE', message: `Unknown time zone: ${tz}.` }),
 };

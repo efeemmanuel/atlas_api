@@ -253,7 +253,7 @@ export class EmployeesService {
   async previewInvitation(token: string) {
     const invitation = await this.usableInvitation(token);
     const tenant = await this.tenants.findOneOrFail({ where: { id: invitation.tenantId } });
-    return { businessName: tenant.name, email: invitation.email, fullName: invitation.fullName, expiresAt: invitation.expiresAt };
+    return { businessName: tenant.name, email: invitation.email, fullName: invitation.fullName, expiresAt: invitation.expiresAt, look: await this.settings.signInLook({ tenantId: tenant.id }) };
   }
 
   /** Creates the account, marks the invite used, and signs the person in. */

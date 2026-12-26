@@ -2,15 +2,17 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Tenant } from '../auth/entities/tenant.entity';
+import { BusinessLogo } from './entities/business-logo.entity';
 import { OrganisationSettings } from './entities/organisation-settings.entity';
 import { ScreenLayout } from './entities/screen-layout.entity';
 import { LayoutsController } from './layouts.controller';
+import { LogoController } from './logo.controller';
 import { SettingsController } from './settings.controller';
 import { SettingsService } from './settings.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([OrganisationSettings, Tenant, ScreenLayout])],
-  controllers: [SettingsController, LayoutsController],
+  imports: [TypeOrmModule.forFeature([OrganisationSettings, Tenant, ScreenLayout, BusinessLogo])],
+  controllers: [SettingsController, LayoutsController, LogoController],
   providers: [SettingsService],
   exports: [SettingsService],
 })

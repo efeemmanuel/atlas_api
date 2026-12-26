@@ -83,7 +83,7 @@ describe('Platform admin', () => {
     const dto = { name: `Business ${n}`, country: 'NG', setup: {}, admin: { fullName: 'Ada Okafor', email: `ada${n}@business.example.com` }, ...change };
     return { ...(await tenants.create(efe, dto as CreateTenantDto)), email: dto.admin.email };
   };
-  const tokenIn = (html: string) => decodeURIComponent(/token=([^"]+)"/.exec(html)![1]);
+  const tokenIn = (html: string) => decodeURIComponent(/token=([^"&]+)/.exec(html)![1]);
   const join = (email: string) => employees.acceptInvitation({ token: tokenIn(emails.filter((e) => e.to === email).at(-1)!.html), password: 'Lagos2026secure' });
 
   it('starts a business with ready-made roles', async () => {
@@ -272,6 +272,8 @@ describe('Platform admin', () => {
     await expect(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' })).resolves.toBeDefined();
 
     expect(await tenants.sendPasswordReset(efe, t.id, user.id)).toEqual({ emailSent: true });
+    // The page it opens wears the look of the business.
+    expect(emails.at(-1)!.html).toMatch(/reset-password\?token=[^"&]+&(amp|#38);b=[\w-]+"/);
     await tenantAuth.resetPassword({ token: tokenIn(emails.at(-1)!.html), newPassword: 'Kano2026strong' });
     const other = await bringIn();
     expect(await code(tenants.unlock(efe, other.id, user.id))).toBe('PERSON_NOT_FOUND');

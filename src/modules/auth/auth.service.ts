@@ -200,7 +200,9 @@ export class AuthService {
     );
     await this.audit.record({ tenantId: user.tenantId, actorUserId: askedBy, action: 'auth.password_reset_requested', entityType: 'user', entityId: user.id, ip });
 
-    const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    // With the business in it, the page wears its logo and colour.
+    const slug = (await this.tenants.findOne({ where: { id: user.tenantId } }))?.slug;
+    const url = `${this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'}/reset-password?token=${encodeURIComponent(rawToken)}${slug ? `&b=${encodeURIComponent(slug)}` : ''}`;
     const { subject, html } = await mail(this.users.manager, user.tenantId, 'password', { name: user.fullName, minutes: RESET_TOKEN_MINUTES, link: url });
     const r = await this.messaging.email(user.tenantId, user.email, subject, html);
     // DEVELOPMENT ONLY, when nothing could be sent: written to the server log, never returned.

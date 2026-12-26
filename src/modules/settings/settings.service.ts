@@ -151,6 +151,23 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
+  /** What the sign-in page shows of a business before anybody signs in: its name, logo and colour, nothing private. By its link name, or by its id (an invitation). */
+  async signInLook(by: { slug?: string; tenantId?: string }) {
+    const [r] = await this.dataSource.query(
+      `SELECT coalesce(s.trading_name, s.legal_name, t.name) AS name, t.slug, s.brand_color AS "brandColor", s.logo_url AS "logoUrl"
+         FROM tenants t JOIN organisation_settings s ON s.tenant_id = t.id
+        WHERE t.status = 'active' AND (t.slug = $1 OR t.id::text = $2)`,
+      [by.slug ?? null, by.tenantId ?? null],
+    );
+    return (r ?? null) as { name: string; slug: string; brandColor: string | null; logoUrl: string | null } | null;
+  }
+
+  /** The end of the business's own sign-in address (/login?b=...). */
+  async slugOf(tenantId: string): Promise<string | null> {
+    const [t] = await this.dataSource.query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId]);
+    return t?.slug ?? null;
+  }
+
   private defaultsFor(tenantId: string, countryCode: string, tradingName: string): Partial<OrganisationSettings> {
     const c = findCountry(countryCode) ?? FALLBACK_COUNTRY;
     return {

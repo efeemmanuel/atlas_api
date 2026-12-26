@@ -39,6 +39,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Calls to other services go through `integrations/provider-call.ts`: tried again only when the service surely did nothing (`ProviderBusy`), never after a timeout, so nobody gets a message twice.
 - Caching: rights and settings are asked once per GET request (`oncePerRequest`), never kept longer, so a change counts on the next click. Don't change what it returns.
 - Security: `common/environment.ts` refuses to start live with weak secrets; browsers may call only from `WEB_APP_URL`; request limits count per person (`FairThrottlerGuard`). Mask addresses and phones in logs.
+- A business has its own logo and colour everywhere (`signInLook` for the pages before sign-in: name, logo, colour, nothing else). A logo is a small PNG in `business_logos`; `logo_url` is its address on Atlas, and emails put the web address in front.
 - What a business can do without is a switch in Settings (`SWITCHES` in `organisation-settings.entity.ts`): `@NeedsSwitch('…')` refuses the routes, and nothing we send links to a page that is off. A new one gets its default there and, for businesses that exist, in a migration.
   Cash at the door goes off only when `cash/still-open.ts` finds nothing. Always on: SOS, the record of who did what, telling owners about changed money or a missing code.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`; a new action gets its sentence in `platform/activity-words.ts`.

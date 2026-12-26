@@ -34,6 +34,9 @@ export function fill(template: string, values: Values, write: (key: string, valu
 
 export interface Look { name: string; phone: string; email: string; logoUrl: string | null; colour: string }
 
+/** A logo kept in Atlas has no web address of its own yet; an email needs all of it. */
+const full = (url: string | null) => (url?.startsWith('/api/') ? `${(process.env.WEB_APP_URL ?? 'http://localhost:3001').replace(/\/$/, '')}${url}` : /^https?:\/\//.test(url ?? '') ? url : null);
+
 /** Who the message is from, and how they look. */
 export async function lookOf(db: Db, tenantId: string): Promise<Look> {
   const atlas = tenantId === ATLAS;
@@ -41,7 +44,7 @@ export async function lookOf(db: Db, tenantId: string): Promise<Look> {
     const [x] = atlas
       ? await db.query(`SELECT name, phone, email, NULL AS "logoUrl", NULL AS colour FROM billing_settings LIMIT 1`)
       : await db.query(`SELECT trading_name AS name, contact_phone AS phone, contact_email AS email, logo_url AS "logoUrl", brand_color AS colour FROM organisation_settings WHERE tenant_id = $1`, [tenantId]);
-    if (x) return { name: x.name, phone: x.phone ?? '', email: x.email ?? '', logoUrl: /^https?:\/\//.test(x.logoUrl ?? '') ? x.logoUrl : null, colour: /^#[0-9a-f]{6}$/i.test(x.colour ?? '') ? x.colour : ATLAS_COLOUR };
+    if (x) return { name: x.name, phone: x.phone ?? '', email: x.email ?? '', logoUrl: full(x.logoUrl), colour: /^#[0-9a-f]{6}$/i.test(x.colour ?? '') ? x.colour : ATLAS_COLOUR };
   } catch (e) {
     logger.warn(`The look of a message could not be read: ${(e as Error).message}`);
   }
