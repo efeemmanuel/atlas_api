@@ -34,6 +34,12 @@ export class UpdateRoleDto {
   permissions?: string[];
 }
 
+export class ChooseWaitingDto {
+  @ApiProperty({ example: ['fleet.manage'], description: 'Out of what waits on the role (GET /roles, waiting). Empty: none of them.' })
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  give: string[];
+}
+
 export class AssignRoleDto {
   @ApiProperty() @IsUUID()
   roleId: string;

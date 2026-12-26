@@ -23,8 +23,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 ## Patterns
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows. Never hard-code one business.
 - Guards in order: Throttler, JwtAuthGuard, PermissionGuard (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
-- Permissions live in `access/permissions.catalog.ts`: 27, kept short on purpose. A new button joins one of them; a new permission only when the owner asks. When the list changes, raise `PERMISSIONS_VERSION` and name the older ones in `was` (with `since`),
-  so existing roles keep what they could do. Uploading files and asking for support need none. A new business starts with ready-made roles (`access/starter-roles.ts`).
+- Permissions live in `access/permissions.catalog.ts`: 27, kept short on purpose. A new button joins one of them; a new permission only when the owner asks. When the list changes, raise `PERMISSIONS_VERSION` and name the older ones in `was`, its own older self too (with `since`).
+  A role gets a joined one only when it had every part (`access/role-upgrade.ts`); a role that had some is never given more by itself: it waits on the role until somebody chooses on Users and access. Uploading files and asking for support need none. A new business starts with ready-made roles (`access/starter-roles.ts`).
 - `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). They bring businesses in, set plans and limits, and suspend.
   Every platform route names what it needs with `@PlatformCan('plans.manage')`. Inside a business (x-atlas-tenant header) their roles let them only look, or change things too.
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
