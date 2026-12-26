@@ -158,6 +158,7 @@ export class ShipmentWatch {
 @Entity('vehicle_trail')
 @Index(['tenantId', 'seenAt'])
 @Index(['shipmentId', 'seenAt'])
+@Index(['driverId', 'seenAt'])
 export class VehicleTrail {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -167,6 +168,10 @@ export class VehicleTrail {
 
   @Column({ name: 'vehicle_id', type: 'uuid', nullable: true })
   vehicleId: string | null;
+
+  /** Whose phone said so, for the replay: a delivery can go to somebody else later. Null when it wasn't the rider's. */
+  @Column({ name: 'driver_id', type: 'uuid', nullable: true })
+  driverId: string | null;
 
   @Column({ name: 'shipment_id', type: 'uuid' })
   shipmentId: string;

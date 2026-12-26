@@ -2,7 +2,6 @@
  * TrackingService: where every vehicle is, for the live map.
  *
  *   record   saves the last place a shipment was seen (called from the driver's delivery link)
- *   trail    where the vehicles went on one day, for the replay
  *   map      one row per vehicle, plus goods on the road with a transport company, each with one state:
  *              sos       the driver pressed SOS and nobody handled it yet
  *              problem   the driver reported a breakdown or an accident, and nobody handled it yet
@@ -57,7 +56,7 @@ export class TrackingService {
 
   async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver') {
     const now = new Date();
-    const { tenantId, id: shipmentId, vehicleId } = shipment;
+    const { tenantId, id: shipmentId, vehicleId, driverId } = shipment;
     // Close to the planned road: shown on it. The phone's own reading is kept beside it.
     const road = (await manager.findOne(ShipmentArrival, { where: { shipmentId }, select: { shipmentId: true, route: true } }))?.route;
     const snap = snapToRoad(road, [at.latitude, at.longitude], at.accuracy);
@@ -93,27 +92,13 @@ export class TrackingService {
 
     const last = await manager.findOne(VehicleTrail, { where: { shipmentId }, order: { seenAt: 'DESC' } });
     if (last && now.getTime() - last.seenAt.getTime() < TRAIL_MINUTES * 60_000 && kmBetween(last.latitude, last.longitude, latitude, longitude) * 1000 < TRAIL_METRES) return;
-    await manager.insert(VehicleTrail, { tenantId, shipmentId, vehicleId, latitude, longitude, seenAt: now });
+    await manager.insert(VehicleTrail, { tenantId, shipmentId, vehicleId, driverId: source === 'driver' ? driverId : null, latitude, longitude, seenAt: now });
     await manager.delete(VehicleTrail, { tenantId, seenAt: LessThan(new Date(now.getTime() - TRAIL_DAYS * 86_400_000)) });
   }
 
-  /** Where each vehicle went on one day (the business's own day), at most one point a minute. Times are epoch seconds, to keep it small. */
-  async trail(tenantId: string, scope: BranchScope, day: string, timezone: string, branchId?: string) {
-    const rows: { id: string; registration: string; type: string; lat: number; lng: number; at: number }[] = await this.dataSource.query(
-      `SELECT DISTINCT ON (v.registration_number, v.id, date_trunc('minute', t.seen_at))
-              v.id, v.registration_number AS registration, v.type, t.latitude::float AS lat, t.longitude::float AS lng, extract(epoch FROM t.seen_at)::int AS at
-         FROM vehicle_trail t JOIN vehicles v ON v.id = t.vehicle_id AND v.tenant_id = $1
-        WHERE t.tenant_id = $1 AND ($2::uuid[] IS NULL OR v.branch_id = ANY($2))
-          AND t.seen_at >= ($3::date::timestamp AT TIME ZONE $4) AND t.seen_at < (($3::date + 1)::timestamp AT TIME ZONE $4)
-        ORDER BY v.registration_number, v.id, date_trunc('minute', t.seen_at), t.seen_at`,
-      [tenantId, branches(scope, branchId), day, timezone],
-    );
-    const vehicles = new Map<string, { id: string; registrationNumber: string; type: string; points: [at: number, latitude: number, longitude: number][] }>();
-    for (const r of rows) {
-      if (!vehicles.has(r.id)) vehicles.set(r.id, { id: r.id, registrationNumber: r.registration, type: r.type, points: [] });
-      vehicles.get(r.id)!.points.push([r.at, r.lat, r.lng]);
-    }
-    return { day, items: [...vehicles.values()] };
+  /** People were told the way they went is kept for 30 days: also where nobody sends a position any more. */
+  async forget() {
+    await this.dataSource.getRepository(VehicleTrail).delete({ seenAt: LessThan(new Date(Date.now() - TRAIL_DAYS * 86_400_000)) });
   }
 
   /** What a picked vehicle carries and the road it takes. Null when the shipment isn't theirs to see. */
