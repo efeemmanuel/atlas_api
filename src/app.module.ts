@@ -1,6 +1,7 @@
 /**
  * Root module: config, database, rate limiting, global guards, and feature modules.
  */
+import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -65,8 +66,10 @@ import { TrackingModule } from './modules/tracking/tracking.module';
         autoLoadEntities: true,
         // One slow question must not hold up everybody else: it is stopped, and so is a transaction nobody finishes.
         extra: { max: Number(config.get('DB_POOL') ?? 20), connectionTimeoutMillis: 10_000, statement_timeout: 60_000, idle_in_transaction_session_timeout: 60_000 },
-        // Auto-create tables in local development only. Never in production.
-        synchronize: config.get('DB_SYNCHRONIZE') === 'true' && config.get('NODE_ENV') !== 'production',
+        // The saved steps in infrastructure/database/migrations bring the tables up to date before Atlas starts; when one fails, it doesn't start and nothing is changed.
+        // DB_SYNCHRONIZE=true skips them and lets the code change the tables by itself, which can lose data: only for trying things out on your own computer.
+        migrations: [join(__dirname, 'infrastructure/database/migrations/*.js')],
+        ...(config.get('DB_SYNCHRONIZE') === 'true' && config.get('NODE_ENV') !== 'production' ? { synchronize: true } : { migrationsRun: true, migrationsTransactionMode: 'all' as const }),
       }),
     }),
 
