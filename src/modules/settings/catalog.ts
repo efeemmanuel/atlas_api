@@ -132,8 +132,8 @@ const model = ({ own = [], starts = [], ...m }: Omit<BusinessModel, 'features'> 
 
 export const MODELS: BusinessModel[] = [
   model({
-    key: 'dispatch', pack: 'logistics', name: 'Dispatch',
-    description: 'Riders on bikes or in vans who bring things for other businesses and people, mostly inside a town.',
+    key: 'dispatch', pack: 'logistics', name: 'Dispatch company',
+    description: 'Picks up parcels and drops them off for other people and businesses, by bike, car or van.',
     flow: ['Request', 'Rider', 'Pickup', 'Drop-off with proof', 'Charge'],
     always: ['fleet', 'shipments', 'customers'], starts: ['hires'],
     own: [
@@ -141,8 +141,8 @@ export const MODELS: BusinessModel[] = [
     ],
   }),
   model({
-    key: 'haulage', pack: 'logistics', name: 'Haulage',
-    description: 'Trucks that carry loads for other companies: inside a state, between states and across borders.',
+    key: 'haulage', pack: 'logistics', name: 'Haulage company',
+    description: 'Carries big loads by truck for other companies: within a state, between states or across a border.',
     flow: ['Load', 'Waybill', 'Truck', 'Loading', 'Checkpoints', 'Delivery with proof', 'Invoice'],
     always: ['fleet', 'shipments', 'customers'],
     own: [
@@ -153,23 +153,23 @@ export const MODELS: BusinessModel[] = [
   }),
   model({
     key: 'small_business', pack: 'supply_chain', name: 'Small business owner',
-    description: 'Sells goods, online or from a shop. Keeps the stock, fills in orders and sees who has paid. One person can do it all.',
+    description: 'Buys goods and sells them, in a shop or online. Keeps the stock, takes orders and sees who has paid. One person can run it all.',
     flow: ['Goods come in', 'Stock', 'Order', 'Handed over or sent', 'Paid'],
     always: ['products', 'locations', 'inventory', 'customers', 'orders'],
   }),
   model({
-    key: 'own_production', pack: 'supply_chain', name: 'Own production',
-    description: 'Makes what it sells: materials come in, a recipe turns them into goods, and the goods go into stock.',
+    key: 'own_production', pack: 'supply_chain', name: 'Manufacturer',
+    description: 'Makes the goods it sells: materials come in, a recipe turns them into goods, and the goods go into stock.',
     flow: ['Materials come in', 'Recipe', 'Production', 'Stock', 'Order'],
     always: ['products', 'locations', 'inventory', 'production', 'customers'], starts: ['orders', 'suppliers'],
   }),
   model({
-    key: 'own_logistics', pack: 'supply_chain', name: 'Own logistics',
-    description: 'Brings its goods to its customers itself, or sends them with any rider. Follows each delivery on the map, and so can the customer.',
-    flow: ['Order or request', 'Whoever carries it', 'On the way', 'Delivered with proof'],
+    key: 'own_logistics', pack: 'supply_chain', name: 'Business with its own delivery',
+    description: 'Sells goods and takes them to its customers with its own riders, vans or trucks. Its customers can follow each delivery on the map.',
+    flow: ['Order or request', 'Rider or driver', 'On the way', 'Delivered with proof'],
     always: ['shipments', 'customers'],
     own: [
-      { key: 'fleet', on: false, about: 'Vehicles and drivers of its own, when some deliveries go with them.' },
+      { key: 'fleet', on: true, about: 'Its own vehicles and drivers.', without: 'Every delivery goes with a rider from outside, by name and phone number.' },
       { key: 'costs', on: false, about: 'What each delivery cost to send.' },
     ],
   }),
@@ -181,8 +181,8 @@ export const allowedIn = (packs: (string | null)[]): Set<string> => {
 };
 export const MODEL_KEYS = MODELS.map((m) => m.key);
 export const findModel = (key: string | null | undefined) => MODELS.find((m) => m.key === key);
-/** The names of a business's models, as people call them. */
-export const modelNames = (keys: string[] | null | undefined) => (keys ?? []).flatMap((k) => findModel(k)?.name ?? []);
+/** The names of a business's models, as people call them now (`kinds` from kinds.ts). */
+export const modelNames = (keys: string[] | null | undefined, kinds: BusinessModel[]) => (keys ?? []).flatMap((k) => kinds.find((m) => m.key === k)?.name ?? []);
 /** What a model starts with. */
 export const modelFeatures = (m: BusinessModel) => [...m.always, ...m.features.filter((f) => f.on).map((f) => f.key)];
 

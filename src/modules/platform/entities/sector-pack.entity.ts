@@ -2,6 +2,7 @@
 import { Column, Entity } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import type { PackKey } from '../../settings/catalog';
+import type { KindChanges } from '../../settings/kinds';
 
 export enum CatalogStatus {
   ACTIVE = 'active',
@@ -30,6 +31,10 @@ export class SectorPack extends BaseEntity {
   /** Module keys (settings/catalog.ts). */
   @Column({ type: 'text', array: true, default: '{}' })
   features: string[];
+
+  /** What the Atlas team changed about its kinds of business: name, words, and what is ticked to begin with. */
+  @Column({ type: 'jsonb', default: {} })
+  kinds: KindChanges;
 
   @Column({ type: 'int', default: 0 })
   position: number;

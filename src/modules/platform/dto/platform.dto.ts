@@ -95,6 +95,20 @@ export class UpdatePackDto extends PackFields {
   applyTo?: 'all' | 'new';
 }
 
+export class UpdateKindDto {
+  @ApiPropertyOptional({ example: 'Dispatch company' }) @IsOptional() @IsString() @Transform(trim) @Length(2, 80, { message: 'Give this kind of business a name.' })
+  name?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @Transform(trim) @Length(10, 200, { message: 'Say in a line or two what such a business does (10 to 200 characters).' })
+  description?: string;
+
+  @ApiPropertyOptional({ enum: MODULE_KEYS, isArray: true, description: 'Everything that is ticked to begin with' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODULE_KEYS, { each: true })
+  features?: string[];
+
+  @ApiPropertyOptional({ enum: ['all', 'new'] }) @IsOptional() @IsIn(['all', 'new'])
+  applyTo?: 'all' | 'new';
+}
+
 export class CreatePlanDto {
   @ApiProperty({ example: 'Growth' }) @IsString() @Transform(trim) @Length(2, 80, { message: 'Give the plan a name.' })
   name: string;
@@ -277,6 +291,9 @@ export class ListTenantsQuery extends PageDto {
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   packId?: string;
+
+  @ApiPropertyOptional({ enum: MODEL_KEYS }) @IsOptional() @IsIn(MODEL_KEYS)
+  kind?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   planId?: string;

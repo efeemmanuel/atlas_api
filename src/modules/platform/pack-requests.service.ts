@@ -7,7 +7,8 @@ import { AccessService } from '../access/access.service';
 import { ownersOf } from '../access/holders';
 import { ATLAS } from '../notices/notice.entity';
 import { NoticesService } from '../notices/notices.service';
-import { findModel, findModule, modelFeatures, MODELS, PACKS } from '../settings/catalog';
+import { findModel, findModule, modelFeatures, PACKS } from '../settings/catalog';
+import { kindsNow } from '../settings/kinds';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { AskForPackDto } from './dto/platform.dto';
 import { PackRequest } from './entities/pack-request.entity';
@@ -21,7 +22,6 @@ import { PlatformTenantsService } from './platform-tenants.service';
 const PG_UNIQUE_VIOLATION = '23505';
 const packName = (key: string) => PACKS.find((p) => p.key === key)?.name ?? key;
 /** "Supply chain, as a small business owner" */
-const wanted = (r: Pick<PackRequest, 'pack' | 'model'>) => [packName(r.pack), findModel(r.model)?.name].filter(Boolean).join(': ');
 
 @Injectable()
 export class PackRequestsService {
@@ -44,6 +44,7 @@ export class PackRequestsService {
     const on = new Set((await this.db.getRepository(TenantModule).findBy({ tenantId, enabled: true })).map((m) => m.moduleKey));
     const brings = (features: string[]) => features.filter((k) => !on.has(k)).map((k) => findModule(k)?.name ?? k);
     const waiting = await this.db.getRepository(PackRequest).findBy({ tenantId, status: 'waiting' });
+    const kinds = await kindsNow(this.db);
     return {
       currency: plan?.currency ?? null,
       period: plan?.period ?? null,
@@ -51,7 +52,7 @@ export class PackRequestsService {
         key: p.key!, name: p.name, description: p.description, has: setup.packIds.includes(p.id), /** Has it with everything in it, so there is no other kind to ask for. */ whole: setup.packIds.includes(p.id) && !this.kindsIn(setup, p.key!).length,
         price: plan?.addOns[`pack:${p.key}`] ?? null,
         brings: brings(p.features),
-        models: MODELS.filter((m) => m.pack === p.key).map((m) => ({ key: m.key, name: m.name, description: m.description, on: setup.models.includes(m.key), price: plan?.addOns[`kind:${m.key}`] ?? null, brings: brings(modelFeatures(m)) })),
+        models: kinds.filter((m) => m.pack === p.key).map((m) => ({ key: m.key, name: m.name, description: m.description, on: setup.models.includes(m.key), price: plan?.addOns[`kind:${m.key}`] ?? null, brings: brings(modelFeatures(m)) })),
         waiting: waiting.find((r) => r.pack === p.key)?.id ?? null,
       })),
     };
@@ -62,7 +63,7 @@ export class PackRequestsService {
   }
 
   async ask(user: AuthUser, dto: AskForPackDto) {
-    const model = findModel(dto.model);
+    const model = await this.kind(dto.model);
     if (model && model.pack !== dto.pack) throw PlatformErrors.modelNeedsPack(model.name, packName(model.pack));
     const setup = await this.tenants.setupOf(this.db.manager, user.tenantId);
     const pack = await this.packOf(this.db.manager, dto.pack);
@@ -76,7 +77,7 @@ export class PackRequestsService {
     await this.record(user, r, 'pack.requested');
     const [{ name }] = await this.db.query('SELECT name FROM tenants WHERE id = $1', [user.tenantId]);
     const team: { id: string }[] = await this.db.query(`SELECT DISTINCT a.id FROM platform_admins a JOIN platform_roles r ON r.id = ANY(a.role_ids) WHERE a.active AND (r.is_system OR r.permissions ? 'businesses.setup')`);
-    await this.notices.tell(ATLAS, team.map((x) => x.id), { title: `${name} asks for ${wanted(r)}`, detail: r.note ?? undefined, href: `/platform/tenants/${user.tenantId}`, email: true });
+    await this.notices.tell(ATLAS, team.map((x) => x.id), { title: `${name} asks for ${await this.wanted(r)}`, detail: r.note ?? undefined, href: `/platform/tenants/${user.tenantId}`, email: true });
     return this.mine(user.tenantId);
   }
 
@@ -100,7 +101,7 @@ export class PackRequestsService {
       const before = await this.tenants.setupOf(m, r.tenantId, true);
       const pack = await this.packOf(m, r.pack);
       const more = before.packIds.includes(pack.id); // another kind of business in a pack it has
-      if (more && (!r.model || before.models.includes(r.model))) throw PlatformErrors.hasAlready(findModel(r.model)?.name ?? pack.name);
+      if (more && (!r.model || before.models.includes(r.model))) throw PlatformErrors.hasAlready((await this.kind(r.model))?.name ?? pack.name);
       const plan = before.planId ? await m.findOneBy(Plan, { id: before.planId }) : null;
       const key = more ? `kind:${r.model}` : `pack:${r.pack}`, listed = plan?.addOns[key];
       const agreed = plan ? (price ?? listed ?? 0) : null;
@@ -121,7 +122,7 @@ export class PackRequestsService {
       await this.audit.record({ tenantId: r.tenantId, actorUserId: user.userId, action: 'platform.setup_changed', entityType: 'tenant', entityId: r.tenantId, details: { before: pick(before), after: pick(after), request: r.id } }, m);
       return r;
     });
-    await this.answer(r, { title: `You have ${wanted(r)} now`, detail: 'Reload the page to see the new screens. What you had is unchanged.' });
+    await this.answer(r, { title: `You have ${await this.wanted(r)} now`, detail: 'Reload the page to see the new screens. What you had is unchanged.' });
     return this.waiting();
   }
 
@@ -131,11 +132,20 @@ export class PackRequestsService {
       return m.save(Object.assign(r, { status: 'refused', decidedBy: user.userId, decidedAt: new Date(), answer: reason }));
     });
     await this.record(user, r, 'platform.request_refused');
-    await this.answer(r, { title: `Atlas said no to ${wanted(r)}`, detail: reason });
+    await this.answer(r, { title: `Atlas said no to ${await this.wanted(r)}`, detail: reason });
     return this.waiting();
   }
 
   // ================================================================= helpers
+
+  /** By the name it has now. */
+  private async kind(key: string | null | undefined) {
+    return key ? (await kindsNow(this.db)).find((k) => k.key === key) : undefined;
+  }
+
+  private async wanted(r: Pick<PackRequest, 'pack' | 'model'>) {
+    return [packName(r.pack), (await this.kind(r.model))?.name].filter(Boolean).join(': ');
+  }
 
   private kindsIn(setup: TenantSetup, pack: string) {
     return setup.models.filter((k) => findModel(k)?.pack === pack);
@@ -166,10 +176,11 @@ export class PackRequestsService {
               (l.add_ons->>CASE WHEN r.model IS NOT NULL AND EXISTS (SELECT 1 FROM sector_packs p WHERE p.id = ANY(s.pack_ids) AND p.key = r.pack) THEN 'kind:' || r.model ELSE 'pack:' || r.pack END)::float8 AS listed, l.currency, l.period
          FROM pack_requests r JOIN tenants t ON t.id = r.tenant_id LEFT JOIN tenant_setups s ON s.tenant_id = r.tenant_id LEFT JOIN plans l ON l.id = s.plan_id
         WHERE ${where} ORDER BY r.created_at DESC LIMIT 100`, params);
-    return rows.map((r) => ({ ...r, packName: packName(r.pack), modelName: findModel(r.model)?.name ?? null }));
+    const kinds = await kindsNow(this.db);
+    return rows.map((r) => ({ ...r, packName: packName(r.pack), modelName: kinds.find((k) => k.key === r.model)?.name ?? null }));
   }
 
-  private record(user: AuthUser, r: PackRequest, action: string) {
-    return this.audit.record({ tenantId: r.tenantId, actorUserId: user.userId, action, entityType: 'tenant', entityId: r.tenantId, details: { name: wanted(r), ...(r.answer && { reason: r.answer }) } });
+  private async record(user: AuthUser, r: PackRequest, action: string) {
+    return this.audit.record({ tenantId: r.tenantId, actorUserId: user.userId, action, entityType: 'tenant', entityId: r.tenantId, details: { name: await this.wanted(r), ...(r.answer && { reason: r.answer }) } });
   }
 }
