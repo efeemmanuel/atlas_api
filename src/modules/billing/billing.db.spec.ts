@@ -10,7 +10,6 @@ import { Tenant, TenantStatus } from '../auth/entities/tenant.entity';
 import { User, UserStatus } from '../auth/entities/user.entity';
 import { Plan } from '../platform/entities/plan.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
-import { SectorPack } from '../platform/entities/sector-pack.entity';
 import { TenantSetup } from '../platform/entities/tenant-setup.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { AccountDto, BillingSettingsDto, ListInvoicesQuery } from './billing.dto';
@@ -35,7 +34,7 @@ describe('Billing', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_billing', [BillingSettings, BillingAccount, BillingInvoice, BillingPayment, Tenant, User, OrganisationSettings, TenantSetup, Plan, SectorPack, PlatformAdmin, TenantSequence, AuditLog]);
+    db = await openTestDb('atlas_test_billing', [BillingSettings, BillingAccount, BillingInvoice, BillingPayment, Tenant, User, OrganisationSettings, TenantSetup, Plan, PlatformAdmin, TenantSequence, AuditLog]);
     const audit = new AuditService(db.getRepository(AuditLog));
     const config = { get: (k: string) => ({ NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as Record<string, string>)[k] } as never;
     const mail = { email: async (_: string, to: string, subject: string, html: string) => (mailWorks && mails.push({ to, subject, html }), { sent: mailWorks }) } as never;
@@ -57,7 +56,7 @@ describe('Billing', () => {
     const n = ++count;
     const t = await db.getRepository(Tenant).save({ name: `Business ${n}`, slug: `business-${n}`, country: 'NG' } as Tenant);
     const plan = price === null ? null : await db.getRepository(Plan).save({ name: `Growth ${n}`, price, ...change } as Plan);
-    await db.getRepository(TenantSetup).save({ tenantId: t.id, planId: plan?.id ?? null, packIds: [], features: {}, limits });
+    await db.getRepository(TenantSetup).save({ tenantId: t.id, planId: plan?.id ?? null, limits });
     const owner = await db.getRepository(User).save({ tenantId: t.id, email: `ada${n}@business.example.com`, fullName: 'Ada Okafor', passwordHash: 'x', isOwner: true, status: UserStatus.ACTIVE } as User);
     return { id: t.id, plan, name: t.name, email: owner.email, ada: { userId: owner.id, tenantId: t.id, email: owner.email } as AuthUser };
   };
@@ -68,35 +67,6 @@ describe('Billing', () => {
   const status = async (id: string) => (await db.getRepository(Tenant).findOneByOrFail({ id })).status;
 
   describe('invoices that make themselves', () => {
-    it('charges for a feature, theme or 3D pack on top of the plan, and stops once the plan gives it', async () => {
-      const addOns = { 'theme:tower': 5000, 'scene:night': 3000, 'feature:reports': 2000, 'theme:clean': 0 };
-      const b = await business(0, { themes: ['glass'], scenePacks: ['city'], features: ['fleet'], addOns }, { extras: Object.keys(addOns), prices: { 'theme:tower': 4000 } });
-      expect((await billing.accounts({ state: 'not_billed', q: b.name, page: 1, limit: 5 } as never)).total).toBe(1); // a free plan, but it has something to pay
-      const next = async () => (await billing.account(b.id)).next;
-      expect(await next()).toMatchObject({ total: 9000, lines: [{ text: 'Dashboard and reports', amount: 2000 }, { text: 'Night city 3D pack', amount: 3000 }, { text: 'Control Tower theme', amount: 4000 }] });
-      const monthly = async () => ((await billing.summary()).money.find((m) => m.currency === 'NGN') as { monthly?: number } | undefined)?.monthly ?? 0;
-      const before = await monthly();
-      await start(b.id);
-      expect((await monthly()) - before).toBe(9000);
-      await runner.run();
-      expect((await of(b.id)).data[0]).toMatchObject({ total: 9000 });
-      await db.getRepository(Plan).update(b.plan!.id, { themes: null as never });
-      expect((await next()).total).toBe(5000);
-      await db.getRepository(TenantSetup).update(b.id, { limits: { extras: Object.keys(addOns), scenePacks: null } });
-      expect((await next()).total).toBe(2000);
-      const pack = await db.getRepository(SectorPack).save({ name: `Pack ${b.name}`, features: ['reports'] } as SectorPack);
-      await db.getRepository(TenantSetup).update(b.id, { packIds: [pack.id] });
-      expect((await next()).total).toBe(2000); // in its pack, but its plan holds it back
-      await db.getRepository(Plan).update(b.plan!.id, { features: ['fleet', 'reports'] });
-      expect((await next()).total).toBe(0);
-      // A pack it asked for later: paid for as long as it has it.
-      const extra = await db.getRepository(SectorPack).save({ name: `Extra ${b.name}`, key: 'logistics', features: [] } as unknown as SectorPack);
-      await db.getRepository(TenantSetup).update(b.id, { limits: { extras: ['pack:logistics'], prices: { 'pack:logistics': 700 } } });
-      expect((await next()).total).toBe(0);
-      await db.getRepository(TenantSetup).update(b.id, { packIds: [extra.id] });
-      expect((await next())).toMatchObject({ total: 700 });
-    });
-
     it('charges the plan, extras and tax, moves the date on, and emails the owner once', async () => {
       const b = await business();
       await billing.saveSettings(finance, { ...base, taxRate: 7.5, bankName: 'Lagoon Bank', accountNumber: '0123456789' });

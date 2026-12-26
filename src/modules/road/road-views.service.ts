@@ -64,9 +64,10 @@ export class RoadViewsService {
     const rows: any[] = await this.db.query(
       `SELECT s.id, s.number, s.status, s.vehicle_id AS "vehicleId", s.receiver_name AS receiver, coalesce(v.registration_number, s.truck_plate) AS truck, s.expected_delivery_to::text AS "dueBy", ${CLOSING} AS closing,
               a.arrives_at AS "arrivesAt", a.source,
-              (s.pickup_address->>'latitude')::float AS "fromLat", (s.pickup_address->>'longitude')::float AS "fromLng",
+              coalesce(s.pickup_address->>'latitude', b.address->>'latitude')::float AS "fromLat", coalesce(s.pickup_address->>'longitude', b.address->>'longitude')::float AS "fromLng",
               (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng"
          FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
+         LEFT JOIN branches b ON b.id = s.branch_id AND b.tenant_id = $1
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
          LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
         WHERE s.tenant_id = $1 AND s.status IN ('draft','assigned','ready','dispatched','in_transit') AND s.expected_delivery_to <= (now() AT TIME ZONE o.timezone)::date AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2))

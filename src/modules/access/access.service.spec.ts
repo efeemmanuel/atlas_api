@@ -71,11 +71,10 @@ describe('AccessService', () => {
 
     const byEntity = new Map<unknown, FakeRepo>([[Role, roles], [RoleAssignment, assignments]]);
     (roles as any).manager = { transaction: (work: any) => work({ getRepository: (cls: unknown) => byEntity.get(cls) }) };
-    const settings = { isModuleEnabled: async () => true };
 
     service = new AccessService(
       roles as any, assignments as any, users as any, branches as any, tenants as any,
-      settings as any, { record: jest.fn() } as unknown as AuditService, admins as any,
+      { record: jest.fn() } as unknown as AuditService, admins as any,
     );
     await service.onModuleInit(); // gives both owners the Administrator role
   });
@@ -85,7 +84,7 @@ describe('AccessService', () => {
   it('names the branches a person works in, whatever else they may see', async () => {
     const mine = async (u: typeof ada) => (await service.myBranches(u as any)).map((b) => b.id).sort();
     expect(await mine(tunde)).toEqual([]);
-    const role = await roles.save({ tenantId: T, name: 'Office', permissions: ['orders.create'], permissionsVersion: 99, isSystem: false });
+    const role = await roles.save({ tenantId: T, name: 'Office', permissions: ['shipments.manage'], permissionsVersion: 99, isSystem: false });
     await assignments.save({ tenantId: T, userId: tunde.userId, roleId: role.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
     expect(await mine(tunde)).toEqual(['b-lag']);
     await assignments.save({ tenantId: T, userId: tunde.userId, roleId: role.id, scopeType: ScopeType.TENANT, branchIds: [] });
@@ -181,21 +180,21 @@ describe('AccessService', () => {
   it('private details and file downloads are only handed out by those who have them, and nobody gives themselves more', async () => {
     const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['roles.view', 'roles.manage', 'roles.assign', 'private.staff'] });
     await service.assign(ada, 'u-tunde', { roleId: clerk.id, scopeType: ScopeType.TENANT });
-    await expectError(service.createRole(tunde, { name: 'Peek', permissions: ['orders.view', 'private.prices'] }), 'BEYOND_YOU');
-    await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['orders.view', 'orders.export'] }), 'BEYOND_YOU');
-    const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['orders.view', 'private.staff'] });
-    await expectError(service.updateRole(tunde, plain.id, { permissions: ['orders.view', 'private.numbers'] }), 'BEYOND_YOU');
+    await expectError(service.createRole(tunde, { name: 'Peek', permissions: ['shipments.view', 'private.prices'] }), 'BEYOND_YOU');
+    await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['shipments.view', 'shipments.export'] }), 'BEYOND_YOU');
+    const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['shipments.view', 'private.staff'] });
+    await expectError(service.updateRole(tunde, plain.id, { permissions: ['shipments.view', 'private.numbers'] }), 'BEYOND_YOU');
     await expectError(service.assign(tunde, 'u-tunde', { roleId: plain.id, scopeType: ScopeType.TENANT }), 'NOT_YOURSELF');
     // What a role already holds stays when somebody without it changes the rest.
-    const seller = await service.createRole(ada, { name: 'Seller', permissions: ['orders.view', 'private.prices'] });
-    expect((await service.updateRole(tunde, seller.id, { permissions: ['orders.view', 'orders.create', 'private.prices'] })).permissions).toContain('private.prices');
+    const seller = await service.createRole(ada, { name: 'Seller', permissions: ['shipments.view', 'private.prices'] });
+    expect((await service.updateRole(tunde, seller.id, { permissions: ['shipments.view', 'shipments.manage', 'private.prices'] })).permissions).toContain('private.prices');
   });
 
   it('says which private details a person may see, and in which branches', async () => {
     const r = await service.createRole(ada, { name: 'Desk', permissions: ['drivers.view', 'private.staff'] });
     await service.assign(ada, 'u-tunde', { roleId: r.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
     expect([...(await service.sees(tunde))]).toEqual([['staff', ['b-lag']]]);
-    expect((await service.sees(ada)).size).toBe(6);
+    expect((await service.sees(ada)).size).toBe(5);
   });
 });
 

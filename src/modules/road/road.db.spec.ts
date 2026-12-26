@@ -13,8 +13,8 @@ import { metresToWay } from './visits';
 
 jest.setTimeout(60_000);
 const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, '0')}`;
-const T = id(0xaa), OTHER = id(0xab), LAG = id(0xb1), ABJ = id(0xb2), WH = id(0xd1), V = id(0xe1), D = id(0xe2);
-const ada = { userId: id(0xa1), tenantId: T, email: 'ada@chifoods.com' }, owner = id(0xa3), bola = id(0xa4);
+const T = id(0xaa), OTHER = id(0xab), LAG = id(0xb1), ABJ = id(0xb2), V = id(0xe1), D = id(0xe2);
+const ada = { userId: id(0xa1), tenantId: T, email: 'ada@horizondispatch.com' }, owner = id(0xa3), bola = id(0xa4);
 const ago = (m: number) => new Date(Date.now() - m * 60_000);
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const refused = async (p: Promise<unknown>, code: string) => expect(await p.then(() => null, (e) => e.getResponse())).toMatchObject({ code });
@@ -25,17 +25,15 @@ describe('On the road (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_road', [...ROAD_ENTITIES, ...MESSAGE_ENTITIES, CustomerMessage, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, ShipmentWatch, VehiclePosition, VehicleTrail]);
-    await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, locations, roles, role_assignments, cost_types, delivery_costs, vehicle_documents, vehicle_document_types CASCADE`);
+    await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, branches, roles, role_assignments, vehicle_documents, vehicle_document_types CASCADE`);
     await db.query(`CREATE TABLE users (id uuid, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE tenants (id uuid, status text)`);
     await db.query(`CREATE TABLE organisation_settings (tenant_id uuid, settings jsonb, timezone text)`);
     await db.query(`CREATE TABLE vehicles (id uuid, tenant_id uuid, branch_id uuid, registration_number text, type text, status text, availability text)`);
     await db.query(`CREATE TABLE drivers (id uuid, tenant_id uuid, branch_id uuid, full_name text, phone text, licence_expires_at date)`);
-    await db.query(`CREATE TABLE locations (id uuid, tenant_id uuid, name text, latitude numeric, longitude numeric)`);
+    await db.query(`CREATE TABLE branches (id uuid, tenant_id uuid, name text, address jsonb)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean, permissions jsonb)`);
     await db.query(`CREATE TABLE role_assignments (user_id uuid, tenant_id uuid, role_id uuid, scope_type text, branch_ids uuid[])`);
-    await db.query(`CREATE TABLE cost_types (id uuid, name text)`);
-    await db.query(`CREATE TABLE delivery_costs (tenant_id uuid, shipment_id uuid, cost_type_id uuid, amount numeric, currency text)`);
     await db.query(`CREATE TABLE vehicle_document_types (id uuid, name text)`);
     await db.query(`CREATE TABLE vehicle_documents (tenant_id uuid, vehicle_id uuid, document_type_id uuid, expires_at date, status text)`);
     await db.query(`INSERT INTO tenants VALUES ($1,'active'), ($2,'active')`, [T, OTHER]);
@@ -45,10 +43,10 @@ describe('On the road (real database)', () => {
     await db.query(`INSERT INTO role_assignments VALUES ($1,$3,$4,'tenant',NULL), ($2,$3,$5,'branches',$6)`, [owner, bola, T, id(0xc1), id(0xc2), [LAG]]);
     await db.query(`INSERT INTO vehicles VALUES ($1,$2,$3,'KJA-1','truck','active','in_use')`, [V, T, LAG]);
     await db.query(`INSERT INTO drivers VALUES ($1,$2,$3,'Musa Bello','+2348031112222',$4)`, [D, T, LAG, day(20)]);
-    await db.query(`INSERT INTO locations VALUES ($1,$2,'Ikeja depot',6.6,3.35)`, [WH, T]);
+    await db.query(`INSERT INTO branches VALUES ($1,$2,'Ikeja depot','{"latitude":6.6,"longitude":3.35}')`, [LAG, T]);
     const notices = { tell: async (_: string, to: string[], w: any) => void told.push({ to: [...new Set(to)].sort(), ...w }) } as any;
     tracking = new TrackingService(db);
-    road = new RoadService(db, { isModuleEnabled: async () => true } as any, notices, { record: async () => undefined } as any);
+    road = new RoadService(db, notices, { record: async () => undefined } as any);
     views = new RoadViewsService(db, tracking);
   });
   afterAll(() => db?.destroy());
@@ -59,7 +57,7 @@ describe('On the road (real database)', () => {
   });
 
   const load = async (extra: object = {}): Promise<Shipment> => {
-    const s: any = await db.getRepository(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: LAG, sourceType: 'direct', status: 'in_transit', vehicleId: V, driverId: D, dispatchedAt: ago(300), originLocationId: WH, receiverName: 'Kemi Stores', expectedDeliveryTo: day(2), destinationAddress: { line1: '12 Market Road', latitude: 6.9, longitude: 3.4 }, ...extra } as any);
+    const s: any = await db.getRepository(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: LAG, status: 'in_transit', vehicleId: V, driverId: D, dispatchedAt: ago(300), receiverName: 'Kemi Stores', expectedDeliveryTo: day(2), destinationAddress: { line1: '12 Market Road', latitude: 6.9, longitude: 3.4 }, ...extra } as any);
     await db.getRepository(ShipmentEvent).save({ tenantId: T, shipmentId: s.id, toStatus: 'dispatched', actorType: 'user', actorId: ada.userId });
     return s;
   };
@@ -253,7 +251,7 @@ describe('On the road (real database)', () => {
     expect(await views.attention(T, { vehicles: 'all', shipments: null, drivers: null })).toEqual([]);
     expect(await views.attention(OTHER, { vehicles: 'all', shipments: 'all', drivers: null })).toEqual([]);
     expect((await views.ahead(T, [ABJ])).data).toEqual([]);
-    await refused(views.story(T, s.id, [ABJ], { costs: true, vehicles: true, drivers: true }), 'SHIPMENT_NOT_FOUND');
+    await refused(views.story(T, s.id, [ABJ], { vehicles: true, drivers: true }), 'SHIPMENT_NOT_FOUND');
   });
 
   it('sorts what is due by whether it will make it, and says when it does not know', async () => {
@@ -270,19 +268,17 @@ describe('On the road (real database)', () => {
     expect(data[0]).toMatchObject({ rough: true, arrivesAt: null });
   });
 
-  it("tells one trip's story, without the money for who may not see it", async () => {
+  it("tells one trip's story, without the papers for who may not see them", async () => {
     const s = await load();
     await at(s, 6.75);
     await rest(s, 45);
     await road.watch();
-    await db.query(`INSERT INTO cost_types VALUES ($1,'Fuel')`, [id(0xf1)]);
-    await db.query(`INSERT INTO delivery_costs VALUES ($1,$2,$3,50000,'NGN'), ($1,$2,$3,-20000,'NGN')`, [T, s.id, id(0xf1)]);
     await db.query(`INSERT INTO vehicle_document_types VALUES ($1,'Insurance')`, [id(0xf2)]);
     await db.query(`INSERT INTO vehicle_documents VALUES ($1,$2,$3,$4,'current')`, [T, V, id(0xf2), day(-1)]);
-    const story = await views.story(T, s.id, 'all', { costs: true, vehicles: true, drivers: true });
-    expect(story).toMatchObject({ stoppedMinutes: 45, waitedMinutes: 0, costs: [{ name: 'Fuel', total: 30000 }], papers: [{ name: 'Insurance' }, { name: "Driver's licence" }] });
+    const story = await views.story(T, s.id, 'all', { vehicles: true, drivers: true });
+    expect(story).toMatchObject({ stoppedMinutes: 45, waitedMinutes: 0, papers: [{ name: 'Insurance' }, { name: "Driver's licence" }] });
     expect(story.timeline.map((x) => x.kind).sort()).toEqual(['step', 'stopped']);
-    expect(await views.story(T, s.id, 'all', { costs: false, vehicles: false, drivers: false })).toMatchObject({ costs: null, papers: null });
+    expect(await views.story(T, s.id, 'all', { vehicles: false, drivers: false })).toMatchObject({ papers: null });
   });
 
   it('works out speed from the places it was seen at, and leaves out jumps', () => {

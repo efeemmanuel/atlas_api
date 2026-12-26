@@ -1,17 +1,14 @@
 /** Arrival times, the customer's page and messages, against a real Postgres database (atlas_test_updates). TomTom and the message services are stood in for. */
-import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { DataSource } from 'typeorm';
+import { Branch } from '../branches/entities/branch.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { MESSAGE_ENTITIES } from '../messages/message.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { Driver } from '../drivers/entities/driver.entity';
-import { Location } from '../locations/entities/location.entity';
-import { Order } from '../orders/order.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
-import { Product } from '../products/entities/product.entity';
 import { OrganisationSettings, UPDATE_MOMENTS } from '../settings/entities/organisation-settings.entity';
 import { Shipment, ShipmentLine } from '../shipments/shipment.entity';
 import { ArrivalsService } from '../tracking/arrivals.service';
@@ -43,8 +40,7 @@ describe('Customer updates (real database)', () => {
 
   async function trip(extra: any = {}, seenMinutesAgo: number | null = 1) {
     const vehicle = await repo(Vehicle).save({ tenantId: T, branchId: BRANCH, code: `V-${++n}`, registrationNumber: `LSR-${n}-XA`, type: 'motorbike' });
-    const order = await repo(Order).save({ tenantId: T, number: `ORD-${n}`, branchId: BRANCH, customerPartnerId: customer.id, deliveryAddress: {}, orderDate: '2026-12-01', currency: 'NGN', createdBy: BRANCH });
-    const s = await repo(Shipment).save({ tenantId: T, number: `SHP-${n}`, branchId: BRANCH, sourceType: 'order', orderId: order.id, driverId: musa.id, vehicleId: vehicle.id, status: 'in_transit', dispatchedAt: ago(30), destinationAddress: { ...IKEJA }, receiverName: 'Bola Ade', ...extra });
+    const s = await repo(Shipment).save({ tenantId: T, number: `SHP-${n}`, branchId: BRANCH, customerPartnerId: customer.id, createdBy: BRANCH, driverId: musa.id, vehicleId: vehicle.id, status: 'in_transit', dispatchedAt: ago(30), destinationAddress: { ...IKEJA }, receiverName: 'Bola Ade', ...extra });
     if (seenMinutesAgo !== null) await repo(VehiclePosition).save({ tenantId: T, shipmentId: s.id, vehicleId: s.vehicleId, latitude: 6.45, longitude: 3.39, seenAt: ago(seenMinutesAgo), heading: 10 });
     return s as Shipment;
   }
@@ -52,20 +48,20 @@ describe('Customer updates (real database)', () => {
   const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_updates', [...WAYBILL_ENTITIES, ...ROAD_ENTITIES, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Location, Order, Partner, PlatformAdmin, Product, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    db = await openTestDb('atlas_test_updates', [...ROAD_ENTITIES, Branch, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Partner, PlatformAdmin, OrganisationSettings, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
     for (const name of ['Bello Riders', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
       if (T) OTHER = t.id;
       else T = t.id;
     }
-    customer = await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', isCustomer: true, email: 'orders@mamangozi.example.com', phone: '+2348031112222' });
+    customer = await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', email: 'orders@mamangozi.example.com', phone: '+2348031112222' });
     musa = await repo(Driver).save({ tenantId: T, branchId: BRANCH, code: 'DRV-1', fullName: 'Musa Bello', phone: '+2348030000000', licenceNumber: 'A1', licenceExpiresAt: '2030-01-01' });
     const config: any = { get: (k: string) => env[k] };
     traffic = new TrafficService(config);
     arrivals = new ArrivalsService(db, traffic);
     tracking = new TrackingService(db);
-    updates = new DeliveryUpdatesService(db, { isModuleEnabled: async () => true } as any, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any, traffic);
+    updates = new DeliveryUpdatesService(db, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any, traffic);
   });
   beforeEach(async () => {
     env = { WEB_APP_URL: 'https://atlas.example.com' };
@@ -324,12 +320,10 @@ describe('Customer updates (real database)', () => {
     await expect(updates.page('made-up')).rejects.toMatchObject({ response: { code: 'TRACKING_CLOSED' } });
   });
 
-  it("another business, another branch and transfers can't use it", async () => {
+  it("another business and another branch can't use it", async () => {
     const s = await trip();
     await expect(updates.link({ ...user(), tenantId: OTHER }, s.id, 'all')).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_FOUND' } });
     await expect(updates.log(T, s.id, [OTHER])).rejects.toMatchObject({ response: { code: 'SHIPMENT_NOT_FOUND' } });
-    await repo(Shipment).update(s.id, { sourceType: 'transfer' });
-    await expect(updates.link(user(), s.id, 'all')).rejects.toMatchObject({ response: { code: 'NO_CUSTOMER' } });
   });
 
   it('gives a wider range for a guess than with traffic known', () => {

@@ -38,9 +38,8 @@ describe('private details', () => {
     expect(hidePrivate(mine, '/api/v1/auth/me', new Map(), ME)).toBe(mine);
   });
 
-  it('hides what servicing cost and order value per branch', () => {
+  it('hides what servicing cost', () => {
     expect(hidePrivate([{ workDone: 'Oil', cost: 9000 }], '/api/v1/vehicles/1/records', new Map(), ME)).toEqual([{ workDone: 'Oil', cost: null }]);
-    expect(hidePrivate({ orders: { perBranch: [{ branchId: LAGOS, orders: 3, value: 900 }] } }, '/api/v1/dashboard', new Map(), ME)).toEqual({ orders: { perBranch: [{ branchId: LAGOS, orders: 3, value: null }] } });
   });
 
   it('never saves the dots a form sends back', () => {

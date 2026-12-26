@@ -27,7 +27,7 @@ describe('messages that never go out with these settings', () => {
     expect(offBecause('sms.code', rules({ proofMethod: 'both' }))).toBeNull();
     expect(offBecause('sms.no_code', rules({ proofMethod: 'signature' }))).toMatch(/do not ask for a code/);
     expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: false }))).toMatch(/do not ask for a code/);
-    expect(offBecause('sms.code', rules({ proofMethod: 'signature', codeToCustomer: true }))).toBeNull();
+    expect(offBecause('sms.code', rules({ proofMethod: 'signature', deliveryCode: true }))).toBeNull();
   });
   it('other messages and the Atlas team are never marked', () => {
     expect(offBecause('invoice', rules({ customerUpdates: false }))).toBeNull();

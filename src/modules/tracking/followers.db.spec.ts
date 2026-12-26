@@ -16,7 +16,7 @@ jest.setTimeout(60_000);
 
 const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, '0')}`;
 const T = id(0xaa), OTHER = id(0xab), LAG = id(0xb1), ABJ = id(0xb2);
-const ada = { userId: id(0xa1), tenantId: T, email: 'ada@chifoods.com' }, musa = { userId: id(0xa2), tenantId: T, email: 'musa@chifoods.com' }, owner = id(0xa3), stranger = id(0xa4);
+const ada = { userId: id(0xa1), tenantId: T, email: 'ada@horizondispatch.com' }, musa = { userId: id(0xa2), tenantId: T, email: 'musa@horizondispatch.com' }, owner = id(0xa3), stranger = id(0xa4);
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
 async function expectError(p: Promise<unknown>, code: string) {
@@ -26,20 +26,20 @@ async function expectError(p: Promise<unknown>, code: string) {
 
 describe('Rented trucks and following a load (real database)', () => {
   let db: DataSource, tracking: TrackingService, followers: FollowersService, shipments: ShipmentsService;
-  let on = true, n = 0;
+  let n = 0;
   const told: { to: string[]; title: string; detail: string; href: string }[] = [];
   const notices = { tell: async (_t: string, to: string[], what: any) => void told.push({ to: [...new Set(to)], ...what }) } as any;
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_followers', [...CONSENT_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, DeliveryLink, VehiclePosition, VehicleTrail, ShipmentArrival, ShipmentWatch]);
     // Only the columns these questions read.
-    await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, locations, roles, role_assignments CASCADE`);
+    await db.query(`DROP TABLE IF EXISTS users, tenants, organisation_settings, vehicles, drivers, roles, role_assignments, branches CASCADE`);
+    await db.query(`CREATE TABLE branches (id uuid, tenant_id uuid, name text, address jsonb)`);
     await db.query(`CREATE TABLE users (id uuid PRIMARY KEY, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE tenants (id uuid PRIMARY KEY, status text)`);
     await db.query(`CREATE TABLE organisation_settings (tenant_id uuid PRIMARY KEY, settings jsonb)`);
     await db.query(`CREATE TABLE vehicles (id uuid, tenant_id uuid, type text, registration_number text)`);
     await db.query(`CREATE TABLE drivers (id uuid, tenant_id uuid, full_name text, phone text)`);
-    await db.query(`CREATE TABLE locations (id uuid, tenant_id uuid, name text, latitude numeric, longitude numeric)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean)`);
     await db.query(`CREATE TABLE role_assignments (user_id uuid, tenant_id uuid, role_id uuid)`);
     await db.query(`INSERT INTO roles VALUES ($1, true)`, [id(0xc1)]);
@@ -47,21 +47,20 @@ describe('Rented trucks and following a load (real database)', () => {
     await db.query(`INSERT INTO users VALUES ($1,$5,'Ada Eze','active'), ($2,$5,'Musa Sani','active'), ($3,$5,'Ngozi Obi','active'), ($4,$6,'Tunde Bello','active')`, [ada.userId, musa.userId, owner, stranger, T, OTHER]);
     await db.query(`INSERT INTO tenants VALUES ($1,'active'), ($2,'active')`, [T, OTHER]);
     await db.query(`INSERT INTO organisation_settings VALUES ($1,'{}')`, [T]);
-    const settings = { isModuleEnabled: async () => on, getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone } as any;
+    const settings = { getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone } as any;
     const r = (e: any) => db.getRepository(e) as any;
     tracking = new TrackingService(db);
-    followers = new FollowersService(db, tracking, settings, notices);
-    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), null as any, null as any, null as any, null as any, null as any, settings, null as any, { record: async () => undefined } as any, notices);
+    followers = new FollowersService(db, tracking, notices);
+    shipments = new ShipmentsService(db, r(Shipment), r(ShipmentLine), r(ShipmentEvent), r(ShipmentReason), null as any, null as any, settings, null as any, { record: async () => undefined } as any, notices);
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => {
     told.length = 0;
-    on = true;
     await db.query('TRUNCATE shipments, shipment_events, vehicle_positions, vehicle_trail, shipment_watch, delivery_links');
     await db.query(`UPDATE organisation_settings SET settings = '{}'`);
   });
 
-  const load = (extra: object = {}): Promise<Shipment> => db.getRepository(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: LAG, sourceType: 'direct', status: 'dispatched', dispatchedAt: ago(300), provision: 'external', providerName: 'Sani Umar', truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222', truckPlate: 'KJA-482XB', ...extra } as any) as any;
+  const load = (extra: object = {}): Promise<Shipment> => db.getRepository(Shipment).save({ tenantId: T, number: `SHP-${++n}`, branchId: LAG, status: 'dispatched', dispatchedAt: ago(300), provision: 'external', providerName: 'Sani Umar', truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222', truckPlate: 'KJA-482XB', ...extra } as any) as any;
   const sentBy = (s: Shipment, by: string) => db.getRepository(ShipmentEvent).save({ tenantId: T, shipmentId: s.id, toStatus: 'dispatched', actorType: 'user', actorId: by });
   const truckSeen = (s: Shipment, minutes: number, latitude = 6.5, longitude = 3.4) => db.getRepository(VehiclePosition).upsert({ tenantId: T, shipmentId: s.id, latitude, longitude, seenAt: ago(minutes), source: 'driver' }, ['shipmentId']);
   const get = (s: Shipment) => db.getRepository(Shipment).findOneByOrFail({ id: s.id });
@@ -142,12 +141,9 @@ describe('Rented trucks and following a load (real database)', () => {
     expect(told.map((x) => x.to)).toEqual([[owner], [ada.userId]]);
   });
 
-  it('stays quiet when the business turned it off, or has no shipments', async () => {
+  it('stays quiet when the business turned it off', async () => {
     await load();
     await db.query(`UPDATE organisation_settings SET settings = '{"lostSignalHours": 0}'`);
-    await followers.watch();
-    await db.query(`UPDATE organisation_settings SET settings = '{}'`);
-    on = false;
     await followers.watch();
     expect(told).toEqual([]);
   });

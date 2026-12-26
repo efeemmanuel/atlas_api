@@ -77,7 +77,7 @@ export class FollowersService {
   async where(tenantId: string, id: string, scope: BranchScope) {
     const [x] = await this.db.query(
       `SELECT s.branch_id AS "branchId", s.status, s.dispatched_at AS "dispatchedAt", s.followed_by AS "followedBy", coalesce(v.type::text, s.truck_type) AS type,
-              coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
+              (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
               p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.source,
               u.full_name AS follower, w.latitude::float AS "wLat", w.longitude::float AS "wLng", w.seen_at AS "wSeenAt",
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source AS "arrivalSource",

@@ -54,7 +54,7 @@ async function bootstrap() {
   if (!live) {
     const doc = new DocumentBuilder()
       .setTitle('Project Atlas API')
-      .setDescription('Logistics and supply chain management API.')
+      .setDescription('deliveries management API.')
       .setVersion('0.1.0')
       .addBearerAuth()
       .build();
