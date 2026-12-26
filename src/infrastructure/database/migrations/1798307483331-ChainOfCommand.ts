@@ -25,6 +25,9 @@ export class ChainOfCommand1798307483331 implements MigrationInterface {
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
+        // up set both the same. The old code knows only customerUpdates and means the receiver by it, so what is kept is whether receivers are told themselves:
+        // a business that tells its clients goes back to nobody being told, rather than its receivers suddenly getting messages.
+        await queryRunner.query(`UPDATE "organisation_settings" SET "settings" = ("settings" - 'tellReceivers') || jsonb_build_object('customerUpdates', coalesce(("settings"->>'customerUpdates')::boolean, false) AND coalesce(("settings"->>'tellReceivers')::boolean, false))`);
         await queryRunner.query(`ALTER TABLE "organisation_settings" ALTER COLUMN "settings" SET DEFAULT '{"feeFrom": "paid", "riderPay": "none", "teamSize": null, "approvals": "auto", "eveningAt": 19, "morningAt": 7, "offRouteKm": 2, "proofMethod": "signature", "stopMinutes": 30, "deliveryCode": true, "tellArrivals": true, "riderPayValue": 0, "eveningSummary": false, "morningMessage": true, "customerUpdates": false, "deliveriesUntil": 18, "lostSignalHours": 2, "askDriverMinutes": 10, "customerUpdatesBy": ["email"], "deliveryLinkHours": 48, "cashSecondCountFrom": 0, "customerUpdatesWhen": ["ready", "on_the_way", "delayed", "nearby", "delivered", "failed"], "customerUpdatesEvery": 0, "proofOfDeliveryRequired": false}'`);
         await queryRunner.query(`ALTER TABLE "client_links" DROP COLUMN "code_sent_at"`);
         await queryRunner.query(`ALTER TABLE "client_links" DROP COLUMN "codes_from"`);

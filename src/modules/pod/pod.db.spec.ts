@@ -116,13 +116,34 @@ describe('Proof of delivery (real database)', () => {
     await expectError(pod.receive(link.token, { code: lastCode }), 'CODE_ATTEMPTS_EXCEEDED'); // locked even with the right code
     expect((await shipments.get(T, shipment.id)).status).toBe('dispatched');
 
-    await pod.sendCode(link.token); // the same code again, and no new tries: nobody can guess their way in
-    expect(lastCode).toBe(right);
-    await expectError(pod.receive(link.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
-    const fresh = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER); // the office can start over
-    expect(await pod.receive(fresh.token, { code: right })).toMatchObject({ delivered: true, proof: 'code' });
+    expect((await pod.open(link.token)).codeLocked).toBe(true);
+    const fresh = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER); // a new link gives no new tries: nobody can guess their way in
+    await expectError(pod.sendCode(fresh.token), 'CODE_ATTEMPTS_EXCEEDED');
+    await expectError(pod.receive(fresh.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
+    // Only a photo with the place finishes it, and it is marked and told.
+    await expectError(pod.receive(fresh.token, { noCode: 'Too many wrong codes', photo: PHOTO }), 'POSITION_REQUIRED');
+    expect(await pod.receive(fresh.token, { noCode: 'Too many wrong codes', photo: PHOTO, latitude: 6.6, longitude: 3.35 })).toMatchObject({ delivered: true, proof: 'photo' });
+    expect(later.splice(0).map((x) => x[0])).toEqual(['pod.code_locked', 'pod.no_code']);
     expect((await shipments.get(T, shipment.id)).status).toBe('delivered');
     await expectError(pod.open(fresh.token), 'LINK_INVALID'); // used up
+  });
+
+  it('wrong codes count for the delivery: over two links, and five at the same time', async () => {
+    const a = (await dispatched(10)).shipment, first = await pod.issueLink(ada, a.id, LinkRole.RECEIVER);
+    await pod.sendCode(first.token);
+    const right = lastCode, wrong = right === '0000' ? '1111' : '0000';
+    for (let i = 0; i < 3; i++) await pod.receive(first.token, { code: wrong }).catch(() => null);
+    const second = await pod.issueLink(ada, a.id, LinkRole.RECEIVER);
+    await expectError(pod.receive(second.token, { code: wrong }), 'CODE_INVALID', 'That code is wrong. 1 try left.');
+    await expectError(pod.receive(second.token, { code: wrong }), 'CODE_ATTEMPTS_EXCEEDED');
+    await expectError(pod.receive(second.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
+
+    const b = (await dispatched(10)).shipment, link = await pod.issueLink(ada, b.id, LinkRole.RECEIVER);
+    await pod.sendCode(link.token);
+    const other = lastCode === '0000' ? '1111' : '0000';
+    await Promise.all(Array.from({ length: 12 }, () => pod.receive(link.token, { code: other }).catch(() => null)));
+    expect((await db.getRepository(DeliveryLink).findOneByOrFail({ id: link.linkId })).codeAttempts).toBe(5);
+    expect(later.splice(0).map((x) => x[0])).toEqual(['pod.code_locked', 'pod.code_locked']);
   });
 
   it('sends the code again to the client, and gives receivers no link, while the business tells clients', async () => {

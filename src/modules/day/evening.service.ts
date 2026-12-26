@@ -84,6 +84,11 @@ export class EveningService {
     add('money', open.unpriced, `${many(open.unpriced, 'delivery has', 'deliveries have')} no price yet`, '/today/close');
     add('look', s.late, `${many(s.late, 'delivery', 'deliveries')} due by today and not done`, '/command-center');
     add('look', s.failed, `${many(s.failed, 'failed delivery', 'failed deliveries')} with the goods still with the rider`, '/command-center');
+    // By the office or with a photo at the door: both say so in the delivery's history.
+    const noCode: { number: string }[] = await this.db.query(
+      `SELECT DISTINCT s.number FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id AND s.tenant_id = e.tenant_id JOIN organisation_settings o ON o.tenant_id = e.tenant_id
+        WHERE e.tenant_id = $1 AND e.to_status = 'delivered' AND e.note LIKE 'Without the code:%' AND (e.occurred_at AT TIME ZONE o.timezone)::date = (now() AT TIME ZONE o.timezone)::date ORDER BY 1`, [tenantId]);
+    add('look', noCode.length, `${many(noCode.length, 'delivery', 'deliveries')} closed without the code: ${noCode.slice(0, 3).map((x) => x.number).join(', ')}${noCode.length > 3 ? ` and ${noCode.length - 3} more` : ''}`, '/shipments');
     const [r] = await this.db.query(`SELECT count(*)::int AS n FROM road_events e WHERE e.tenant_id = $1 AND e.kind NOT IN ('visit','stopped','late_ahead') AND e.ended_at IS NULL AND e.handled_at IS NULL`, [tenantId]);
     add('look', r.n, `${many(r.n, 'thing')} on the command center nobody handled`, '/command-center');
     return out;

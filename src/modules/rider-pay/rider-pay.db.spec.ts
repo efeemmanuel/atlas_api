@@ -20,7 +20,7 @@ import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
-import { FailedVisit, Shipment } from '../shipments/shipment.entity';
+import { FailedVisit, Shipment, ShipmentEvent } from '../shipments/shipment.entity';
 import { earn } from './earn';
 import { RIDER_PAY_ENTITIES } from './rider-pay.entity';
 import { checkRate } from './rider-pay.errors';
@@ -37,7 +37,7 @@ describe('Rider pay and closing the day (real database)', () => {
   const usual = (riderPay: string, riderPayValue: number) => repo(OrganisationSettings).update({ tenantId: T }, { settings: { riderPay, riderPayValue } as any });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_rider_pay', [...RIDER_PAY_ENTITIES, ...CASH_ENTITIES, ...ROAD_ENTITIES, SalesInvoice, SalesInvoiceLine, Shipment, FailedVisit, Driver, Partner, Branch, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
+    db = await openTestDb('atlas_test_rider_pay', [...RIDER_PAY_ENTITIES, ...CASH_ENTITIES, ...ROAD_ENTITIES, SalesInvoice, SalesInvoiceLine, Shipment, ShipmentEvent, FailedVisit, Driver, Partner, Branch, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: {} });
     [IKEJA, LEKKI] = (await repo(Branch).save([{ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' }, { tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' }])).map((b: any) => b.id);
     const d = async (fullName: string) => (await repo(Driver).save({ tenantId: T, branchId: IKEJA, code: `D${++n}`, fullName, phone: '0803', licenceNumber: `L${n}`, licenceExpiresAt: '2032-01-01', employmentType: 'employee' })).id;
@@ -137,8 +137,9 @@ describe('Rider pay and closing the day (real database)', () => {
     expect((await controller([['cash.view', 'all'], ['cash.riders', [IKEJA]]])).open).toMatchObject({ riderSum: null, billSum: null, transfers: 1 });
     expect((await controller([['cash.view', 'all'], ['cash.riders', 'all'], ['invoices.view', 'all']]))).toMatchObject({ open: { riderSum: 5000, billSum: 6000 }, unpriced: [{ client: 'Mama Tolu Cakes' }] });
 
+    await repo(ShipmentEvent).save({ tenantId: T, shipmentId: back.id, toStatus: 'delivered', note: 'Without the code: Too many wrong codes' });
     const lines = (await new EveningService(db, null as any, null as any, null as any).lines(T)).map((l) => l.text.replace(/\u00a0/g, ' '));
-    expect(lines).toEqual(expect.arrayContaining(['₦29,000 was collected at the door', '₦26,000 in cash is still with riders: Musa Bello ₦23,000, Sani ₦3,000', '1 transfer of ₦3,000 to look up in the bank', '₦5,000 is owed to 2 riders', '1 delivery has no price yet']));
+    expect(lines).toEqual(expect.arrayContaining([`1 delivery closed without the code: ${back.number}`, '₦29,000 was collected at the door', '₦26,000 in cash is still with riders: Musa Bello ₦23,000, Sani ₦3,000', '1 transfer of ₦3,000 to look up in the bank', '₦5,000 is owed to 2 riders', '1 delivery has no price yet']));
     expect(await new EveningService(db, null as any, null as any, null as any).lines(OTHER)).toEqual([]);
   });
 });

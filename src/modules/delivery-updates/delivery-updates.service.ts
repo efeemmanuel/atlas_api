@@ -374,7 +374,7 @@ export class DeliveryUpdatesService {
 
   /** What is said to the rider once the goods are there. */
   code(shipmentId: string) {
-    return codeOf(this.config.get<string>('INTEGRATIONS_KEY') || this.config.get<string>('JWT_ACCESS_SECRET') || 'dev', shipmentId);
+    return codeOf(this.config, shipmentId);
   }
 
   private lastVisit(shipmentId: string) {
