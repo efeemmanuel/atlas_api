@@ -12,7 +12,7 @@
  */
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, ILike, In, LessThan, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, ILike, In, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { oncePerRequest } from '../../common/request-cache';
@@ -26,7 +26,8 @@ import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
 import { Role } from './entities/role.entity';
-import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, levelOf, upgradePermissions } from './permissions.catalog';
+import { ADMIN_ROLE_NAME, PERMISSIONS, PERMISSIONS_VERSION, PERMISSION_KEYS, findPermission, levelOf, withNeeds } from './permissions.catalog';
+import { OLD_NAMES } from './permissions.old';
 import { STARTER_ROLES } from './starter-roles';
 import { SECRETS, secretPermission, type Sees } from './private-details';
 
@@ -181,12 +182,21 @@ export class AccessService implements OnModuleInit {
     const before = [...role.permissions];
     if (dto.name !== undefined) role.name = dto.name;
     if (dto.description !== undefined) role.description = dto.description || null;
-    if (dto.permissions) role.permissions = [...new Set(dto.permissions)];
+    if (dto.permissions) Object.assign(role, { permissions: [...new Set(dto.permissions)], waiting: [] }); // whoever ticks the boxes has chosen
 
     const saved = await this.saveRole(role);
     // Changes apply on each person's next request, because access is worked out per request.
     await this.record(user, 'role.updated', 'role', id, { permissionsBefore: before, permissionsAfter: saved.permissions });
     return this.present(saved, await this.assignments.count({ where: { tenantId: user.tenantId, roleId: id } }));
+  }
+
+  /** For a role that held only a part of a joined permission: which of them it gets. The others stay off, and it isn't asked again. */
+  async chooseWaiting(user: AuthUser, id: string, give: string[]) {
+    const role = await this.findRole(user.tenantId, id);
+    if (role.isSystem) throw AccessErrors.roleIsSystem();
+    const unknown = give.find((k) => !role.waiting.some((w) => w.key === k));
+    if (unknown) throw AccessErrors.nothingToChoose();
+    return this.updateRole(user, id, { permissions: withNeeds([...role.permissions, ...give]) });
   }
 
   async deleteRole(user: AuthUser, id: string) {
@@ -351,7 +361,6 @@ export class AccessService implements OnModuleInit {
 
   /** Businesses registered before roles existed get an Administrator role, given to their owner. */
   async onModuleInit() {
-    await this.upgradeRoles();
     try {
       const withAdmin = await this.roles.find({ where: { isSystem: true }, select: { tenantId: true } });
       const done = new Set(withAdmin.map((r) => r.tenantId));
@@ -360,15 +369,6 @@ export class AccessService implements OnModuleInit {
     } catch (err) {
       this.logger.error(`Administrator backfill failed: ${err}`);
     }
-  }
-
-  /** Permissions split into finer ones go to the roles that held the old one, once per version. */
-  async upgradeRoles() {
-    const old = await this.roles.find({ where: { isSystem: false, permissionsVersion: LessThan(PERMISSIONS_VERSION) } });
-    for (const r of old) {
-      await this.roles.update({ id: r.id, tenantId: r.tenantId }, { permissions: upgradePermissions(r.permissions, r.permissionsVersion), permissionsVersion: PERMISSIONS_VERSION });
-    }
-    if (old.length) this.logger.log(`Brought ${old.length} roles up to the current permission list`);
   }
 
   private async ensureAdministrator(tenantId: string) {
@@ -386,7 +386,12 @@ export class AccessService implements OnModuleInit {
   // ================================================================= helpers
 
   private present(role: Role, userCount: number) {
-    return { ...role, permissions: role.isSystem ? PERMISSION_KEYS : role.permissions, userCount };
+    const nameOf = (k: string) => OLD_NAMES[k] ?? findPermission(k)?.name ?? k;
+    const waiting = (role.waiting ?? []).flatMap((w) => {
+      const p = findPermission(w.key);
+      return p ? [{ key: p.key, name: p.name, description: p.description, had: w.had.map(nameOf), lacks: w.lacks.map(nameOf) }] : [];
+    });
+    return { ...role, permissions: role.isSystem ? PERMISSION_KEYS : role.permissions, waiting, userCount };
   }
 
   private async assignmentCounts(tenantId: string): Promise<Map<string, number>> {

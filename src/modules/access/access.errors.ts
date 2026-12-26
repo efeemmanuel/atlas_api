@@ -19,6 +19,7 @@ export const AccessErrors = {
 
   roleNameTaken: (name: string) => new ConflictException({ code: 'ROLE_NAME_TAKEN', message: `A role named ${name} already exists.` }),
 
+  nothingToChoose: () => new ConflictException({ code: 'NOTHING_TO_CHOOSE', message: 'Somebody already chose this for the role. Open the page again.' }),
   roleInUse: (name: string, count: number) =>
     new UnprocessableEntityException({
       code: 'ROLE_IN_USE',

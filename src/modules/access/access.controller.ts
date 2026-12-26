@@ -12,7 +12,7 @@
  *   DELETE /employees/:id/roles/:assignmentId         roles.manage
  *   GET    /auth/me/permissions, /auth/me/branches    anyone signed in
  */
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -25,7 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from './access.service';
-import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
+import { AssignRoleDto, ChooseWaitingDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RequirePermission } from './require-permission.decorator';
 
 @ApiTags('Roles and permissions')
@@ -84,6 +84,15 @@ export class AccessController {
   @ApiUnprocessableEntityResponse({ description: 'ROLE_IS_SYSTEM' })
   updateRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateRoleDto) {
     return this.access.updateRole(user, id, dto);
+  }
+
+  @Post('roles/:id/waiting')
+  @RequirePermission('roles.manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'A role had part of permissions that were joined: choose which of them it gets. What is not named stays off.' })
+  @ApiConflictResponse({ description: 'NOTHING_TO_CHOOSE' })
+  chooseWaiting(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChooseWaitingDto) {
+    return this.access.chooseWaiting(user, id, dto.give);
   }
 
   @Delete('roles/:id')
