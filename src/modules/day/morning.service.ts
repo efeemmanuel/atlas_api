@@ -2,6 +2,7 @@
  * The morning message: what the owners should know before the day starts. "12 deliveries today, 3 have no rider, and Musa still has yesterday's cash."
  * In the app and by email, once a day from the hour the business chose until noon. Plain counts from the records, no AI, so it also comes without one. Ask Atlas shows the same lines.
  */
+import { isLate } from '../shipments/late';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -59,7 +60,7 @@ export class MorningService {
     const add = (n: number, text: string, href: string, act = true) => { if (n) out.push({ text, href, act }); };
     const [s] = await this.db.query(
       `SELECT o.currency, coalesce((o.settings->>'closeDay')::boolean, true) AS close, count(*) FILTER (WHERE s.expected_delivery_to = d.today AND s.status <> 'cancelled')::int AS today, count(*) FILTER (WHERE s.expected_delivery_to = d.today AND s.status = 'delivered')::int AS done,
-              count(*) FILTER (WHERE s.status = 'draft' AND (s.expected_delivery_to IS NULL OR s.expected_delivery_to <= d.today))::int AS nobody, count(*) FILTER (WHERE s.expected_delivery_to < d.today AND s.status IN ('draft','assigned','ready','dispatched','in_transit'))::int AS late,
+              count(*) FILTER (WHERE s.status = 'draft' AND (s.expected_delivery_to IS NULL OR s.expected_delivery_to <= d.today))::int AS nobody, count(*) FILTER (WHERE ${isLate()})::int AS late,
               count(*) FILTER (WHERE s.status = 'delivery_failed')::int AS failed, (SELECT count(*)::int FROM delivery_requests r WHERE r.tenant_id = $1 AND r.status = 'waiting') AS requests,
               (SELECT count(DISTINCT i.customer_partner_id)::int FROM sales_invoices i WHERE i.tenant_id = $1 AND i.status = 'open' AND i.total > i.paid AND i.due_on < d.today) AS debtors, (SELECT coalesce(sum(i.total - i.paid), 0)::float8 FROM sales_invoices i WHERE i.tenant_id = $1 AND i.status = 'open' AND i.due_on < d.today) AS debt
          FROM organisation_settings o CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE o.timezone)::date AS today) d LEFT JOIN shipments s ON s.tenant_id = o.tenant_id WHERE o.tenant_id = $1 GROUP BY o.currency, o.settings, d.today`, [tenantId]);
@@ -68,7 +69,7 @@ export class MorningService {
     add(s.today, `${many(s.today, 'delivery', 'deliveries')} for today${s.done ? `, ${s.done} done already` : ''}`, '/today', false);
     add(s.nobody, `${many(s.nobody, 'delivery has', 'deliveries have')} no rider yet`, '/today?show=unassigned');
     add(s.requests, `${many(s.requests, 'request of a client waits', 'requests of clients wait')} for your answer`, '/today/requests');
-    add(s.late, `${many(s.late, 'delivery was', 'deliveries were')} due before today and not done`, '/today?show=late');
+    add(s.late, `${many(s.late, 'delivery is', 'deliveries are')} late: past the promised time and not delivered`, '/today?show=late');
     add(s.failed, `${many(s.failed, 'failed delivery is', 'failed deliveries are')} still with a rider`, '/shipments?status=delivery_failed');
     // The three who hold most, by name; the rest as a number.
     add(holders.length, `${m(holders.reduce((n, r) => plus(n, r.has), 0))} in cash is not in the office: ${holders.slice(0, 3).map((r) => `${r.who} ${m(r.has)}`).join(', ')}${holders.length > 3 ? ` and ${holders.length - 3} more` : ''}`, s.close ? '/today/close' : '/today/cash');

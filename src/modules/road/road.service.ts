@@ -6,6 +6,7 @@
  *   watch         run every minute: long stops, leaving the planned road, arriving too late, and telling people
  * These are facts with a time and a place. Nothing here says that anybody did something wrong.
  */
+import { dueAt } from '../shipments/late';
 import { TELLS_RECEIVERS } from '../delivery-updates/told-to';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -22,6 +23,9 @@ import { AnswerDto, ReportDto, ZoneDto } from './road.dto';
 import { MapZone, NOWHERE, Reason, RoadEvent, RoadKind } from './road.entity';
 import { RoadErrors } from './road.errors';
 import { metresToWay } from './visits';
+
+/** The last hour deliveries are taken on the day a shipment is due. */
+export const CLOSING = dueAt();
 
 /** Off the road for this long before it counts: a GPS that jumps is back within a minute. */
 const OFF_MINUTES = 5;
@@ -281,8 +285,6 @@ export class RoadService {
   }
 }
 
-/** The last hour deliveries are taken on the day a shipment is due. */
-export const CLOSING = `((s.expected_delivery_to::timestamp + coalesce((o.settings->>'deliveriesUntil')::int, 18) * interval '1 hour') AT TIME ZONE o.timezone)`;
 
 export const kmToRoad = (route: [number, number][], lat: number, lng: number) => {
   let best = Infinity;

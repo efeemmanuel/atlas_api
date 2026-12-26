@@ -89,7 +89,7 @@ export class EveningService {
       `SELECT s.number, split_part(coalesce(d.full_name, s.truck_driver, 'a rider'), ' ', 1) AS rider FROM road_events e JOIN shipments s ON s.id = e.shipment_id AND s.tenant_id = $1 JOIN organisation_settings o ON o.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1
         WHERE e.tenant_id = $1 AND e.kind = 'no_code' AND (e.started_at AT TIME ZONE o.timezone)::date = (now() AT TIME ZONE o.timezone)::date ORDER BY e.started_at`, [tenantId]);
     add('look', none.length, `${many(none.length, 'delivery', 'deliveries')} closed with a photo instead of the code: ${none.slice(0, 3).map((x) => `${x.number} by ${x.rider}`).join(', ')}${none.length > 3 ? ` and ${none.length - 3} more` : ''}`, '/command-center');
-    add('look', r.n, `${many(r.n, 'thing')} on the command center nobody handled`, '/command-center');
+    add('look', r.n, `${many(r.n, 'thing')} on the live map nobody handled`, '/command-center');
     return out;
   }
 }

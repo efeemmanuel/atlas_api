@@ -32,7 +32,7 @@ const text = (heading: string, value: string | ((r: Row, n: NameOf) => Cell)): C
 const number = (heading: string, key: string): Column => ({ heading, value: (r) => r[key], number: true });
 const secret = (heading: string, key: string): Column => ({ ...number(heading, key), hideable: key });
 const day = (heading: string, key: string) => text(heading, (r) => (r[key] ? (r[key] instanceof Date ? r[key].toISOString() : String(r[key])).slice(0, 10) : ''));
-const words = (v: unknown) => (typeof v === 'string' ? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+const words = (v: unknown) => (v === 'on_trip' ? 'On the road' : typeof v === 'string' ? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 const status = (heading = 'Status', key = 'status') => text(heading, (r) => words(r[key]));
 /** Said as on the screens. */
 const DELIVERY: Record<string, string> = { draft: 'Waiting', assigned: 'Has a rider', ready: 'Ready to go', dispatched: 'On the road', in_transit: 'On the road', delivery_failed: 'Not delivered', returned: 'Brought back' };

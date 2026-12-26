@@ -93,7 +93,7 @@ export class DeliveryLinksController {
   @Post('position')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
-  @ApiOperation({ summary: "Where the driver's phone is, for the command centre" })
+  @ApiOperation({ summary: "Where the driver's phone is, for the live map" })
   position(@Param('token') token: string, @Body() dto: PositionDto) {
     return this.pod.position(token, dto);
   }

@@ -1,5 +1,5 @@
 /**
- * TrackingService: where every vehicle is, for the command centre.
+ * TrackingService: where every vehicle is, for the live map.
  *
  *   record   saves the last place a shipment was seen (called from the driver's delivery link)
  *   trail    where the vehicles went on one day, for the replay
@@ -7,7 +7,7 @@
  *              sos       the driver pressed SOS and nobody handled it yet
  *              problem   the driver reported a breakdown or an accident, and nobody handled it yet
  *              failed    the delivery failed and the goods are still on the vehicle
- *              late      on the road and past its delivery date
+ *              late      on the road and past its promised time (shipments/late.ts)
  *              stopped   on the road, and in the same place for STOPPED_MINUTES
  *              silent    on the road, and no position for SILENT_MINUTES
  *              on_road   on the road and seen lately
@@ -18,6 +18,7 @@
  * The arrival time comes from ArrivalsService when the traffic service answered lately. Otherwise it is a rough guess:
  * straight-line distance, plus a third for the road, at ROAD_KMH.
  */
+import { isLate } from '../shipments/late';
 import { kmBetween } from '../../common/numbers';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
@@ -147,7 +148,7 @@ export class TrackingService {
        )
        SELECT c.home AS "branchId", v.id AS "vehicleId", v.registration_number AS registration, v.type, v.status AS "vehicleStatus", v.availability,
               s.id AS "shipmentId", s.number, s.status, s.branch_id AS "shipmentBranchId", s.provider_name AS provider, s.truck_plate AS "truckPlate", s.truck_type AS "truckType", s.truck_driver AS "truckDriver", s.truck_driver_phone AS "truckDriverPhone", s.receiver_name AS receiver,
-              s.expected_delivery_to::text AS "dueBy", (s.expected_delivery_to < $5::date) AS late,
+              s.expected_delivery_to::text AS "dueBy", ${isLate()} AS late,
               nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination,
               (s.destination_address->>'latitude')::float AS "toLat",
               (s.destination_address->>'longitude')::float AS "toLng",
@@ -167,7 +168,7 @@ export class TrackingService {
             WHERE x.tenant_id = $1 AND (x.shipment_id = c.shipment_id OR (c.vehicle_id IS NOT NULL AND x.vehicle_id = c.vehicle_id))
             ORDER BY x.seen_at DESC LIMIT 1
          ) p ON true`,
-      [tenantId, branches(access.vehicles, branchId), access.shipments !== null, branches(access.shipments ?? [], branchId), new Date().toISOString().slice(0, 10)],
+      [tenantId, branches(access.vehicles, branchId), access.shipments !== null, branches(access.shipments ?? [], branchId)],
     );
     return { silentAfterMinutes: SILENT_MINUTES, stoppedAfterMinutes: STOPPED_MINUTES, items: rows.map((r) => toItem(r, access)) };
   }

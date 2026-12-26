@@ -3,6 +3,7 @@
  * The person sees the same table the AI is given, so an answer can always be checked. Nothing here changes anything.
  * No phone numbers, emails, street addresses, notes people typed or delivery codes are ever in a table: it goes to an AI service (consent.words.ts says so).
  */
+import { isLate } from '../shipments/late';
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -34,7 +35,7 @@ const GROUPS: Record<string, [title: string, sql: string]> = {
   no_rider: ['Deliveries without a rider', `s.status = 'draft'`],
   waiting: ['Deliveries that have not left yet', `s.status IN ('draft','assigned','ready')`],
   on_road: ['Deliveries on the road', `s.status IN ('dispatched','in_transit')`],
-  late: ['Late deliveries', `s.status IN ${OPEN} AND s.expected_delivery_to < $3::date`],
+  late: ['Late deliveries', isLate()],
   failed: ['Failed deliveries, goods still with the rider', `s.status = 'delivery_failed'`],
   no_price: ['Deliveries done without a price', `s.status = 'delivered' AND s.charge IS NULL AND s.fee_from IS DISTINCT FROM 'paid'`],
 };
@@ -108,11 +109,11 @@ export class LookupsService {
         if ('problem' in w) return w.problem;
         const [title, sql] = find ? [`Deliveries for "${find}"`, 'true'] : (Object.hasOwn(GROUPS, String(args.group)) ? GROUPS[String(args.group)] : GROUPS.open);
         const rows: any[] = await this.db.query(
-          `SELECT s.id, s.number, k.name AS client, s.receiver_name AS receiver, s.destination_address->>'city' AS town, ${RIDER} AS rider, s.status::text AS status, s.expected_delivery_to::text AS due, s.expected_delivery_to < $3::date AND s.status IN ${OPEN} AS late, count(*) OVER ()::int AS total
+          `SELECT s.id, s.number, k.name AS client, s.receiver_name AS receiver, s.destination_address->>'city' AS town, ${RIDER} AS rider, s.status::text AS status, s.expected_delivery_to::text AS due, ${isLate()} AS late, count(*) OVER ()::int AS total
              FROM shipments s LEFT JOIN partners k ON k.id = s.customer_partner_id LEFT JOIN drivers d ON d.id = s.driver_id
-            WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND (${sql}) AND ($4::uuid IS NULL OR s.customer_partner_id = $4) AND ($5::uuid IS NULL OR s.driver_id = $5) AND ($6::text IS NULL OR s.number ILIKE $6 OR s.receiver_name ILIKE $6)
+            WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND (${sql}) AND ($3::uuid IS NULL OR s.customer_partner_id = $3) AND ($4::uuid IS NULL OR s.driver_id = $4) AND ($5::text IS NULL OR s.number ILIKE $5 OR s.receiver_name ILIKE $5)
             ORDER BY ${find ? 's.created_at DESC' : 's.expected_delivery_to NULLS LAST, s.number'} LIMIT ${ROWS}`,
-          [a.user.tenantId, this.within(a, w, 'shipments.view'), a.today, w.client, w.rider, find && like(find)]);
+          [a.user.tenantId, this.within(a, w, 'shipments.view'), w.client, w.rider, find && like(find)]);
         const [clients, riders] = [a.access.has('partners.view'), a.access.has('fleet.view')];
         return {
           name: '', title: `${title}${w.names && `: ${w.names}`}`, href: rows.length === 1 ? `/shipments/${rows[0].id}` : '/shipments', headers: ['Delivery', ...(clients ? ['Client'] : []), 'Receiver', 'Town', ...(riders ? ['Rider'] : []), 'Due', 'Where it stands'],

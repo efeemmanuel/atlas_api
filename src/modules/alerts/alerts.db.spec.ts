@@ -2,6 +2,7 @@
  * Alert tests against a real Postgres database (separate atlas_test_alerts database, emptied on
  * every run; see common/testing/test-db.ts). Your `atlas` database is never touched.
  */
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { openTestDb } from '../../common/testing/test-db';
@@ -29,7 +30,7 @@ describe('Alerts (real database)', () => {
 
   beforeAll(async () => {
     db = await openTestDb('atlas_test_alerts', [
-      Alert, AlertEvent, AlertRuleSettings, Branch, Driver,
+      Alert, AlertEvent, AlertRuleSettings, Branch, OrganisationSettings, Driver,
       Shipment, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule,
     ]);
     const audit = { record: jest.fn() } as unknown as AuditService;

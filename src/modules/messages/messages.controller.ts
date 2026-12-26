@@ -1,5 +1,5 @@
 /**
- * Messages people write from the command center (signed in, under /api/v1; "Shipments" on).
+ * Messages people write from the live map (signed in, under /api/v1; "Shipments" on).
  *   GET  /messages/people, /customers   messages.send     who it can go to
  *   GET  /messages/compose              messages.send     ways, deliveries, and the ready messages filled in
  *   POST /messages                      messages.send

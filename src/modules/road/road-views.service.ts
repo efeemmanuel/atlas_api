@@ -1,5 +1,5 @@
 /**
- * RoadViewsService: what the command center shows besides the map.
+ * RoadViewsService: what the live map shows besides the map.
  *   attention   everything that needs somebody, worst first
  *   ahead       deliveries due by today: which will be in time, which won't, and by when the others have to leave
  *   story       one trip from beginning to now: speed, stops, papers, messages

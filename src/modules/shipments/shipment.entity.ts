@@ -1,5 +1,5 @@
 /**
- * shipments, shipment_lines, shipment_events and shipment_reasons (SHP-00001).
+ * shipments, shipment_lines, shipment_events and shipment_reasons (DEL-00001).
  *
  *   draft -> assigned -> ready -> dispatched -> in_transit -> delivered
  *                                      |              |
@@ -42,7 +42,7 @@ export type CustomerAnswer = (typeof CUSTOMER_ANSWERS)[number];
 @Entity('shipments')
 @Index(['tenantId', 'number'], { unique: true })
 export class Shipment extends TenantBaseEntity {
-  /** SHP-00001 */
+  /** DEL-00001 */
   @Column({ length: 20 })
   number: string;
 

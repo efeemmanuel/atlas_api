@@ -24,10 +24,10 @@ export const VehicleErrors = {
 
   inMaintenance: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_IN_MAINTENANCE', message: `${reg} is in maintenance.` }),
 
-  onTrip: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: `${reg} is on a trip.` }),
+  onTrip: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: `${reg} is on the road.` }),
 
   onTripManual: () =>
-    new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: '"On trip" is set by deliveries. It can\'t be changed by hand.' }),
+    new UnprocessableEntityException({ code: 'VEHICLE_ON_TRIP', message: '"On the road" is set by deliveries. It can\'t be changed by hand.' }),
 
   unavailable: (reg: string) => new UnprocessableEntityException({ code: 'VEHICLE_UNAVAILABLE', message: `${reg} is marked unavailable.` }),
 

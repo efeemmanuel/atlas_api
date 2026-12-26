@@ -201,7 +201,7 @@ describe('Ask Atlas (real database)', () => {
     await bring({ feeFrom: 'receiver' }, { amount: 3000, method: 'cash' });
     await repo(DeliveryRequest).save({ tenantId: T, partnerId: tolu, branchId: IKEJA, details: {}, status: 'waiting' }).catch(() => undefined);
     const lines = (await morning.lines(T)).map((l) => l.text.replace(/\u00a0/g, ' '));
-    expect(lines).toEqual(expect.arrayContaining(['2 deliveries for today', '1 delivery has no rider yet', '1 delivery was due before today and not done', '1 failed delivery is still with a rider', '₦3,000 in cash is not in the office: Musa Bello ₦3,000']));
+    expect(lines).toEqual(expect.arrayContaining(['2 deliveries for today', '1 delivery has no rider yet', '1 delivery is late: past the promised time and not delivered', '1 failed delivery is still with a rider', '₦3,000 in cash is not in the office: Musa Bello ₦3,000']));
     expect((await s.start(user())).brief.length).toBe(lines.length);
     expect((await s.start(user(tunde))).brief).toEqual([]);
     // The hour it is now in Lagos may be any: ask for the message at an hour that fits, or see that nothing goes out.

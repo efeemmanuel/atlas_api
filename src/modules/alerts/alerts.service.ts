@@ -10,6 +10,7 @@
  * the condition gone, the open alert closes itself as "resolved".
  * Nothing here can break the work that triggered it: every hook catches and logs its own errors.
  */
+import { isLate } from '../shipments/late';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
@@ -178,12 +179,11 @@ export class AlertsService {
     }
   }
 
-  /** Open shipments past the end of their delivery window. */
+  /** Deliveries past their promised time. */
   async checkLate(tenantId: string) {
     const rows: { id: string; number: string; branch_id: string; due: string }[] = await this.dataSource.query(
-      `SELECT id, number, branch_id, expected_delivery_to::text AS due FROM shipments
-        WHERE tenant_id = $1 AND status IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND expected_delivery_to < $2::date`,
-      [tenantId, addDays(0)],
+      `SELECT s.id, s.number, s.branch_id, s.expected_delivery_to::text AS due FROM shipments s WHERE s.tenant_id = $1 AND ${isLate()}`,
+      [tenantId],
     );
     const found = new Set<string>();
     for (const r of rows) {

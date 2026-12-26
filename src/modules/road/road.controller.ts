@@ -1,5 +1,5 @@
 /**
- * The road, for the command center (signed in, under /api/v1; "Shipments" on).
+ * The road, for the live map (signed in, under /api/v1; "Shipments" on).
  *   GET  /road/attention?branchId=     fleet.view    everything that needs somebody, worst first
  *   GET  /road/ahead?branchId=         shipments.view   deliveries due by today, and whether they will make it
  *   GET  /road/trips/:id               shipments.view   one trip's story
@@ -17,7 +17,7 @@ import { RoadViewsService } from './road-views.service';
 import { HandleDto, ZoneDto } from './road.dto';
 import { RoadService } from './road.service';
 
-@ApiTags('Command centre') @ApiBearerAuth()
+@ApiTags('Live map') @ApiBearerAuth()
 @Controller('road')
 export class RoadController {
   constructor(private readonly road: RoadService, private readonly views: RoadViewsService, private readonly access: AccessService) {}

@@ -1,5 +1,5 @@
 /**
- * Command centre (signed in, under /api/v1). Needs "Fleet and drivers" or "Shipments" on. A business without vehicles of its own sees who carries its deliveries now.
+ * Live map (signed in, under /api/v1). Needs "Fleet and drivers" or "Shipments" on. A business without vehicles of its own sees who carries its deliveries now.
  *   GET /fleet-map?branchId=   fleet.view, or shipments.view without a fleet   every vehicle in your branches, where it was last seen and what it carries
  *   GET /fleet-map/trips/:shipmentId   shipments.view   the goods on a picked vehicle, and the road it takes
  *   GET /fleet-map/trail?day=&branchId=   fleet.view   where they went on one day (kept for 30 days)
@@ -24,7 +24,7 @@ export class TrailQuery extends FleetMapQuery {
   day: string;
 }
 
-@ApiTags('Command centre')
+@ApiTags('Live map')
 @ApiBearerAuth()
 @Controller('fleet-map')
 export class TrackingController {

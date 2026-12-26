@@ -3,7 +3,7 @@ import type { MessageTo } from './message.entity';
 
 export const READY_FIELDS: { key: string; label: string; sample: string }[] = [
   { key: 'customer', label: 'Name of the client', sample: 'Kemi Stores' },
-  { key: 'number', label: 'Delivery number', sample: 'SHP-00045' },
+  { key: 'number', label: 'Delivery number', sample: 'DEL-00045' },
   { key: 'arrives', label: 'When it arrives, if known', sample: 'about 2:30 pm' },
   { key: 'vehicle', label: 'Plate of the vehicle', sample: 'KJA-482XB' },
   { key: 'driver', label: "Rider's first name", sample: 'Musa' },

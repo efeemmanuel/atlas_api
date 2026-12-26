@@ -55,7 +55,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Company', name: 'See settings and message templates', description: 'How the business is set up, the words of its messages, and which outside services are connected.', was: ['templates.view', 'integrations.view'] },
   { key: 'settings.manage', area: 'Company', name: 'Change settings', description: 'The rules for deliveries and money, the logo and colour, branches, message templates, lists, and what raises a notification. Also sending an own message to clients or staff.', was: ['settings.lists', 'appearance.manage', 'shipments.reasons', 'alerts.configure', 'branches.manage', 'branches.deactivate', 'templates.manage', 'templates.send'], needs: ['settings.view', 'employees.view'] },
   { key: 'integrations.manage', area: 'Company', name: 'Connect outside services', description: 'Connect, test, switch off and remove email, SMS, file storage and AI services.', needs: ['settings.view'] },
-  { key: 'billing.manage', area: 'Company', name: "Handle Atlas bills and everyone's support requests", description: 'See what the business pays for Atlas, say when a bill is paid, and read and answer every support request, not only their own.', was: ['billing.view', 'billing.pay', 'support.all'] },
+  { key: 'billing.manage', area: 'Company', name: "Handle the Atlas plan and everyone's support requests", description: 'See what the business pays for Atlas, say when a bill is paid, and read and answer every support request, not only their own.', was: ['billing.view', 'billing.pay', 'support.all'] },
 ];
 
 export const PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);

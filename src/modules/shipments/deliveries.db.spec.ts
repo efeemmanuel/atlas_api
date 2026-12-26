@@ -263,6 +263,24 @@ describe('Deliveries (real database)', () => {
     expect(await shipments.deliver(user, s.id, { delayReasonId: traffic.id })).toMatchObject({ status: 'delivered', onTime: false, delayReasonId: traffic.id });
   });
 
+  it('late is the same everywhere: past the last hour of the promised day, and not delivered', async () => {
+    const until = (n: number) => db.query(`UPDATE organisation_settings SET settings = jsonb_build_object('deliveriesUntil', $2::int) WHERE tenant_id = $1`, [T, n]);
+    const [{ hour }] = await db.query(`SELECT extract(hour FROM now() AT TIME ZONE 'Africa/Lagos')::int AS hour`);
+    const s = await make({ deliverOn: today }), said = async () => [(await shipments.get(T, s.id)).late, (await shipments.summary(T, undefined)).late, (await shipments.list(T, { page: 1, limit: 20, late: true } as any)).total, (await shipments.list(T, { page: 1, limit: 20 } as any)).data[0].late, (await day()).counts.late, (await day()).data[0].late];
+    await db.query(`UPDATE shipments SET created_at = now() - interval '2 days'`);
+    await until(24);
+    expect(await said()).toEqual([false, 0, 0, false, 0, false]);
+    await until(hour); // that hour has begun
+    expect(await said()).toEqual([true, 1, 1, true, 1, true]);
+    await db.query(`UPDATE shipments SET created_at = now()`); // added after that hour: until the end of the day
+    expect(await said()).toEqual([false, 0, 0, false, 0, false]);
+    await db.query(`UPDATE shipments SET created_at = now() - interval '2 days', status = 'delivered'`);
+    expect(await said()).toEqual([false, 0, 0, false, 0, false]);
+    await db.query(`UPDATE organisation_settings SET settings = '{}' WHERE tenant_id = $1`, [T]);
+  });
+
+  it('delivery numbers say DEL', async () => expect((await make()).number).toMatch(/^DEL-\d{5}$/));
+
   it('staff cannot record a delivery themselves when proof is required', async () => {
     const s = await onTheRoad();
     proof = true;

@@ -118,7 +118,7 @@ export class AssistantService {
         }
       }
       if (!answer && !found.length) {
-        const number = /\bSHP-?0*(\d+)/i.exec(question)?.[1], close = ours.find((r) => r.hear.test(question));
+        const number = /\b(?:DEL|SHP)-?0*(\d+)/i.exec(question)?.[1], close = ours.find((r) => r.hear.test(question));
         if (number && names.includes('who_has')) found.push(await this.lookups.run(a, 'who_has', { number }), await this.lookups.run(a, 'list', { find: number.padStart(5, '0') }));
         else if (close) await look(close);
         note = found.length ? `${problem} ${number ? 'This is what Atlas has on it.' : `The closest Atlas can answer by itself: "${close!.text}"`}` : `${problem} Try one of the ready questions.`;

@@ -136,7 +136,7 @@ export class IntegrationsController {
       case IntegrationKind.WHATSAPP: {
         const org = await this.settings.getOrganisation(user.tenantId);
         const to = this.settings.normalisePhone(dto.to!, org.country)!;
-        await this.messaging.whatsapp(user.tenantId, to, ['Ada', 'SHP-00001', org.tradingName, 'This is a test', this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'], { throwOnFail: true, using });
+        await this.messaging.whatsapp(user.tenantId, to, ['Ada', 'DEL-00001', org.tradingName, 'This is a test', this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'], { throwOnFail: true, using });
         return { detail: 'Test WhatsApp message sent.', to };
       }
       case IntegrationKind.STORAGE: {

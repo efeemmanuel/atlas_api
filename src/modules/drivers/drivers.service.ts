@@ -277,13 +277,13 @@ const searchWhere = (base: FindOptionsWhere<Driver>, q?: string, hidden: string[
   q ? ['fullName', 'code', ...(hidden.includes('staff') ? [] : ['phone']), ...(hidden.includes('numbers') ? [] : ['licenceNumber'])].map((f) => ({ ...base, [f]: ILike(`%${escapeLike(q)}%`) })) : base;
 
 /**
- * Every driver's last 30 days, from their shipments: $1 is the business. A delivery is on time when it came on or
- * before the last expected day (or no day was promised); failed counts failed and returned deliveries.
+ * Every driver's last 30 days, from their shipments: $1 is the business. A delivery is on time when it came
+ * before its promised time (shipments/late.ts) or no day was promised; failed counts failed and returned deliveries.
  */
 const WORK = `WITH work AS (
   SELECT s.driver_id AS d,
     count(*) FILTER (WHERE s.status = 'delivered' AND s.delivered_at > now() - interval '30 days')::int AS trips,
-    count(*) FILTER (WHERE s.status = 'delivered' AND s.delivered_at > now() - interval '30 days' AND (s.expected_delivery_to IS NULL OR (s.delivered_at AT TIME ZONE 'Africa/Lagos')::date <= s.expected_delivery_to))::int AS on_time,
+    count(*) FILTER (WHERE s.status = 'delivered' AND s.delivered_at > now() - interval '30 days' AND s.on_time IS DISTINCT FROM false)::int AS on_time,
     count(*) FILTER (WHERE s.status IN ('delivery_failed', 'returned') AND coalesce(s.dispatched_at, s.created_at) > now() - interval '30 days')::int AS failed,
     max(coalesce(s.delivered_at, s.dispatched_at)) AS last
   FROM shipments s WHERE s.tenant_id = $1 AND s.driver_id IS NOT NULL AND s.dispatched_at IS NOT NULL GROUP BY s.driver_id)`;

@@ -9,17 +9,16 @@ import { DataSource } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { SettingsService } from '../settings/settings.service';
 import { holderOf } from './holder';
+import { isLate } from './late';
 import { ShipmentErrors } from './shipments.errors';
 import { DayQuery } from './dto/shipment.dto';
 
-const OPEN = `('draft','assigned','ready','dispatched','in_transit','delivery_failed')`;
-const LATE = `(d.status IN ${OPEN} AND d."dueBy" < d.today::text)`;
 const SHOW: Record<NonNullable<DayQuery['show']>, string> = {
   waiting: `d.status IN ('draft','assigned','ready')`,
   on_road: `d.status IN ('dispatched','in_transit')`,
   delivered: `d.status = 'delivered'`,
   failed: `d.status IN ('delivery_failed','returned')`,
-  late: LATE,
+  late: 'd.late',
 };
 const MOST = 300;
 
@@ -42,7 +41,7 @@ export class DeliveriesService {
     const all = `
       WITH clock AS (SELECT ${TELLS_RECEIVERS} AS receivers, timezone, (now() AT TIME ZONE timezone)::date AS today, coalesce($4::date, (now() AT TIME ZONE timezone)::date) AS day FROM organisation_settings o WHERE tenant_id = $1),
       d AS (
-        SELECT s.id, s.number, s.status, s.branch_id AS "branchId", s.expected_delivery_to::text AS "dueBy", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.created_at AS "createdAt", clock.today,
+        SELECT s.id, s.number, s.status, s.branch_id AS "branchId", s.expected_delivery_to::text AS "dueBy", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.created_at AS "createdAt", clock.today, ${isLate()} AS late,
                s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.pickup_address AS "pickupAddress", s.destination_address AS "destinationAddress", s.provider_name AS provider,
                CASE WHEN $5 THEN c.id END AS "customerId", CASE WHEN $5 THEN c.name END AS customer, CASE WHEN $6 THEN w.id END AS "driverId", coalesce(CASE WHEN $6 THEN w.full_name END, s.truck_driver) AS driver, CASE WHEN $7 THEN v.id END AS "vehicleId", coalesce(CASE WHEN $7 THEN v.registration_number END, s.truck_plate) AS vehicle, coalesce(CASE WHEN $7 THEN v.type::text END, s.truck_type) AS "vehicleType",
                a.arrives_at AS "arrivesAt", a.stops_before AS "stopsBefore", s.customer_answer AS answer,
@@ -65,7 +64,7 @@ export class DeliveriesService {
       this.settings.getOperational(tenantId),
       this.db.query(`${all} SELECT count(*)::int AS "all", ${Object.entries(SHOW).map(([k, w]) => `count(*) FILTER (WHERE ${w})::int AS ${k}`).join(', ')}, count(*) FILTER (WHERE d.status = 'draft')::int AS unassigned, count(DISTINCT d."tellId") FILTER (WHERE d.untold)::int AS untold FROM d WHERE ${search}`, withTerm),
       this.db.query(
-        `${all} SELECT d.*, ${LATE} AS late FROM d WHERE ${search} AND ${q.show ? SHOW[q.show] : 'true'}
+        `${all} SELECT d.* FROM d WHERE ${search} AND ${q.show ? SHOW[q.show] : 'true'}
          ORDER BY CASE d.status WHEN 'draft' THEN 0 WHEN 'delivery_failed' THEN 1 WHEN 'assigned' THEN 2 WHEN 'ready' THEN 2 WHEN 'delivered' THEN 4 WHEN 'returned' THEN 4 ELSE 3 END, d."dueBy" NULLS LAST, d."createdAt" LIMIT ${MOST}`,
         withTerm,
       ),

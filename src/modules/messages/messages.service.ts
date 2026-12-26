@@ -1,5 +1,5 @@
 /**
- * MessagesService: a person writes to a client (WhatsApp, email or SMS) or to colleagues (behind their bell), mostly from the command center.
+ * MessagesService: a person writes to a client (WhatsApp, email or SMS) or to colleagues (behind their bell), mostly from the live map.
  *   compose     what the form needs: the ways that work for this customer, their deliveries, and the ready messages with everything filled in
  *   send        one customer, or up to twenty colleagues. A person is told at once when it didn't go.
  *   open        what a colleague was sent, with the trip as it was then. Needs no permission: it was sent to them.

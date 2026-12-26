@@ -136,7 +136,7 @@ export function sentence(action: string) {
 }
 
 
-/** For the business itself, after the person's name: 'created the shipment SHP-00012'. Never an email: that can be private. */
+/** For the business itself, after the person's name: 'created the shipment DEL-00012'. Never an email: that can be private. */
 export function didWhat(action: string, details: Record<string, unknown> | null, person: string | null, tenant: string) {
   const subject = ['name', 'number', 'code'].map((k) => details?.[k]).find((v) => typeof v === 'string' && v) as string | undefined;
   const it = subject ?? person ?? (action.startsWith('invitation.') ? 'somebody' : null);

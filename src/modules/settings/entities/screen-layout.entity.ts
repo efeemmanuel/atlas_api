@@ -1,5 +1,5 @@
 /**
- * screen_layouts: where the panels of a screen sit (the command center).
+ * screen_layouts: where the panels of a screen sit (the live map).
  * One row per person and screen. The row whose owner is the business itself is the layout everyone starts from.
  */
 import { Column, Entity, Index } from 'typeorm';
