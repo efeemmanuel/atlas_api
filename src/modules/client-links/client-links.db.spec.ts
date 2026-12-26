@@ -140,6 +140,22 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
     expect(out).toHaveLength(5); // an hour
   });
 
+  it('deliveries with the older name (SHP) and the new one (DEL) are in the same lists', async () => {
+    const make = () => shipments.createDirect(user, { ...want(), branchId: IKEJA, customerId: ngozi, charge: 3000 });
+    const a = await make(), b = await make();
+    await repo(Shipment).update(a.id, { number: 'SHP-00018' });
+    expect(b.number).toMatch(/^DEL-/);
+    const p = await page(await tokenOf());
+    expect(p.counts.all).toBe(2);
+    expect(JSON.stringify(p)).toMatch(/SHP-00018/);
+    expect(JSON.stringify(p)).toContain(b.number);
+    // What the office sees and what a file is made from (exports.service.ts asks the same list).
+    const list = async (q?: string) => (await shipments.list(T, { page: 1, limit: 20, q } as any)).data.map((s) => s.number).sort();
+    expect(await list()).toEqual([b.number, 'SHP-00018'].sort());
+    expect(await list('shp-00018')).toEqual(['SHP-00018']);
+    expect(await list(b.number.toLowerCase())).toEqual([b.number]);
+  });
+
   it("shows the day in numbers, with codes, steps and a page for the client's own customer", async () => {
     const token = await tokenOf(), session = await signIn(token);
     const make = async (receiverName: string, more: object) => { const s = await shipments.createDirect(user, { ...want({ receiverName }), branchId: IKEJA, customerId: ngozi, charge: 3000 }); await repo(Shipment).update(s.id, more); return s; };

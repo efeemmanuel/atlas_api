@@ -46,7 +46,7 @@ import { CashErrors } from '../cash/cash.errors';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
 import type { FeeFrom } from '../cash/cash.entity';
 import { findPlaces, PlaceAsked, rememberPlace } from './places';
-import { dueAt, isLate } from './late';
+import { dueAt, isLate, joined, ofBusiness } from './late';
 import { ShipmentErrors } from './shipments.errors';
 
 const S = ShipmentStatus;
@@ -106,7 +106,7 @@ export class ShipmentsService {
       ...(q.vehicleId && { vehicleId: q.vehicleId }),
       ...(q.customerId && { customerPartnerId: q.customerId }),
       ...(q.carrier && { provision: q.carrier as Provision }),
-      ...(q.late && { id: Raw((id) => `${id} IN (SELECT l.id FROM shipments l WHERE l.tenant_id = :lateTenant AND ${isLate('l')})`, { lateTenant: tenantId }) }),
+      ...(q.late && { id: Raw((id) => `${id} IN (SELECT l.id FROM shipments l WHERE l.tenant_id = :lateTenant AND ${isLate('l', ofBusiness(':lateTenant'))})`, { lateTenant: tenantId }) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
     };
     const term = q.q && ILike(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
@@ -116,7 +116,7 @@ export class ShipmentsService {
   }
 
   private async lateOf(manager: EntityManager, ids: string[]): Promise<Set<string>> {
-    const rows: { id: string }[] = ids.length ? await manager.query(`SELECT s.id FROM shipments s WHERE s.id = ANY($1) AND ${isLate()}`, [ids]) : [];
+    const rows: { id: string }[] = ids.length ? await manager.query(`SELECT s.id FROM shipments s LEFT JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.id = ANY($1) AND ${isLate('s', joined('o'))}`, [ids]) : [];
     return new Set(rows.map((r) => r.id));
   }
 
@@ -124,7 +124,7 @@ export class ShipmentsService {
   async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
     const [counts, late] = await Promise.all([
       statusCounts(this.shipments, tenantId, { scope, branchId }),
-      statusCounts(this.shipments, tenantId, { scope, branchId, where: isLate('x') }),
+      statusCounts(this.shipments, tenantId, { scope, branchId, where: isLate('x', ofBusiness(':tenantId')) }),
     ]);
     return { ...counts, late: late.total };
   }
@@ -496,7 +496,7 @@ export class ShipmentsService {
     const delay = opts.delay ?? null;
     {
       if (s.status !== S.DISPATCHED && s.status !== S.IN_TRANSIT) throw ShipmentErrors.invalidStatus(s.number, s.status, 'delivered');
-      const [{ due }]: { due: Date | null }[] = await manager.query(`SELECT ${dueAt()} AS due FROM shipments s WHERE s.id = $1`, [s.id]);
+      const [{ due }]: { due: Date | null }[] = await manager.query(`SELECT ${dueAt('s', joined('o'))} AS due FROM shipments s LEFT JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.id = $1`, [s.id]);
       const onTime = due ? (opts.at ?? new Date()) <= due : null;
       if (opts.requireDelayReason && onTime === false && !delay && !s.delayReasonId) throw ShipmentErrors.delayReasonRequired();
 

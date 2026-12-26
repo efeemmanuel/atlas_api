@@ -18,7 +18,7 @@
  * The arrival time comes from ArrivalsService when the traffic service answered lately. Otherwise it is a rough guess:
  * straight-line distance, plus a third for the road, at ROAD_KMH.
  */
-import { isLate } from '../shipments/late';
+import { isLate, ofBusiness } from '../shipments/late';
 import { kmBetween } from '../../common/numbers';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
@@ -148,7 +148,7 @@ export class TrackingService {
        )
        SELECT c.home AS "branchId", v.id AS "vehicleId", v.registration_number AS registration, v.type, v.status AS "vehicleStatus", v.availability,
               s.id AS "shipmentId", s.number, s.status, s.branch_id AS "shipmentBranchId", s.provider_name AS provider, s.truck_plate AS "truckPlate", s.truck_type AS "truckType", s.truck_driver AS "truckDriver", s.truck_driver_phone AS "truckDriverPhone", s.receiver_name AS receiver,
-              s.expected_delivery_to::text AS "dueBy", ${isLate()} AS late,
+              s.expected_delivery_to::text AS "dueBy", ${isLate('s', ofBusiness('$1'))} AS late,
               nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination,
               (s.destination_address->>'latitude')::float AS "toLat",
               (s.destination_address->>'longitude')::float AS "toLng",

@@ -1,4 +1,5 @@
 /** Deliveries from the form to the door, and the day's list, against a real Postgres database (atlas_test_deliveries). */
+import { randomUUID } from 'crypto';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { KnownPlace } from './known-place.entity';
@@ -24,6 +25,7 @@ import { withNow } from '../vehicles/on-the-road';
 import { DeliveriesService } from './deliveries.service';
 import { RidersService } from './riders.service';
 import { learnFromDoor, likeness, placeWords } from './places';
+import { isLate, ofBusiness } from './late';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, FailedVisit } from './shipment.entity';
 import { ShipmentsService } from './shipments.service';
 
@@ -261,6 +263,24 @@ describe('Deliveries (real database)', () => {
     const [traffic] = await shipments.listReasons(T, 'delay' as any);
     await expect(shipments.deliver(user, s.id, { delayReasonId: traffic.id, lines: [{ lineId: s.lines[0].id, quantity: 3 }] })).rejects.toMatchObject(code('DELIVERED_EXCEEDS_LOADED'));
     expect(await shipments.deliver(user, s.id, { delayReasonId: traffic.id })).toMatchObject({ status: 'delivered', onTime: false, delayReasonId: traffic.id });
+  });
+
+  it('late stays fast with thousands of deliveries: the settings are read once for a query, not for each delivery', async () => {
+    const other = randomUUID();
+    await db.query(`INSERT INTO shipments (tenant_id, number, branch_id, status, expected_delivery_from, expected_delivery_to, created_at)
+      SELECT $1, 'DEL-' || lpad(n::text, 6, '0'), $2, 'draft', current_date - 5, current_date - (n % 2) * 5 + 5 * ((n + 1) % 2), now() - interval '9 days' FROM generate_series(1, 5000) n`, [other, randomUUID()]);
+    await db.query(`INSERT INTO organisation_settings (tenant_id, trading_name, country, currency, timezone, date_format) VALUES ($1, 'Bello Riders', 'NG', 'NGN', 'Africa/Lagos', 'DD/MM/YYYY')`, [other]);
+    await db.query('ANALYZE shipments');
+    const [plan] = await db.query(`EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM shipments s WHERE s.tenant_id = $1 AND ${isLate('s', ofBusiness('$1'))}`, [other]);
+    let reads = 0;
+    const walk = (n: any) => { if (n['Relation Name'] === 'organisation_settings') reads += n['Actual Loops']; n.Plans?.forEach(walk); };
+    walk(plan['QUERY PLAN'][0].Plan);
+    expect(reads).toBeLessThanOrEqual(5); // once for each place it is named, whatever the number of deliveries
+    const from = Date.now();
+    expect((await shipments.summary(other, undefined)).late).toBe(2500);
+    expect((await shipments.list(other, { page: 1, limit: 20, late: true } as any)).total).toBe(2500);
+    expect(Date.now() - from).toBeLessThan(1500);
+    await db.query('DELETE FROM shipments WHERE tenant_id = $1', [other]);
   });
 
   it('late is the same everywhere: past the last hour of the promised day, and not delivered', async () => {
