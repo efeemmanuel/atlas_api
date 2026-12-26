@@ -19,10 +19,28 @@ To the cloud session:
 - **Atlas never messages the receiver directly.** Everything outbound goes to the client, who passes on what they want.
 - Always say **"client"** for the vendor, never "customer".
 
+## Added 26 Dec (owner): settings, not fixed rules
+- **Chain of command is a setting for each dispatch company, not a fixed rule.**
+  - **Default:** everything goes through the client. The client can message their customers themselves.
+  - **Switch "Tell receivers directly":** when it's on, the receiver gets the delivery code, the live tracking link and updates straight from Atlas.
+  - Item 1 is built so both ways work. Read the switch, don't hard-code either.
+- **Ask Atlas / AI can be switched on and off** for each dispatch company. When it's off, nothing of it shows: no floating button, no box, no morning message.
+- **Most of what is built should be a setting a dispatch company can change**, without asking Atlas.
+  - Examples: cash on delivery, the receiver code at the door, proof photo, rider pay, closing the day, evening summary, client page, temporary customer links, WhatsApp updates, late warnings.
+  - Audit what exists today, and propose to the owner one plain **Settings** page grouped by topic, with each switch explained in one line and a sensible default. Show the list before building.
+  - Reuse the existing module/feature switches where they fit.
+- **The client's link opens a dashboard, not a list:**
+  - Today's numbers at the top: sent, on the way, delivered, failed, cash collected for them.
+  - Their orders, each with status, rider, expected time, and a "Share with my customer" button.
+  - A small live map.
+  - Past days, with the history and notes per step.
+  - Download as Excel.
+
 ## Order of work
-Item 9 first, then 1, 12, 6, 7 and 8, then the rest.
+Item 9 first, then 1 (built with the receiver switch), 12, the Settings audit, 6, 7 and 8, then the rest.
 
 ### 9. Self sign-up in under 2 minutes
+- **Owner approved (26 Dec):** email only for now (phone asked, not checked); a 14-day free trial, after which someone from Atlas makes contact and nothing locks; "approve new businesses first" off by default.
 - A "Start free" page: business name, your name, phone or email, password. A code confirms the phone or email.
 - Atlas creates the dispatch company with defaults: NGN, Africa/Lagos time, starter roles and a default branch. It's the same as `PlatformTenantsService.create`, minus the invitation.
 - Rate limits on sign-ups. An optional platform switch to "approve new businesses".
