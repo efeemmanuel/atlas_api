@@ -20,7 +20,7 @@ import { newPageToken, PodService, riderPage } from './pod.service';
 const TOKEN = /^[\w-]{32}$/;
 const MOST = 60;
 
-interface Rider { id: string; tenantId: string; driverId: string; name: string; business: string; logoUrl: string | null; phone: string | null; country: string; currency: string }
+interface Rider { id: string; tenantId: string; driverId: string; name: string; business: string; logoUrl: string | null; brandColor: string | null; phone: string | null; country: string; currency: string }
 
 @Injectable()
 export class RiderPageService {
@@ -51,7 +51,7 @@ export class RiderPageService {
 
   private async rider(token: string): Promise<Rider> {
     const [x] = TOKEN.test(token) ? await this.db.query(
-      `SELECT p.id, p.tenant_id AS "tenantId", p.driver_id AS "driverId", d.full_name AS name, coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.contact_phone AS phone, o.country, o.currency
+      `SELECT p.id, p.tenant_id AS "tenantId", p.driver_id AS "driverId", d.full_name AS name, coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.country, o.currency
          FROM rider_pages p JOIN drivers d ON d.id = p.driver_id AND d.tenant_id = p.tenant_id AND d.status <> 'inactive'
          JOIN tenants t ON t.id = p.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = p.tenant_id WHERE p.token = $1`, [token]) : [];
     if (!x) throw PodErrors.linkInvalid();
@@ -72,7 +72,7 @@ export class RiderPageService {
     ]);
     const deliveries: ({ key: string } & Awaited<ReturnType<PodService['open']>>)[] = [];
     for (const { id } of open) deliveries.push({ key: `${token}.${id}`, ...(await this.pod.open(`${token}.${id}`)) });
-    return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, deliveries, done };
+    return { rider: r.name.split(' ')[0], business: r.business, logoUrl: r.logoUrl, brandColor: r.brandColor, office: { phone: r.phone, country: r.country }, currency: r.currency, consent, holds: held.cash, deliveries, done };
   }
 
   async agree(token: string, version: number) {
