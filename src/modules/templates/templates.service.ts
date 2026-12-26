@@ -256,14 +256,14 @@ export function offBecause(key: string, rules: Pick<OperationalSettings, 'tellRe
     const by = update[1] === 'update' ? 'email' : 'sms';
     // It has the client's code on it, so it goes out whatever is turned off.
     const always = update[2] === 'on_the_way' && client && code;
-    if (!rules.customerUpdates && !always) return 'Messages about deliveries are off. Turn them on in Settings, Deliveries.';
-    if (!rules.customerUpdatesBy.includes(by)) return client && by === 'sms' ? 'Goes only to clients without an email address. Change it in Settings, Deliveries.' : `Messages about deliveries go by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings, Deliveries.`;
-    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Nobody is told every so many minutes where it is. Turn it on in Settings, Deliveries.';
-    if (!always && !(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments you tell people about. Add it in Settings, Deliveries.`;
+    if (!rules.customerUpdates && !always) return 'Messages about deliveries are off. Turn them on in Settings.';
+    if (!rules.customerUpdatesBy.includes(by)) return client && by === 'sms' ? 'Goes only to clients without an email address. Change it in Settings.' : `Messages about deliveries go by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings.`;
+    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Nobody is told every so many minutes where it is. Turn it on in Settings.';
+    if (!always && !(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments you tell people about. Add it in Settings.`;
     return null;
   }
-  if (CODES.includes(key) && !code) return 'Deliveries do not ask for a code. Change it in Settings, Deliveries.';
-  if (['sms.code', 'sms.no_code', 'sms.tracking'].includes(key) && client) return 'You tell clients, not receivers. Turn on "Tell receivers directly" in Settings, Deliveries.';
-  if (['client.code', 'client.no_code', 'sms.client_code', 'sms.client_no_code', 'sms.client_page'].includes(key) && !client) return 'You tell receivers directly. Change it in Settings, Deliveries.';
+  if (CODES.includes(key) && !code) return 'Deliveries do not ask for a code. Change it in Settings.';
+  if (['sms.code', 'sms.no_code', 'sms.tracking'].includes(key) && client) return 'You tell clients, not receivers. Turn on "Tell receivers directly" in Settings.';
+  if (['client.code', 'client.no_code', 'sms.client_code', 'sms.client_no_code', 'sms.client_page'].includes(key) && !client) return 'You tell receivers directly. Change it in Settings.';
   return null;
 }

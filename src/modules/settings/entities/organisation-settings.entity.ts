@@ -62,7 +62,25 @@ export interface OperationalSettings {
   customerUpdatesWhen: UpdateMoment[];
   /** On the road they also hear where it is every so many minutes. 0 = off. */
   customerUpdatesEvery: number;
+  /** Clients have a page of their own, may send deliveries from it, and may pass on a page of one delivery to their customer. */
+  clientPages: boolean;
+  clientRequests: boolean;
+  customerLinks: boolean;
+  /** The rider takes a photo at every delivery, also with the code. */
+  photoAlways: boolean;
+  /** Money is collected at the door. Off only once everything is settled (cash/still-open.ts). */
+  cashAtDoor: boolean;
+  /** The page that closes the day. */
+  closeDay: boolean;
+  /** Ask Atlas, and the AI that reads messages and voice notes. */
+  askAtlas: boolean;
+  /** Atlas says who could best carry a delivery. */
+  suggestRiders: boolean;
 }
+
+/** Parts of Atlas a business can do without. `@NeedsSwitch` refuses their routes, and the web app leaves them out. */
+export const SWITCHES = ['clientPages', 'clientRequests', 'customerLinks', 'cashAtDoor', 'closeDay', 'askAtlas', 'suggestRiders'] as const;
+export type Switch = (typeof SWITCHES)[number];
 
 export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
@@ -86,7 +104,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   riderPayValue: 0,
   morningMessage: true,
   morningAt: 7,
-  eveningSummary: false,
+  eveningSummary: true,
   eveningAt: 19,
   teamSize: null,
   approvals: 'auto',
@@ -97,6 +115,14 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   customerUpdatesBy: ['email'],
   customerUpdatesWhen: [...UPDATE_MOMENTS],
   customerUpdatesEvery: 0,
+  clientPages: true,
+  clientRequests: true,
+  customerLinks: true,
+  photoAlways: false,
+  cashAtDoor: true,
+  closeDay: true,
+  askAtlas: true,
+  suggestRiders: true,
 };
 
 @Entity('organisation_settings')

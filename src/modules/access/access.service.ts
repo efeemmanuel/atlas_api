@@ -21,6 +21,7 @@ import { User, UserStatus } from '../auth/entities/user.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { platformAccess } from '../platform/platform-access';
+import type { Switch } from '../settings/entities/organisation-settings.entity';
 import { AccessErrors } from './access.errors';
 import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RoleAssignment, ScopeType } from './entities/role-assignment.entity';
@@ -55,6 +56,12 @@ export class AccessService implements OnModuleInit {
   ) {}
 
   // ======================================================== permission checks
+
+  /** A part of Atlas the business can switch off (Settings). A business older than the switch has it on. */
+  async assertSwitchedOn(tenantId: string, part: Switch) {
+    const [o] = await this.assignments.query(`SELECT coalesce((settings->>$2)::boolean, true) AS "on" FROM organisation_settings WHERE tenant_id = $1`, [tenantId, part]);
+    if (o && !o.on) throw AccessErrors.turnedOff();
+  }
 
   /**
    * Someone who runs Atlas, inside a business: everything if they may make changes, else only what shows things.

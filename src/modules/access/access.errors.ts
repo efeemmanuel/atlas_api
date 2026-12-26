@@ -6,6 +6,8 @@ import { findPermission } from './permissions.catalog';
 const sentence = (name: string) => name[0].toLowerCase() + name.slice(1);
 
 export const AccessErrors = {
+  turnedOff: () => new ForbiddenException({ code: 'TURNED_OFF', message: 'Your business has this switched off in Settings.' }),
+
   permissionDenied: (key: string) =>
     new ForbiddenException({
       code: 'PERMISSION_DENIED',

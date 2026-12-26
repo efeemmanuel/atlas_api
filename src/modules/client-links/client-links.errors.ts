@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 
 export const ClientLinkErrors = {
   clientNotFound: () => new NotFoundException({ code: 'CLIENT_NOT_FOUND', message: 'Client not found, or not active.' }),
+  noRequests: () => new ForbiddenException({ code: 'TURNED_OFF', message: 'This business does not take deliveries here. Call them.' }),
+  noSharing: () => new ForbiddenException({ code: 'TURNED_OFF', message: 'This business does not give out links for customers. Tell them yourself.' }),
   closed: () => new NotFoundException({ code: 'CLIENT_PAGE_CLOSED', message: 'This page is closed. Ask the business for a new link.' }),
   signIn: () => new ForbiddenException({ code: 'CLIENT_SIGN_IN', message: 'Enter your phone number to open this again.' }),
   deliveryNotFound: () => new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' }),

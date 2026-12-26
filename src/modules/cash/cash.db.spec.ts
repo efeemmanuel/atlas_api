@@ -166,7 +166,7 @@ describe('Cash on delivery (real database)', () => {
   it('asks both to count again when they differ, and tells the owners when it goes on', async () => {
     const h = await give([await bring()], 22000);
     for (const wrong of [23000, 21000, 23000]) await expect(cash.confirm(kemi, h.id, wrong, 'all')).rejects.toMatchObject({ response: { code: 'CASH_COUNTS_DIFFER', message: expect.not.stringMatching(/22,000/) } });
-    expect(told.filter((x) => /other amounts/.test(x.title))).toMatchObject([{ ids: [amaka.userId] }]);
+    expect(told.filter((x) => /coming out differently/.test(x.title))).toMatchObject([{ ids: [amaka.userId] }]);
     await expect(cash.cancel(kemi, h.id, 'all')).rejects.toMatchObject(code('CASH_HANDOVER_NOT_FOUND'));
     expect(await cash.cancel(bisi, h.id, 'all')).toMatchObject({ status: 'cancelled' });
     expect(await sums()).toMatchObject({ held: 23000, waiting: 0 });
@@ -212,7 +212,16 @@ describe('Cash on delivery (real database)', () => {
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     const h: any = (both.find((r) => r.status === 'fulfilled') as any).value;
     expect(h.you.confirm).toBe(true);
-    expect(await cash.confirm(amaka, h.id, 23000, 'all')).toMatchObject({ status: 'confirmed' });
+    expect(await cash.confirm(amaka, h.id, 23000, 'all')).toMatchObject({ status: 'confirmed', samePerson: true, countedBy: 'Amaka Eze', confirmedBy: 'Amaka Eze' });
+  });
+
+  it('takes no money at the door while the business has that off', async () => {
+    const real = (shipments as any).settings.getOperational;
+    (shipments as any).settings.getOperational = async () => ({ cashAtDoor: false });
+    await expect(make({ feeFrom: 'client' })).rejects.toMatchObject(code('CASH_OFF'));
+    await expect(make({ collectGoods: undefined })).rejects.toMatchObject(code('CASH_OFF'));
+    expect(await make({ feeFrom: 'client', collectGoods: undefined })).toMatchObject({ charge: 3000, feeFrom: 'client', collectGoods: null });
+    (shipments as any).settings.getOperational = real;
   });
 
   it('pays a client once, also when two people press at the same moment', async () => {

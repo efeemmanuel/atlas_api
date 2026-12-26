@@ -21,6 +21,7 @@ import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation,
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import {
   AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, BestRiderQuery, CreateManyDto, FindPlacesDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
@@ -104,6 +105,7 @@ export class ShipmentsController {
   }
 
   @Get('deliveries/riders')
+  @NeedsSwitch('suggestRiders')
   @RequirePermission('shipments.assign')
   @ApiOperation({ summary: 'Who could best carry a delivery (saved, or still being typed), the best first, and why. A person chooses' })
   async bestRiders(@CurrentUser() user: AuthUser, @Query() q: BestRiderQuery) {

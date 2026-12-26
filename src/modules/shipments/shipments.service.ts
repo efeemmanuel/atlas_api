@@ -42,6 +42,7 @@ import {
 import { kmBetween } from '../../common/numbers';
 import { FailedVisit, Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentStatus } from './shipment.entity';
 import { earn } from '../rider-pay/earn';
+import { CashErrors } from '../cash/cash.errors';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
 import type { FeeFrom } from '../cash/cash.entity';
 import { findPlaces, PlaceAsked, rememberPlace } from './places';
@@ -226,7 +227,7 @@ export class ShipmentsService {
     const [customer] = dto.customerId ? await this.dataSource.query(`SELECT phone, email FROM partners WHERE id = $1 AND tenant_id = $2`, [dto.customerId, tenantId]) : [];
     if (dto.customerId && !customer) throw ShipmentErrors.customerNotFound();
     const { country } = await this.settings.getOrganisation(tenantId);
-    const money = await this.doorMoney(dto, hidden?.includes('prices') ? before : null);
+    const money = await this.doorMoney(tenantId, dto, hidden?.includes('prices') ? before : null);
     // Someone who only saw dots couldn't type these: the customer's own are used.
     const blind = hidden?.includes('customers');
     const place = (p: PlaceDto): AddressCopy => ({ label: null, line1: p.line1, line2: null, city: p.city || null, state: p.state || null, country, postalCode: null, latitude: p.latitude ?? null, longitude: p.longitude ?? null });
@@ -238,9 +239,10 @@ export class ShipmentsService {
   }
 
   /** The price of the delivery, who pays it, and what is collected for the goods. Whoever doesn't see prices leaves them as they are. */
-  private async doorMoney(dto: UpdateDeliveryDto, keep?: Shipment | null) {
+  private async doorMoney(tenantId: string, dto: UpdateDeliveryDto, keep?: Shipment | null) {
     if (keep) return { charge: keep.charge, collectGoods: keep.collectGoods, feeFrom: keep.feeFrom };
     const money = { charge: dto.charge || null, collectGoods: dto.collectGoods || null, feeFrom: dto.feeFrom ?? null };
+    if ((money.collectGoods || money.feeFrom === 'receiver' || money.feeFrom === 'goods') && !((await this.settings.getOperational(tenantId)).cashAtDoor ?? true)) throw CashErrors.off();
     checkTerms({ ...money, customerPartnerId: dto.customerId ?? null });
     return money;
   }

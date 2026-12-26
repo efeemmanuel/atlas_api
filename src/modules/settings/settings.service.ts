@@ -19,6 +19,7 @@ import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { checkRate } from '../rider-pay/rider-pay.errors';
+import { cashStillOpen } from '../cash/still-open';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
@@ -89,6 +90,15 @@ export class SettingsService {
     }
 
     if (settings?.riderPay || settings?.riderPayValue !== undefined) checkRate(updated.settings.riderPay ?? 'none', updated.settings.riderPayValue ?? 0);
+
+    if (updated.settings.cashAtDoor === false && settings) {
+      if (settings.cashAtDoor === false && current.settings.cashAtDoor !== false) {
+        const open = await cashStillOpen(this.dataSource, user.tenantId);
+        if (open.length) throw SettingsErrors.cashOpen(open);
+      }
+      // Nobody pays at the door any more, so a new delivery can't start with that either.
+      if (['receiver', 'goods'].includes(updated.settings.feeFrom)) updated.settings.feeFrom = 'client';
+    }
 
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
     const saved = await this.orgSettings.save(updated);

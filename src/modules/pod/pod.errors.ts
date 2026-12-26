@@ -12,7 +12,7 @@ export const PodErrors = {
   receiverLinkOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the rider confirms loading.' }),
   driverOnly: () => new BadRequestException({ code: 'DRIVER_LINK_ONLY', message: 'Only the rider can do this.' }),
   noClient: () => new UnprocessableEntityException({ code: 'NO_CLIENT', message: 'This delivery has no client to send the code to. Take a photo instead, or call the office.' }),
-  receiversNotTold: () => new ConflictException({ code: 'RECEIVERS_NOT_TOLD', message: 'Your business tells the client, not the receiver. Turn on "Tell receivers directly" in Settings, Deliveries, to send receivers a link.' }),
+  receiversNotTold: () => new ConflictException({ code: 'RECEIVERS_NOT_TOLD', message: 'Your business tells the client, not the receiver. Turn on "Tell receivers directly" in Settings, to send receivers a link.' }),
   noReceiverPhone: () => new UnprocessableEntityException({ code: 'RECEIVER_PHONE_MISSING', message: "This delivery has no receiver phone number to send the code to." }),
   noCustomerPhone: () => new UnprocessableEntityException({ code: 'CUSTOMER_PHONE_MISSING', message: "The code goes only to a number saved for the customer, and this customer has none. Ask the office to add it." }),
   codeRequired: () => new BadRequestException({ code: 'CODE_REQUIRED', message: 'Ask the receiver for their 4-digit code.' }),
@@ -20,6 +20,7 @@ export const PodErrors = {
   codeAttemptsExceeded: () =>
     new HttpException({ code: 'CODE_ATTEMPTS_EXCEEDED', message: 'Too many wrong codes. Take a photo instead, or call the office.' }, HttpStatus.TOO_MANY_REQUESTS),
   photoRequired: () => new BadRequestException({ code: 'PHOTO_REQUIRED', message: 'Without the code, take a photo of the goods with the receiver or at the door.' }),
+  photoAlways: () => new BadRequestException({ code: 'PHOTO_REQUIRED', message: 'Your business wants a photo of every delivery. Take one of the goods with the receiver or at the door.' }),
   signatureRequired: () => new BadRequestException({ code: 'SIGNATURE_REQUIRED', message: "Enter the receiver's name and signature." }),
   shortageReasonRequired: (line: number, received: number, loaded: number) =>
     new BadRequestException({ code: 'SHORTAGE_REASON_REQUIRED', message: `Line ${line}: ${qty(received)} received of ${qty(loaded)} loaded. Give a reason.` }),

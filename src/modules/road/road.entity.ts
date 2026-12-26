@@ -6,6 +6,7 @@
  *                 off_route  it left the planned road
  *                 late_ahead it will arrive after the day it was promised for
  *                 never_came   the rider said nobody was there, the receiver says the rider never came
+ *                 no_code      the rider closed it with a photo instead of the code; it stays until somebody looked at it
  *                 not_ready    the customer was asked and can't receive it that day, or there (modules/delivery-updates)
  *                 sos and the REPORTS   what the driver told the office
  */
@@ -17,7 +18,7 @@ export const TELLS = ['none', 'enter', 'leave', 'both'] as const;
 export type Tell = (typeof TELLS)[number];
 export const REPORTS = ['breakdown', 'accident', 'checkpoint', 'bad_road', 'police', 'other'] as const;
 export type Report = (typeof REPORTS)[number];
-export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | 'not_ready' | 'never_came' | Report;
+export type RoadKind = 'visit' | 'stopped' | 'off_route' | 'late_ahead' | 'sos' | 'not_ready' | 'never_came' | 'no_code' | Report;
 /** What a driver can say when Atlas asks why. */
 export const REASONS = ['rest', 'fuel', 'traffic', 'checkpoint', 'road_closed', 'customer', 'other'] as const;
 export type Reason = (typeof REASONS)[number];

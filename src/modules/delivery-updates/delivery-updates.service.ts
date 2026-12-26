@@ -5,7 +5,7 @@
  *   toTell     who still has to hear today, with the words to send them from somebody's own WhatsApp; told, toldClient: that was done
  *   log        what the customer was told
  *   sendNow    a person sends where things stand now
- *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings, Deliveries)
+ *   tellAll    run every minute: sends what is due, for businesses that turned it on (Settings)
  *   page       what the receiver's page shows, no sign-in
  *   regular    switches the messages about where it is (every so many minutes) off or on for one delivery
  * Which way: the client's own choice, else every way the business ticked.
@@ -348,6 +348,8 @@ export class DeliveryUpdatesService {
     const own = await links.findOneBy({ token }), link = own ?? (SHARE.test(token) ? await links.findOneBy({ shareToken: token }) : null);
     if (!link) return { link: null, mine: false };
     const [o] = await this.db.query(`SELECT o.settings FROM organisation_settings o JOIN shipments s ON s.tenant_id = o.tenant_id WHERE s.id = $1`, [link.shipmentId]);
+    // The one a client passes on, while the business gives none out.
+    if (!own && o?.settings?.customerLinks === false) return { link: null, mine: false };
     return { link, mine: !!own && toldTo(o?.settings) === 'receiver' };
   }
 

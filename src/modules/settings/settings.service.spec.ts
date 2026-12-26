@@ -46,6 +46,8 @@ describe('SettingsService', () => {
   let service: SettingsService;
   /** Currencies of what the business recorded. */
   let recorded: string[] = [];
+  /** Money of the door that isn't settled. */
+  let open: Record<string, number> = {};
 
   beforeEach(async () => {
     org = new FakeRepo(['tenantId']);
@@ -55,8 +57,9 @@ describe('SettingsService', () => {
 
     const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org]]);
     const manager = { getRepository: (cls: unknown) => byEntity.get(cls) };
-    const dataSource = { transaction: (work: any) => work(manager), query: async () => recorded.map((currency) => ({ currency })) };
+    const dataSource = { transaction: (work: any) => work(manager), query: async (sql: string) => (sql.includes('fee_from') ? [open] : recorded.map((currency) => ({ currency }))) };
     recorded = [];
+    open = {};
 
     service = new SettingsService(org as any, tenants as any, dataSource as any, audit as unknown as AuditService);
     await service.createDefaults(manager as any, 't-1', 'NG', 'Chi Foods Ltd');
@@ -112,6 +115,16 @@ describe('SettingsService', () => {
       const files = readdirSync(root, { recursive: true }).map(String).filter((f) => /\.entity\.ts$/.test(f) && !/^(platform|billing|settings)[\\/]/.test(f));
       const tables = files.flatMap((f) => readFileSync(`${root}/${f}`, 'utf8').split(/^@Entity\(/m).slice(1)).filter((c) => /\bcurrency: string;/.test(c)).map((c) => c.match(/'(\w+)'/)![1]);
       expect(tables.sort()).toEqual([...IN_CURRENCY].sort());
+    });
+
+    it('takes no money at the door any more only once all of it is settled', async () => {
+      await service.updateOrganisation(owner, { settings: { feeFrom: 'receiver' } });
+      open = { deliveries: 2, riders: 1 };
+      const refused: any = await service.updateOrganisation(owner, { settings: { cashAtDoor: false } }).catch((e) => e.getResponse());
+      expect(refused).toMatchObject({ code: 'CASH_STILL_OPEN', message: 'Settle this first, then switch it off: 2 deliveries still to collect money for, 1 rider with cash.' });
+      open = {};
+      expect((await service.updateOrganisation(owner, { settings: { cashAtDoor: false } })).settings).toMatchObject({ cashAtDoor: false, feeFrom: 'client' });
+      expect((await service.updateOrganisation(owner, { settings: { cashAtDoor: true } })).settings).toMatchObject({ cashAtDoor: true });
     });
 
     it('merges nested settings instead of wiping them', async () => {

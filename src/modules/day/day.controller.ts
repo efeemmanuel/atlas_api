@@ -5,6 +5,7 @@ import { IsOptional, IsUUID } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { openOf, ridersOf, unpricedOf } from './close';
 
@@ -18,7 +19,7 @@ export class CloseDayQuery {
 export class DayController {
   constructor(private readonly db: DataSource, private readonly access: AccessService) {}
 
-  @Get('close') @RequirePermission('cash.view', 'private.prices') @ApiOperation({ summary: 'What each rider still has, and what waits for the office. Pay and bills only for whoever may see them.' })
+  @Get('close') @NeedsSwitch('closeDay') @RequirePermission('cash.view', 'private.prices') @ApiOperation({ summary: 'What each rider still has, and what waits for the office. Pay and bills only for whoever may see them.' })
   async close(@CurrentUser() user: AuthUser, @Query() q: CloseDayQuery) {
     const rights = await this.access.getAccess(user.tenantId, user.userId), scope = await this.access.requireScope(user, 'cash.view'), where = { ...q, scope };
     // Sums over branches somebody may not see the pay or the bills of stay out altogether.

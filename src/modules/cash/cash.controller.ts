@@ -11,6 +11,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { ArrivedDto, CashReasonDto, CashSummaryQuery, ConfirmCashDto, CorrectDto, GiveInDto, ListCashHandoversQuery, ListCollectionsQuery, ListHoldersQuery, ListPayoutsQuery, PayoutDto, SettleShortDto } from './cash.dto';
 import { CashService } from './cash.service';
@@ -20,6 +21,7 @@ const Id = () => Param('id', ParseUUIDPipe);
 
 @ApiTags('Cash on delivery')
 @ApiBearerAuth()
+@NeedsSwitch('cashAtDoor')
 @Controller('cash')
 export class CashController {
   constructor(private readonly cash: CashService, private readonly access: AccessService) {}

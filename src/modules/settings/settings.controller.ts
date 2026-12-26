@@ -19,7 +19,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { DEFAULT_OPERATIONAL_SETTINGS } from './entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, SWITCHES } from './entities/organisation-settings.entity';
 import { SettingsService } from './settings.service';
 
 @ApiTags('Settings')
@@ -66,6 +66,8 @@ export class SettingsController {
       deliveryCode: rules.deliveryCode,
       /** Messages about deliveries go to the receiver; otherwise to the client. */
       tellReceivers: rules.tellReceivers,
+      /** Parts of Atlas this business has on; the others stay out of the screens. */
+      switches: Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])),
       /** When a second person has to agree: none, important or all. */
       approvals: await this.settings.approvals(user.tenantId),
     };

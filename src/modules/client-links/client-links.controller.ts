@@ -22,6 +22,7 @@ import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { CameDto, ReadyDto, RegularDto } from '../delivery-updates/ready.dto';
 import { ClientAccessService } from './client-access';
@@ -42,13 +43,13 @@ export class ClientLinksController {
     private readonly access: AccessService,
   ) {}
 
-  @Post('client-pages/:partnerId') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
+  @Post('client-pages/:partnerId') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
   @ApiOperation({ summary: "The client's own page" })
   link(@CurrentUser() user: AuthUser, @Param('partnerId', ParseUUIDPipe) id: string) {
     return this.pages.link(user, id);
   }
 
-  @Post('client-pages/:partnerId/renew') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
+  @Post('client-pages/:partnerId/renew') @NeedsSwitch('clientPages') @HttpCode(HttpStatus.OK) @RequirePermission(MANAGE, 'partners.view', 'private.prices', 'private.customers')
   @ApiOperation({ summary: 'Another address; the old one stops working' })
   renew(@CurrentUser() user: AuthUser, @Param('partnerId', ParseUUIDPipe) id: string) {
     return this.pages.renew(user, id);

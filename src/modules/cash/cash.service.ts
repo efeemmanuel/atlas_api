@@ -135,7 +135,7 @@ export class CashService {
     return { ...rest, data: data.map((h) => this.blind(user, h)) };
   }
   private readonly HANDOVERS = `SELECT h.id, h.number, h.branch_id AS "branchId", h.driver_id AS "driverId", coalesce(d.full_name, h.carrier) AS who, h.currency, h.status, h.expected::float8 AS expected, h.counted::float8 AS counted, h.short::float8 AS short, h.settled, h.note, h.differed,
-      h.counted_by AS "countedById", ${named('h.counted_by', 'countedBy')}, h.created_at AS at, ${named('h.confirmed_by', 'confirmedBy')}, h.confirmed_at AS "confirmedAt", (SELECT count(*)::int FROM cash_collections c WHERE c.handover_id = h.id) AS deliveries, count(*) OVER ()::int AS total
+      h.counted_by AS "countedById", ${named('h.counted_by', 'countedBy')}, h.created_at AS at, ${named('h.confirmed_by', 'confirmedBy')}, coalesce(h.confirmed_by = h.counted_by, false) AS "samePerson", h.confirmed_at AS "confirmedAt", (SELECT count(*)::int FROM cash_collections c WHERE c.handover_id = h.id) AS deliveries, count(*) OVER ()::int AS total
     FROM cash_handovers h LEFT JOIN drivers d ON d.id = h.driver_id`;
   /** Until it was counted twice, only the first person sees amounts: the second would otherwise just say yes. */
   private blind(user: AuthUser, h: any) {
@@ -255,10 +255,10 @@ export class CashService {
     if (!same) {
       const [first] = await this.db.query(`SELECT ${named('$1::uuid', 'name')}`, [h.countedBy]);
       await this.record(user, 'cash.count_differed', id, { name: h.number, times: h.differed });
-      if (h.differed === DIFFERED) await this.tellOwners(user, `Two people keep counting other amounts: ${h.number}`, `${first.name} counted first. The second count was another one ${DIFFERED} times.`, `/today/cash/${id}`);
+      if (h.differed === DIFFERED) await this.tellOwners(user, `The counts keep coming out differently: ${h.number}`, `${first.name} counted first. The second count was another one ${DIFFERED} times.`, `/today/cash/${id}`);
       throw CashErrors.countsDiffer(first.name ?? 'the first person');
     }
-    await this.closed(user, h, 'Two people counted');
+    await this.closed(user, h, h.countedBy === user.userId ? 'One person counted twice' : 'Two people counted');
     return this.handover(user, id, scope);
   }
 

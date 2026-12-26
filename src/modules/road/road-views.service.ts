@@ -20,7 +20,7 @@ export interface Attention {
   /** Can be marked as handled. */
   eventId: string | null;
 }
-const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, never_came: 4, failed: 4, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
+const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, never_came: 4, failed: 4, no_code: 5, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
 const only = (scope: BranchScope, branchId?: string): string[] | null => (branchId ? (scope === 'all' || scope.includes(branchId) ? [branchId] : []) : scope === 'all' ? null : scope);
 /** Faster than this is a GPS that jumped, not a truck. */
 const NO_TRUCK_KMH = 160;

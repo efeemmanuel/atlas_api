@@ -50,13 +50,13 @@ export const topicOf = (href: string) => TOPICS.find((t) => t.opens.test(href))?
 const MOMENTS: { key: string; name: string; when: string; message: string; arrives: string; button?: string; small?: string }[] = [
   { key: 'ready', name: 'Are you ready?', when: 'The day before it comes: can somebody receive it?', message: 'We plan to bring it on Friday 14 March. Will somebody be there to receive it? Please answer on the page.', arrives: '', button: 'Answer', small: 'It takes one tap: yes, another day, or another address.' },
   { key: 'on_the_way', name: 'On the way', when: 'The goods left. For a client the message also has the delivery code.', message: 'It is on the way, expected between 2:00 pm and 2:30 pm.', arrives: 'between 2:00 pm and 2:30 pm' },
-  { key: 'where_now', name: 'Where it is now', when: 'Every so many minutes on the road, when that is on in Settings, Deliveries.', message: 'It is near Ojota, Lagos, about 12 km from you now, expected between 2:00 pm and 2:30 pm.', arrives: 'between 2:00 pm and 2:30 pm', small: 'Too many messages? Stop them on the page above.' },
+  { key: 'where_now', name: 'Where it is now', when: 'Every so many minutes on the road, when that is on in Settings.', message: 'It is near Ojota, Lagos, about 12 km from you now, expected between 2:00 pm and 2:30 pm.', arrives: 'between 2:00 pm and 2:30 pm', small: 'Too many messages? Stop them on the page above.' },
   { key: 'delayed', name: 'Later than expected', when: 'It arrives later than they were told.', message: 'It will be later than we said, now expected between 4:00 pm and 4:30 pm. Sorry about that.', arrives: 'between 4:00 pm and 4:30 pm' },
   { key: 'nearby', name: 'Almost there', when: 'The rider is close.', message: 'It is almost there. Please have someone ready to receive it.', arrives: 'between 2:10 pm and 2:20 pm' },
   { key: 'delivered', name: 'Delivered', when: 'The goods were handed over.', message: 'It has been delivered. Thank you.', arrives: '' },
   { key: 'failed', name: 'Could not deliver', when: 'The delivery failed.', message: 'We could not deliver it this time. Did the rider come? Please tell us on this page.', arrives: '' },
 ];
-/** Who hears about a delivery is the business's choice: Settings, Deliveries. */
+/** Who hears about a delivery is the business's choice: Settings. */
 const TOLD = 'The client; the receiver when you tell receivers directly';
 const updateFields = (m: (typeof MOMENTS)[number]) => [f('customer', 'Name of the client or receiver', 'Kemi Stores'), f('number', 'Delivery number', 'SHP-00045', 'text', true), f('message', 'What Atlas says', m.message), f('arrives', 'When it arrives, if known', m.arrives), link('Link to follow it')];
 

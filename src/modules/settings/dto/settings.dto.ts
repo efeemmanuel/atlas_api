@@ -49,6 +49,14 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell receivers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
   @ApiPropertyOptional({ enum: UPDATE_EVERY, description: 'Minutes between two messages about where it is; 0 = off' }) @IsOptional() @IsIn(UPDATE_EVERY) customerUpdatesEvery?: number;
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
+  @ApiPropertyOptional({ description: 'Clients have a page of their own' }) @IsOptional() @IsBoolean() clientPages?: boolean;
+  @ApiPropertyOptional({ description: 'Clients can send deliveries from it' }) @IsOptional() @IsBoolean() clientRequests?: boolean;
+  @ApiPropertyOptional({ description: 'Clients can pass on a page of one delivery' }) @IsOptional() @IsBoolean() customerLinks?: boolean;
+  @ApiPropertyOptional({ description: 'A photo at every delivery' }) @IsOptional() @IsBoolean() photoAlways?: boolean;
+  @ApiPropertyOptional({ description: 'Money is collected at the door; off only once it is all settled' }) @IsOptional() @IsBoolean() cashAtDoor?: boolean;
+  @ApiPropertyOptional({ description: 'The page that closes the day' }) @IsOptional() @IsBoolean() closeDay?: boolean;
+  @ApiPropertyOptional({ description: 'Ask Atlas and the AI' }) @IsOptional() @IsBoolean() askAtlas?: boolean;
+  @ApiPropertyOptional({ description: 'Say who could best carry a delivery' }) @IsOptional() @IsBoolean() suggestRiders?: boolean;
 }
 
 class OrganisationFields {

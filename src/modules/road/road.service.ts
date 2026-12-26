@@ -30,7 +30,7 @@ const NEWS_MINUTES = 60;
 const ENDED = ['delivered', 'returned', 'cancelled'];
 
 export const WORDS: Record<RoadKind, string> = {
-  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The receiver can't receive it", never_came: 'The receiver says nobody came',
+  visit: 'At a place', stopped: 'Standing still', off_route: 'Off the planned road', late_ahead: 'Will arrive late', sos: 'SOS', not_ready: "The receiver can't receive it", never_came: 'The receiver says nobody came', no_code: 'Delivered without the code',
   breakdown: 'Breakdown', accident: 'Accident', checkpoint: 'Held at a checkpoint', bad_road: 'Bad road', police: 'Stopped by the police', other: 'Problem on the road',
 };
 export const REASON_WORDS: Record<Reason, string> = {

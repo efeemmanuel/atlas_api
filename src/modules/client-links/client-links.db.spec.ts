@@ -13,6 +13,7 @@ import { User } from '../auth/entities/user.entity';
 import { todayIn } from '../billing/days';
 import { Branch } from '../branches/entities/branch.entity';
 import { CASH_ENTITIES } from '../cash/cash.entity';
+import { cashStillOpen } from '../cash/still-open';
 import { Driver } from '../drivers/entities/driver.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { Partner } from '../partners/entities/partner.entity';
@@ -185,6 +186,29 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
     expect(await links.follow(token, s.id)).toMatchObject({ code: null, ready: null });
     expect((await links.share(token, s.id)).words).not.toMatch(/code/);
     await repo(OrganisationSettings).update(T, { settings: {} as any });
+  });
+
+  it('leaves out what the business has switched off', async () => {
+    const set = (settings: object) => db.query(`UPDATE organisation_settings SET settings = $2 WHERE tenant_id = $1`, [T, settings]);
+    const token = await tokenOf(), s = await shipments.createDirect(user, { ...want(), branchId: IKEJA, customerId: ngozi });
+    const shared = (await links.share(token, s.id)).url.split('/').at(-1)!, updates = (links as any).updates;
+    expect(await updates.page(shared)).toMatchObject({ status: 'draft' });
+    const off = code('TURNED_OFF');
+    try {
+      await set({ clientRequests: false, customerLinks: false, cashAtDoor: false });
+      expect(await page(token)).toMatchObject({ may: { send: false, share: false, cash: false } });
+      await expect(links.ask(token, [want()] as any)).rejects.toMatchObject(off);
+      await expect(links.share(token, s.id)).rejects.toMatchObject(off);
+      await expect(updates.page(shared)).rejects.toBeDefined();
+      await set({ cashAtDoor: false });
+      await expect(links.ask(token, [want({ collectGoods: 500 })] as any)).rejects.toMatchObject(code('CASH_OFF'));
+      await set({ clientPages: false });
+      await expect(page(token)).rejects.toBeDefined();
+      expect((await clientDay(db, 'https://atlas.example.com', T, ngozi)).url).toBeNull();
+      await set({});
+      await links.ask(token, [want({ collectGoods: 500 })] as any);
+      expect(await cashStillOpen(db, T)).toEqual(['1 request of clients with money to collect']);
+    } finally { await set({}); }
   });
 
   it('closes with the client, and with the business', async () => {

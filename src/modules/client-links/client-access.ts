@@ -104,7 +104,7 @@ export class ClientAccessService {
              JOIN tenants t ON t.id = l.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = l.tenant_id
              LEFT JOIN branches b ON b.id = c.branch_id AND b.tenant_id = l.tenant_id AND b.status = 'active'
              LEFT JOIN LATERAL (SELECT id FROM branches WHERE tenant_id = l.tenant_id AND status = 'active' ORDER BY is_default DESC, created_at LIMIT 1) m ON true
-            WHERE l.closed_at IS NULL AND l.partner_id IN (SELECT partner_id FROM client_links WHERE token = $1 UNION ALL SELECT partner_id FROM client_days WHERE token = $1)`, [token, hashes])
+            WHERE l.closed_at IS NULL AND coalesce((o.settings->>'clientPages')::boolean, true) AND l.partner_id IN (SELECT partner_id FROM client_links WHERE token = $1 UNION ALL SELECT partner_id FROM client_days WHERE token = $1)`, [token, hashes])
       : [];
     if (!x) throw ClientLinkErrors.closed();
     return x;

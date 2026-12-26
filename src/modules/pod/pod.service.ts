@@ -32,7 +32,7 @@ import { ChainService } from '../custody/chain.service';
 import { MessagingService } from '../integrations/senders.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
-import { round3 } from '../../common/numbers';
+import { kmBetween, round3 } from '../../common/numbers';
 import { ownersOf } from '../access/holders';
 import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
@@ -41,6 +41,7 @@ import { ShipmentErrors } from '../shipments/shipments.errors';
 import { learnFromDoor } from '../shipments/places';
 import { ShipmentsService, whenItWas } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
+import { roadNews } from '../road/road-news';
 import { RoadService } from '../road/road.service';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
@@ -200,7 +201,7 @@ export class PodService {
       answer: link.role === LinkRole.DRIVER && !ENDED.includes(shipment.status) && shipment.customerAnswer
         ? { is: shipment.customerAnswer, person: shipment.customerPerson, phone: shipment.customerPersonPhone, note: shipment.customerNote, day: shipment.customerDay, before: shipment.customerBefore } : null,
       lines: shipment.lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, product: l.description, planned: l.quantityPlanned, loaded: l.quantityLoaded })),
-      proof: { required: proofOf(ops) !== 'none', method: proofOf(ops) },
+      proof: { required: proofOf(ops) !== 'none', method: proofOf(ops), photo: link.role === LinkRole.DRIVER && !!ops.photoAlways },
       /** Who has the code and can be sent it again: the client, or the receiver. */
       codeWith: toldTo(ops),
       /** What to choose from when it can't be delivered. */
@@ -391,6 +392,8 @@ export class PodService {
       const asked = proofOf(ops0), photo = asksCode(asked) && !!dto.noCode;
       let method: string = photo ? 'photo' : asked;
       if (photo && !dto.photo) throw PodErrors.photoRequired();
+      // What waited on a phone without network was done before anybody could ask for it.
+      if (ops0.photoAlways && link.role === LinkRole.DRIVER && !dto.photo && !dto.ago) throw PodErrors.photoAlways();
       if (asked === 'signature' || asked === 'both') {
         if (!dto.receiverName || !dto.signature) throw PodErrors.signatureRequired();
       }
@@ -413,6 +416,9 @@ export class PodService {
       const without = method === 'wrong_code' ? WRONG_LATER : photo ? dto.noCode : undefined;
       const actor: AuthUser = { tenantId: link.tenantId, userId: null as unknown as string, email: '' };
       await this.shipments.deliverIn(manager, actor, shipment, lines.map((l) => ({ lineId: l.shipmentLineId, quantity: l.quantity })), { requireDelayReason: false, via: link.id, paid: dto.paid, at, ...(without && { note: `Without the code: ${without}` }) });
+      // Where the rider stood. Not said: where the phone was a moment ago, when it shares its position (never for an answer that waited without network).
+      const [seen] = dto.latitude != null || dto.ago || link.role !== LinkRole.DRIVER ? [] : await manager.query(`SELECT latitude::float8 AS latitude, longitude::float8 AS longitude FROM vehicle_positions WHERE shipment_id = $1 AND tenant_id = $2 AND source = 'driver' AND seen_at > now() - interval '3 minutes' AND coalesce(accuracy_m, 0) <= 100`, [shipment.id, link.tenantId]);
+      const place = { latitude: dto.latitude ?? (seen?.latitude as number | undefined), longitude: dto.longitude ?? (seen?.longitude as number | undefined) };
       const delivered = await manager.save(
         manager.create(CustodyRecord, {
           ...this.base(link, shipment),
@@ -425,16 +431,15 @@ export class PodService {
           ref: dto.ref ?? null,
           happenedAt: at ?? null,
           note: [without && `No code: ${without}`, dto.note].filter(Boolean).join('. ') || null,
-          latitude: dto.latitude ?? null,
-          longitude: dto.longitude ?? null,
+          latitude: (without ? place.latitude : dto.latitude) ?? null,
+          longitude: (without ? place.longitude : dto.longitude) ?? null,
         }),
       );
       await this.chain.append(manager, link.tenantId, 'custody_record', delivered);
+      if (without && link.role === LinkRole.DRIVER) await roadNews(manager, shipment, 'no_code', `${shipment.number}: ${without}. ${farFrom(place, shipment.destinationAddress)}`, place);
       // The rider's phone was at the door, so this is the place. Not without the code, and not from the receiver's own phone, which can be anywhere.
       if (!without && link.role === LinkRole.DRIVER) {
-        // Without a place of its own: where the phone was a moment ago, when it shares its position (never for an answer that waited without network).
-        const [seen] = dto.latitude != null || dto.ago ? [] : await manager.query(`SELECT latitude::float8 AS latitude, longitude::float8 AS longitude FROM vehicle_positions WHERE shipment_id = $1 AND tenant_id = $2 AND source = 'driver' AND seen_at > now() - interval '3 minutes' AND coalesce(accuracy_m, 0) <= 100`, [shipment.id, link.tenantId]);
-        await learnFromDoor(manager, link.tenantId, shipment.destinationAddress, dto.latitude ?? seen?.latitude, dto.longitude ?? seen?.longitude);
+        await learnFromDoor(manager, link.tenantId, shipment.destinationAddress, place.latitude, place.longitude);
       }
       // The delivery is done: close every open link for this shipment.
       await manager.update(DeliveryLink, { tenantId: link.tenantId, shipmentId: shipment.id, usedAt: IsNull() }, { usedAt: new Date() });
@@ -521,4 +526,12 @@ function checkLineIds(lines: { id: string }[], given: PodLineDto[]): CustodyLine
 
 function maskPhone(phone: string) {
   return phone.length > 6 ? `${phone.slice(0, 4)}****${phone.slice(-3)}` : '****';
+}
+
+/** Said to the office about a delivery without its code. A distance, never an accusation. */
+function farFrom(at: { latitude?: number; longitude?: number }, to: Shipment['destinationAddress']): string {
+  if (at.latitude == null || at.longitude == null) return "The phone didn't say where it was.";
+  if (to?.latitude == null || to.longitude == null) return 'The place is kept; the address is not on the map to compare.';
+  const m = Math.round(kmBetween(at.latitude, at.longitude, Number(to.latitude), Number(to.longitude)) * 1000);
+  return `The rider was ${m < 1000 ? `${m} m` : `${Math.round(m / 100) / 10} km`} from the address.`;
 }

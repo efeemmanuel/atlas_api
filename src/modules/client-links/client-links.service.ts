@@ -111,11 +111,17 @@ export class ClientLinksService {
     return {
       business, client: o.name, today: o.today, signed: o.signed, openUntil: o.signed ? null : o.openUntil,
       counts: { all: now.length, onTheWay: count('dispatched', 'in_transit'), delivered: count('delivered'), failed: count('delivery_failed', 'returned'), collected: collectedToday },
-      deliveries, requests,
+      deliveries, requests, may: this.may(o),
       /** What they owe the business, and what the business collected for them and still has to pay out. Null: only after signing in. */
       money,
-      usual: { feeFrom: usual.feeFrom ?? o.settings?.feeFrom ?? 'paid', pickup: usual.pickup },
+      usual: { feeFrom: (!this.may(o).cash && ['receiver', 'goods'].includes(usual.feeFrom ?? '') ? null : usual.feeFrom) ?? o.settings?.feeFrom ?? 'paid', pickup: usual.pickup },
     };
+  }
+
+  /** What the business has switched on for its clients. */
+  private may(o: Owner) {
+    const s = { ...DEFAULT_OPERATIONAL_SETTINGS, ...o.settings };
+    return { send: s.clientRequests, share: s.customerLinks, cash: s.cashAtDoor };
   }
 
   /** The client has the codes, unless Atlas gives them to receivers itself. */
@@ -184,11 +190,12 @@ export class ClientLinksService {
       toldTo(o.settings) === 'client' ? this.updates.withCode(shipmentId, o.signed) : this.updates.pageForSender(shipmentId, o.signed),
       stepsOf(this.db, o.tenantId, shipmentId, (lat, lng) => this.updates.placeName(lat, lng)),
     ]);
-    return { ...page, receiver, steps };
+    return { ...page, receiver, steps, mayShare: this.may(o).share };
   }
   /** A page of this one delivery to send to their own customer, and the words to go with it. The code is in the words, never on that page. */
   async share(token: string, shipmentId: string, sessions?: string) {
     const { o, receiver, phone, status } = await this.own(token, shipmentId, sessions);
+    if (!this.may(o).share) throw ClientLinkErrors.noSharing();
     const { url } = await this.updates.shareLink(shipmentId, o.tenantId);
     return { url, phone, words: await text(this.db, o.tenantId, 'sms.share', { customer: receiver?.split(' ')[0] ?? 'there', client: o.name, link: url, code: this.givesCode(o) && !ENDED.includes(status) ? this.updates.code(shipmentId) : null }) };
   }
@@ -212,6 +219,7 @@ export class ClientLinksService {
 
   async ask(token: string, deliveries: RequestDto[], sessions?: string) {
     const o = await this.access.let(token, sessions);
+    if (!this.may(o).send) throw ClientLinkErrors.noRequests();
     if (!o.branchId) throw ClientLinkErrors.noBranch();
     const branchId = o.branchId;
     deliveries.forEach((d, i) => this.check(o, d, i, deliveries.length));
@@ -233,6 +241,7 @@ export class ClientLinksService {
   private check(o: Owner, d: RequestDto, i: number, of: number) {
     try {
       if (d.deliverOn && d.deliverOn < o.today) throw ClientLinkErrors.dayPast();
+      if (!this.may(o).cash && (d.collectGoods || d.feeFrom === 'goods' || d.feeFrom === 'receiver')) throw CashErrors.off();
       if (d.feeFrom === 'goods' && !d.collectGoods) throw CashErrors.goodsNeeded();
       d.receiverPhone = this.settings.normalisePhone(d.receiverPhone, o.country)!;
     } catch (e) {

@@ -163,6 +163,23 @@ describe('Proof of delivery (real database)', () => {
     expect(await pod.receive(link.token, { noCode: 'Their phone is off', photo: PHOTO })).toMatchObject({ delivered: true, proof: 'photo' });
     expect(later).toEqual([['pod.no_code', { tenantId: T, shipmentId: shipment.id, by: null, reason: 'Their phone is off' }, { tenantId: T }]]);
     expect((await pod.proof(T, shipment.id)).custody[0]).toMatchObject({ proofMethod: 'photo', photo: PHOTO, note: 'No code: Their phone is off' });
+    const flag = async (id: string) => (await db.query(`SELECT kind, note, latitude::float8 AS latitude, ended_at AS "endedAt" FROM road_events WHERE shipment_id = $1`, [id]))[0];
+    expect(await flag(shipment.id)).toEqual({ kind: 'no_code', note: `${shipment.number}: Their phone is off. The phone didn't say where it was.`, latitude: null, endedAt: null });
+    // Where the phone was a moment ago counts, when the rider shares it.
+    const next = (await dispatched(1)).shipment;
+    await db.getRepository(Shipment).update(next.id, { destinationAddress: { line1: '12 Market Road', latitude: 6.6, longitude: 3.35 } as any });
+    await db.getRepository(VehiclePosition).save({ tenantId: T, shipmentId: next.id, vehicleId: null, latitude: 6.62, longitude: 3.35, accuracyM: 20, seenAt: new Date() } as any);
+    await pod.receive((await pod.issueLink(ada, next.id, LinkRole.DRIVER)).token, { noCode: "They can't find it", photo: PHOTO });
+    expect(await flag(next.id)).toMatchObject({ note: `${next.number}: They can't find it. The rider was 2.2 km from the address.`, latitude: 6.62 });
+    expect((await pod.proof(T, next.id)).custody[0]).toMatchObject({ latitude: 6.62, longitude: 3.35 });
+  });
+
+  it('asks for a photo every time when the business wants one, but never of what waited on the phone', async () => {
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, deliveryCode: false, photoAlways: true };
+    const bring = async (body: object) => pod.receive((await pod.issueLink(ada, (await dispatched(1)).shipment.id, LinkRole.DRIVER)).token, body);
+    await expectError(bring({}), 'PHOTO_REQUIRED');
+    expect(await bring({ photo: PHOTO })).toMatchObject({ delivered: true });
+    expect(await bring({ ref: randomUUID(), ago: 600 })).toMatchObject({ delivered: true });
   });
 
   it('remembers the place from the phone of the rider, not from the receiver\'s own phone', async () => {

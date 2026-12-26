@@ -139,6 +139,13 @@ describe('Rider pay and closing the day (real database)', () => {
 
     const lines = (await new EveningService(db, null as any, null as any, null as any).lines(T)).map((l) => l.text.replace(/\u00a0/g, ' '));
     expect(lines).toEqual(expect.arrayContaining(['₦29,000 was collected at the door', '₦26,000 in cash is still with riders: Musa Bello ₦23,000, Sani ₦3,000', '1 transfer of ₦3,000 to look up in the bank', '₦5,000 is owed to 2 riders', '1 delivery has no price yet']));
+    const evening = () => new EveningService(db, null as any, null as any, null as any).lines(T);
+    const [{ id, number }] = await db.query(`SELECT id, number FROM shipments WHERE tenant_id = $1 AND driver_id = $2 AND status = 'delivered' LIMIT 1`, [T, musa]);
+    await db.query(`INSERT INTO road_events (tenant_id, shipment_id, kind, note, started_at) VALUES ($1, $2, 'no_code', 'Their phone is off', now())`, [T, id]);
+    await db.query(`UPDATE organisation_settings SET settings = settings || '{"closeDay":false}' WHERE tenant_id = $1`, [T]);
+    const said = await evening();
+    expect(said.find((l) => /instead of the code/.test(l.text))).toMatchObject({ text: `1 delivery closed with a photo instead of the code: ${number} by Musa`, href: '/command-center' });
+    expect(said.some((l) => l.href === '/today/close')).toBe(false); // that page is off
     expect(await new EveningService(db, null as any, null as any, null as any).lines(OTHER)).toEqual([]);
   });
 });
