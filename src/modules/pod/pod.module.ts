@@ -29,5 +29,6 @@ export class PodModule implements OnModuleInit {
 
   onModuleInit() {
     this.jobs.handle('pod.no_code', (p) => this.pod.deliveredWithoutCode(p.tenantId, p.shipmentId, p.by, p.reason));
+    this.jobs.handle('pod.code_locked', (p) => this.pod.codeLocked(p.tenantId, p.shipmentId));
   }
 }
