@@ -1,12 +1,12 @@
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings } from '../settings/entities/organisation-settings.entity';
 import { offBecause } from './templates.service';
 
-const rules = (c: Partial<OperationalSettings> = {}) => ({ ...DEFAULT_OPERATIONAL_SETTINGS, customerUpdates: true, ...c });
+const rules = (c: Partial<OperationalSettings> = {}) => ({ ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, customerUpdates: true, ...c });
 
 describe('messages that never go out with these settings', () => {
   it('delivery updates are off when customers are not told', () => {
-    expect(offBecause('update.on_the_way', rules({ customerUpdates: false }))).toMatch(/not told/);
-    expect(offBecause('sms.delivered', rules({ customerUpdates: false }))).toMatch(/not told/);
+    expect(offBecause('update.on_the_way', rules({ customerUpdates: false }))).toMatch(/are off/);
+    expect(offBecause('sms.delivered', rules({ customerUpdates: false }))).toMatch(/are off/);
   });
   it('only the channel customers hear by is on', () => {
     expect(offBecause('update.on_the_way', rules({ customerUpdatesBy: ['email'] }))).toBeNull();
@@ -28,6 +28,15 @@ describe('messages that never go out with these settings', () => {
     expect(offBecause('sms.no_code', rules({ proofOfDeliveryRequired: true, deliveryCode: false, proofMethod: 'signature' }))).toMatch(/do not ask for a code/);
     expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: false, deliveryCode: false }))).toMatch(/do not ask for a code/);
     expect(offBecause('sms.code', rules({ proofMethod: 'signature', deliveryCode: true }))).toBeNull();
+  });
+  it('told to the client: the one with the code always goes out, and what is for receivers is off', () => {
+    const client = (c: object = {}) => rules({ tellReceivers: false, ...c });
+    expect(offBecause('update.on_the_way', client({ customerUpdates: false, customerUpdatesWhen: [] }))).toBeNull();
+    expect(offBecause('update.on_the_way', client({ customerUpdates: false, deliveryCode: false }))).toMatch(/are off/);
+    expect(offBecause('update.delivered', client({ customerUpdates: false }))).toMatch(/are off/);
+    expect(offBecause('sms.code', client())).toMatch(/not receivers/);
+    expect(offBecause('sms.client_code', client())).toBeNull();
+    expect(offBecause('sms.client_code', rules())).toMatch(/receivers directly/);
   });
   it('other messages and the Atlas team are never marked', () => {
     expect(offBecause('invoice', rules({ customerUpdates: false }))).toBeNull();

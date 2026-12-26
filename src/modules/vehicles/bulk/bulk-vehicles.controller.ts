@@ -1,5 +1,5 @@
 /**
- * Bulk vehicle import routes (signed in, under /api/v1; needs vehicles.manage and the Fleet and drivers module).
+ * Bulk vehicle import routes (signed in, under /api/v1; needs fleet.manage and the Fleet and drivers module).
  * Only branches in your scope can be used:
  *   GET  /vehicles/bulk/template?format=csv|xlsx    download the template
  *   POST /vehicles/bulk                             upload a file (field "file"); returns the job (preview ready)
@@ -33,7 +33,7 @@ import { BulkVehiclesService } from './bulk-vehicles.service';
 
 @ApiTags('Vehicles: bulk import')
 @ApiBearerAuth()
-@RequirePermission('vehicles.import')
+@RequirePermission('fleet.manage')
 @Controller('vehicles/bulk')
 export class BulkVehiclesController {
   constructor(
@@ -42,7 +42,7 @@ export class BulkVehiclesController {
   ) {}
 
   private scope(user: AuthUser) {
-    return this.access.requireScope(user, 'vehicles.import');
+    return this.access.requireScope(user, 'fleet.manage');
   }
 
   @Get('template')

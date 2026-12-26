@@ -16,6 +16,7 @@ import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { JwtStrategy } from '../auth/jwt.strategy';
+import { BillingAccount } from '../billing/billing.entity';
 import { BranchesService } from '../branches/branches.service';
 import { Branch } from '../branches/entities/branch.entity';
 import { EmployeesService } from '../employees/employees.service';
@@ -53,7 +54,7 @@ describe('Platform admin', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, BillingAccount]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
@@ -82,7 +83,7 @@ describe('Platform admin', () => {
     const dto = { name: `Business ${n}`, country: 'NG', setup: {}, admin: { fullName: 'Ada Okafor', email: `ada${n}@business.example.com` }, ...change };
     return { ...(await tenants.create(efe, dto as CreateTenantDto)), email: dto.admin.email };
   };
-  const tokenIn = (html: string) => decodeURIComponent(/token=([^"]+)"/.exec(html)![1]);
+  const tokenIn = (html: string) => decodeURIComponent(/token=([^"&]+)/.exec(html)![1]);
   const join = (email: string) => employees.acceptInvitation({ token: tokenIn(emails.filter((e) => e.to === email).at(-1)!.html), password: 'Lagos2026secure' });
 
   it('starts a business with ready-made roles', async () => {
@@ -239,7 +240,7 @@ describe('Platform admin', () => {
   it('access: everything inside a business for a platform admin, nothing platform for its people', async () => {
     const t = await bringIn();
     const { user } = await join(t.email);
-    expect((await access.getAccess(t.id, efe.userId)).get('employees.invite')).toBe('all');
+    expect((await access.getAccess(t.id, efe.userId)).get('employees.manage')).toBe('all');
     // A business user can't pick another business with the header.
     const other = await bringIn();
     expect(await strategy.validate({ headers: { 'x-atlas-tenant': other.id } } as any, { sub: user.id, tid: t.id })).toMatchObject({ tenantId: t.id });
@@ -271,6 +272,8 @@ describe('Platform admin', () => {
     await expect(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' })).resolves.toBeDefined();
 
     expect(await tenants.sendPasswordReset(efe, t.id, user.id)).toEqual({ emailSent: true });
+    // The page it opens wears the look of the business.
+    expect(emails.at(-1)!.html).toMatch(/reset-password\?token=[^"&]+&(amp|#38);b=[\w-]+"/);
     await tenantAuth.resetPassword({ token: tokenIn(emails.at(-1)!.html), newPassword: 'Kano2026strong' });
     const other = await bringIn();
     expect(await code(tenants.unlock(efe, other.id, user.id))).toBe('PERSON_NOT_FOUND');

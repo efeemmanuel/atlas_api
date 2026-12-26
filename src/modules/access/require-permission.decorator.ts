@@ -1,5 +1,5 @@
 /**
- * @RequirePermission('employees.invite') on a route refuses people who don't have
+ * @RequirePermission('employees.manage') on a route refuses people who don't have
  * that permission (PERMISSION_DENIED). Several keys = all of them are needed.
  * Checked by PermissionGuard, which runs after the JWT and module checks.
  */

@@ -2,7 +2,7 @@
  * Going along with a load (signed in, under /api/v1).
  *   GET  /following               no permission: the loads you were asked to go along with
  *   POST /following/position      no permission: where your phone is, for those loads
- *   GET  /following/people?q=     shipments.assign   names of who could go along
+ *   GET  /following/people?q=     shipments.dispatch   names of who could go along
  *   GET  /shipments/:id/where     shipments.view     where the goods are now, and how old the news is
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
@@ -46,7 +46,7 @@ export class FollowersController {
   }
 
   @Get('following/people')
-  @RequirePermission('shipments.assign')
+  @RequirePermission('shipments.dispatch')
   @ApiOperation({ summary: 'Who could go along' })
   people(@CurrentUser() user: AuthUser, @Query() { q, limit }: PeopleQuery) {
     return this.followers.people(user.tenantId, q, limit);

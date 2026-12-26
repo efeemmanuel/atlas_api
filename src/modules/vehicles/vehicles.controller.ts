@@ -3,26 +3,26 @@
  * Only vehicles in the caller's branches are visible.
  *
  * Vehicles
- *   GET   /vehicles?branchId=&type=&status=&availability=&q=   vehicles.view
- *   GET   /vehicles/assignable?branchId=&date=&q=&limit=                  vehicles.view   active, available, documents valid
- *   GET   /vehicles/due?days=30&km=1000&branchId=               vehicles.view   services and documents due soon
- *   POST  /vehicles                                             vehicles.manage
- *   GET   /vehicles/:id                                         vehicles.view
- *   PATCH /vehicles/:id                                         vehicles.manage (odometer can't go down)
- *   POST  /vehicles/:id/availability                            vehicles.manage { available | unavailable }
- *   POST  /vehicles/:id/maintenance/start | end                 vehicles.manage
- *   POST  /vehicles/:id/retire                                  vehicles.manage (final)
+ *   GET   /vehicles?branchId=&type=&status=&availability=&q=   fleet.view
+ *   GET   /vehicles/assignable?branchId=&date=&q=&limit=                  fleet.view   active, available, documents valid
+ *   GET   /vehicles/due?days=30&km=1000&branchId=               fleet.view   services and documents due soon
+ *   POST  /vehicles                                             fleet.manage
+ *   GET   /vehicles/:id                                         fleet.view
+ *   PATCH /vehicles/:id                                         fleet.manage (odometer can't go down)
+ *   POST  /vehicles/:id/availability                            fleet.manage { available | unavailable }
+ *   POST  /vehicles/:id/maintenance/start | end                 fleet.manage
+ *   POST  /vehicles/:id/retire                                  fleet.manage (final)
  * Documents and maintenance
- *   GET   /vehicles/:id/documents                               vehicles.view
- *   POST  /vehicles/:id/documents                               vehicles.manage
- *   POST  /vehicles/:id/documents/:documentId/replace           vehicles.manage (renewal)
- *   GET   /vehicles/:id/service-schedules                       vehicles.view
- *   POST  /vehicles/:id/service-schedules                       vehicles.manage
- *   PATCH /vehicles/:id/service-schedules/:scheduleId           vehicles.manage
- *   GET   /vehicles/:id/service-records                         vehicles.view
- *   POST  /vehicles/:id/service-records                         vehicles.manage
+ *   GET   /vehicles/:id/documents                               fleet.view
+ *   POST  /vehicles/:id/documents                               fleet.manage
+ *   POST  /vehicles/:id/documents/:documentId/replace           fleet.manage (renewal)
+ *   GET   /vehicles/:id/service-schedules                       fleet.view
+ *   POST  /vehicles/:id/service-schedules                       fleet.manage
+ *   PATCH /vehicles/:id/service-schedules/:scheduleId           fleet.manage
+ *   GET   /vehicles/:id/service-records                         fleet.view
+ *   POST  /vehicles/:id/service-records                         fleet.manage
  * Document types (business settings)
- *   GET   /vehicle-document-types                               vehicles.view
+ *   GET   /vehicle-document-types                               fleet.view
  *   POST  /vehicle-document-types                               settings.manage
  *   PATCH /vehicle-document-types/:id                           settings.manage
  */
@@ -54,8 +54,8 @@ import { withAssigned } from './assigned';
 import { withNow } from './on-the-road';
 import { VehiclesService } from './vehicles.service';
 
-const VIEW = 'vehicles.view';
-const MANAGE = 'vehicles.manage';
+const VIEW = 'fleet.view';
+const MANAGE = 'fleet.manage';
 
 
 class BranchSummaryQuery {
@@ -156,7 +156,7 @@ export class VehiclesController {
   @ApiConflictResponse({ description: 'DRIVER_HAS_VEHICLE: send move to take them off the other one' })
   async assignDriver(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignDriverDto) {
     // Whoever gives it to somebody must be allowed to see drivers.
-    const drivers = dto.driverId ? await this.scope(user, 'drivers.view') : 'all';
+    const drivers = dto.driverId ? await this.scope(user, 'fleet.view') : 'all';
     return (await this.now(user, [await this.vehicles.assignDriver(user, id, dto, await this.scope(user, MANAGE), drivers)]))[0];
   }
 
@@ -169,28 +169,28 @@ export class VehiclesController {
   }
 
   @Post('vehicles/:id/maintenance/start')
-  @RequirePermission('vehicles.maintenance')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Put the vehicle in maintenance' })
   @ApiUnprocessableEntityResponse({ description: 'VEHICLE_IN_MAINTENANCE, VEHICLE_ON_TRIP or VEHICLE_RETIRED' })
   async startMaintenance(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.vehicles.startMaintenance(user, id, await this.scope(user, 'vehicles.maintenance'));
+    return this.vehicles.startMaintenance(user, id, await this.scope(user, 'fleet.manage'));
   }
 
   @Post('vehicles/:id/maintenance/end')
-  @RequirePermission('vehicles.maintenance')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Take the vehicle out of maintenance' })
   async endMaintenance(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.vehicles.endMaintenance(user, id, await this.scope(user, 'vehicles.maintenance'));
+    return this.vehicles.endMaintenance(user, id, await this.scope(user, 'fleet.manage'));
   }
 
   @Post('vehicles/:id/retire')
-  @RequirePermission('vehicles.retire')
+  @RequirePermission('fleet.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Retire the vehicle (final)' })
   async retire(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.vehicles.retire(user, id, await this.scope(user, 'vehicles.retire'));
+    return this.vehicles.retire(user, id, await this.scope(user, 'fleet.manage'));
   }
 
   // --------------------------------------------------------------- documents
@@ -203,14 +203,14 @@ export class VehiclesController {
   }
 
   @Post('vehicles/:id/documents')
-  @RequirePermission('vehicles.documents')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Add a document (an older one of the same type is marked replaced)' })
   async addDocument(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateDocumentDto) {
-    return this.maintenance.addDocument(user, await this.vehicle(user, id, 'vehicles.documents'), dto);
+    return this.maintenance.addDocument(user, await this.vehicle(user, id, 'fleet.manage'), dto);
   }
 
   @Post('vehicles/:id/documents/:documentId/replace')
-  @RequirePermission('vehicles.documents')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Record the renewal of a document' })
   @ApiConflictResponse({ description: 'DOCUMENT_ALREADY_REPLACED' })
   async replaceDocument(
@@ -219,7 +219,7 @@ export class VehiclesController {
     @Param('documentId', ParseUUIDPipe) documentId: string,
     @Body() dto: ReplaceDocumentDto,
   ) {
-    return this.maintenance.replaceDocument(user, await this.vehicle(user, id, 'vehicles.documents'), documentId, dto);
+    return this.maintenance.replaceDocument(user, await this.vehicle(user, id, 'fleet.manage'), documentId, dto);
   }
 
   // ------------------------------------------------------------- maintenance
@@ -232,15 +232,15 @@ export class VehiclesController {
   }
 
   @Post('vehicles/:id/service-schedules')
-  @RequirePermission('vehicles.maintenance')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Add a service schedule, e.g. Oil change every 90 days or 5,000 km' })
   @ApiBadRequestResponse({ description: 'SERVICE_INTERVAL_REQUIRED' })
   async createSchedule(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateScheduleDto) {
-    return this.maintenance.createSchedule(user, await this.vehicle(user, id, 'vehicles.maintenance'), dto);
+    return this.maintenance.createSchedule(user, await this.vehicle(user, id, 'fleet.manage'), dto);
   }
 
   @Patch('vehicles/:id/service-schedules/:scheduleId')
-  @RequirePermission('vehicles.maintenance')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Edit a service schedule' })
   async updateSchedule(
     @CurrentUser() user: AuthUser,
@@ -248,7 +248,7 @@ export class VehiclesController {
     @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
     @Body() dto: UpdateScheduleDto,
   ) {
-    return this.maintenance.updateSchedule(user, await this.vehicle(user, id, 'vehicles.maintenance'), scheduleId, dto);
+    return this.maintenance.updateSchedule(user, await this.vehicle(user, id, 'fleet.manage'), scheduleId, dto);
   }
 
   @Get('vehicles/:id/service-records')
@@ -259,10 +259,10 @@ export class VehiclesController {
   }
 
   @Post('vehicles/:id/service-records')
-  @RequirePermission('vehicles.maintenance')
+  @RequirePermission('fleet.manage')
   @ApiOperation({ summary: 'Record a service (moves its schedule on and the odometer up)' })
   async recordService(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateServiceRecordDto) {
-    return this.maintenance.recordService(user, await this.vehicle(user, id, 'vehicles.maintenance'), dto);
+    return this.maintenance.recordService(user, await this.vehicle(user, id, 'fleet.manage'), dto);
   }
 
   // ---------------------------------------------------------- document types
@@ -275,7 +275,7 @@ export class VehiclesController {
   }
 
   @Post('vehicle-document-types')
-  @RequirePermission('settings.lists')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Add a document type' })
   @ApiConflictResponse({ description: 'DOCUMENT_TYPE_NAME_TAKEN' })
   createType(@CurrentUser() user: AuthUser, @Body() dto: CreateDocumentTypeDto) {
@@ -283,7 +283,7 @@ export class VehiclesController {
   }
 
   @Patch('vehicle-document-types/:id')
-  @RequirePermission('settings.lists')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Rename a document type, or make it required or optional' })
   updateType(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDocumentTypeDto) {
     return this.maintenance.updateType(user, id, dto);

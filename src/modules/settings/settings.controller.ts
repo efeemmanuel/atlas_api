@@ -6,8 +6,6 @@
  *   GET   /countries                    supported countries and their defaults
  */
 import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import { Public } from '../../common/decorators/public.decorator';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -15,11 +13,13 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { Public } from '../../common/decorators/public.decorator';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { DEFAULT_OPERATIONAL_SETTINGS } from './entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, SWITCHES } from './entities/organisation-settings.entity';
 import { SettingsService } from './settings.service';
 
 @ApiTags('Settings')
@@ -37,15 +37,15 @@ export class SettingsController {
     return { ...o, settings: { ...DEFAULT_OPERATIONAL_SETTINGS, ...o.settings } };
   }
 
-  /** Anyone signed in: the app needs it to paint the screens. */
   @Public()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get('sign-in-look/:slug')
-  @ApiOperation({ summary: "Public: a business's look for its sign-in pages, if it switched that on (name, logo, colour; nothing private)" })
-  signInLook(@Param('slug') slug: string) {
-    return this.settings.signInLook({ slug: slug.slice(0, 80).toLowerCase() });
+  @ApiOperation({ summary: 'Public: the name, logo and colour of a business for its sign-in page (look is null when there is none)' })
+  async signInLook(@Param('slug') slug: string) {
+    return { look: await this.settings.signInLook({ slug: slug.slice(0, 80).toLowerCase() }) };
   }
 
+  /** Anyone signed in: the app needs it to paint the screens. */
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
@@ -54,16 +54,18 @@ export class SettingsController {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
       logoUrl: o.logoUrl,
+      slug: await this.settings.slugOf(user.tenantId),
       country: o.country,
       currency: o.currency,
       timezone: o.timezone,
-      themedSignIn: o.themedSignIn,
-      /** For the business's own sign-in link. */
-      slug: await this.settings.slugOf(user.tenantId),
       /** Who usually pays for a delivery, for the form. */
       feeFrom: rules.feeFrom,
       /** A delivery is only closed with the receiver's code. */
       deliveryCode: rules.deliveryCode,
+      /** Messages about deliveries go to the receiver; otherwise to the client. */
+      tellReceivers: rules.tellReceivers,
+      /** Parts of Atlas this business has on; the others stay out of the screens. */
+      switches: Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])),
       /** When a second person has to agree: none, important or all. */
       approvals: await this.settings.approvals(user.tenantId),
     };
@@ -79,8 +81,8 @@ export class SettingsController {
   }
 
   @Patch('settings/appearance')
-  @RequirePermission('appearance.manage')
-  @ApiOperation({ summary: 'Brand colour, logo and the sign-in page' })
+  @RequirePermission('settings.manage')
+  @ApiOperation({ summary: 'Brand colour, and the logo (null takes it away; PUT /settings/logo saves one)' })
   updateAppearance(@CurrentUser() user: AuthUser, @Body() dto: UpdateAppearanceDto) {
     return this.settings.updateOrganisation(user, dto);
   }

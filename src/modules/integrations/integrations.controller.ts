@@ -1,16 +1,16 @@
 /**
  * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary, openai.
  *
- *   GET    /integrations                    integrations.view   every service and its connection (keys as "…a4f2")
- *   GET    /integrations/:provider          integrations.view   one, with health history and changes
+ *   GET    /integrations                    settings.view   every service and its connection (keys as "…a4f2")
+ *   GET    /integrations/:provider          settings.view   one, with health history and changes
  *   PUT    /integrations/:provider          *                   connect or change
  *   POST   /integrations/:provider/test     *                   a real test send / upload / question
  *   POST   /integrations/:provider/check    *                   is the key still good? nothing is sent
  *   POST   /integrations/:provider/use      *                   use it from now on
  *   POST   /integrations/:provider/off      *                   stop using it, keep its details
  *   DELETE /integrations/:provider          *                   remove it and its key
- *   POST   /files                           files.upload        multipart "file", up to 10 MB
- *   GET    /files/:id                       files.upload
+ *   POST   /files                           everyone            multipart "file", up to 10 MB
+ *   GET    /files/:id                       everyone
  *
  *   * integrations.manage
  */
@@ -54,13 +54,13 @@ export class IntegrationsController {
   }
 
   @Get('integrations')
-  @RequirePermission('integrations.view')
+  @RequirePermission('settings.view')
   list(@CurrentUser() user: AuthUser) {
     return this.integrations.list(user.tenantId);
   }
 
   @Get('integrations/:provider')
-  @RequirePermission('integrations.view')
+  @RequirePermission('settings.view')
   get(@CurrentUser() user: AuthUser, @Param('provider') provider: string) {
     return this.integrations.get(user.tenantId, provider);
   }
@@ -136,7 +136,7 @@ export class IntegrationsController {
       case IntegrationKind.WHATSAPP: {
         const org = await this.settings.getOrganisation(user.tenantId);
         const to = this.settings.normalisePhone(dto.to!, org.country)!;
-        await this.messaging.whatsapp(user.tenantId, to, ['Ada', 'SHP-00001', org.tradingName, 'This is a test', this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'], { throwOnFail: true, using });
+        await this.messaging.whatsapp(user.tenantId, to, ['Ada', 'DEL-00001', org.tradingName, 'This is a test', this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001'], { throwOnFail: true, using });
         return { detail: 'Test WhatsApp message sent.', to };
       }
       case IntegrationKind.STORAGE: {
@@ -155,7 +155,6 @@ export class IntegrationsController {
 
 
   @Post('files')
-  @RequirePermission('files.upload')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_MAX_BYTES } }))
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
@@ -165,7 +164,6 @@ export class IntegrationsController {
   }
 
   @Get('files/:id')
-  @RequirePermission('files.upload')
   getFile(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.files.get(user.tenantId, id);
   }

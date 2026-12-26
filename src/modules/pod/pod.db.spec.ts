@@ -43,9 +43,9 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
 
 describe('Proof of delivery (real database)', () => {
   let db: DataSource, shipments: ShipmentsService, pod: PodService;
-  let ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS };
+  let ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
   let lastCode = '';
-  const later: any[] = [];
+  const later: any[] = [], sent: any[][] = [];
   const PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 
   beforeAll(async () => {
@@ -66,7 +66,7 @@ describe('Proof of delivery (real database)', () => {
     const crew = { assertAssignable: async () => undefined, get: async () => ({ fullName: 'Musa Bello', registrationNumber: 'LND-482-XA' }), markOnTrip: async () => undefined, markAvailable: async () => undefined };
     const sequences = new SequencesService(db);
     shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), crew as any, crew as any, settings as any, sequences, audit, { tell: async () => undefined } as any);
-    pod = new PodService(db, db.getRepository(DeliveryLink), db.getRepository(CustodyRecord), shipments, settings as any, { get: (k: string) => (k === 'NODE_ENV' ? 'test' : undefined) } as unknown as ConfigService, audit, { raiseShortage: jest.fn() } as any, new ChainService(db.getRepository(ChainLink)), { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any, new TrackingService(db), { tell: async () => undefined } as any, new RoadService(db, { tell: async () => undefined } as any, audit), { add: async (...a: any[]) => void later.push(a) } as any);
+    pod = new PodService(db, db.getRepository(DeliveryLink), db.getRepository(CustodyRecord), shipments, settings as any, { get: (k: string) => (k === 'NODE_ENV' ? 'test' : undefined) } as unknown as ConfigService, audit, { raiseShortage: jest.fn() } as any, new ChainService(db.getRepository(ChainLink)), { email: async (...a: any[]) => (sent.push(a), { sent: false }), sms: async (...a: any[]) => (sent.push(a), { sent: false }) } as any, new TrackingService(db), { tell: async () => undefined } as any, new RoadService(db, { tell: async () => undefined } as any, audit), { add: async (...a: any[]) => void later.push(a) } as any);
 
     await db.getRepository(Branch).save({ id: LAG, tenantId: T, code: 'LAG', name: 'Lagos', status: 'active' } as any);
   });
@@ -104,7 +104,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('code proof: a wrong code is refused and counted; 5 wrong codes lock it; the right code delivers', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
     const { shipment } = await dispatched(10);
     const link = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
     await expectError(pod.receive(link.token, {}), 'CODE_REQUIRED');
@@ -116,17 +116,53 @@ describe('Proof of delivery (real database)', () => {
     await expectError(pod.receive(link.token, { code: lastCode }), 'CODE_ATTEMPTS_EXCEEDED'); // locked even with the right code
     expect((await shipments.get(T, shipment.id)).status).toBe('dispatched');
 
-    await pod.sendCode(link.token); // the same code again, and no new tries: nobody can guess their way in
-    expect(lastCode).toBe(right);
-    await expectError(pod.receive(link.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
-    const fresh = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER); // the office can start over
-    expect(await pod.receive(fresh.token, { code: right })).toMatchObject({ delivered: true, proof: 'code' });
+    expect((await pod.open(link.token)).codeLocked).toBe(true);
+    const fresh = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER); // a new link gives no new tries: nobody can guess their way in
+    await expectError(pod.sendCode(fresh.token), 'CODE_ATTEMPTS_EXCEEDED');
+    await expectError(pod.receive(fresh.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
+    // Only a photo with the place finishes it, and it is marked and told.
+    await expectError(pod.receive(fresh.token, { noCode: 'Too many wrong codes', photo: PHOTO }), 'POSITION_REQUIRED');
+    expect(await pod.receive(fresh.token, { noCode: 'Too many wrong codes', photo: PHOTO, latitude: 6.6, longitude: 3.35 })).toMatchObject({ delivered: true, proof: 'photo' });
+    expect(later.splice(0).map((x) => x[0])).toEqual(['pod.code_locked', 'pod.no_code']);
     expect((await shipments.get(T, shipment.id)).status).toBe('delivered');
     await expectError(pod.open(fresh.token), 'LINK_INVALID'); // used up
   });
 
-  it('never says the code on the link, and gives each delivery its own', async () => {
+  it('wrong codes count for the delivery: over two links, and five at the same time', async () => {
+    const a = (await dispatched(10)).shipment, first = await pod.issueLink(ada, a.id, LinkRole.RECEIVER);
+    await pod.sendCode(first.token);
+    const right = lastCode, wrong = right === '0000' ? '1111' : '0000';
+    for (let i = 0; i < 3; i++) await pod.receive(first.token, { code: wrong }).catch(() => null);
+    const second = await pod.issueLink(ada, a.id, LinkRole.RECEIVER);
+    await expectError(pod.receive(second.token, { code: wrong }), 'CODE_INVALID', 'That code is wrong. 1 try left.');
+    await expectError(pod.receive(second.token, { code: wrong }), 'CODE_ATTEMPTS_EXCEEDED');
+    await expectError(pod.receive(second.token, { code: right }), 'CODE_ATTEMPTS_EXCEEDED');
+
+    const b = (await dispatched(10)).shipment, link = await pod.issueLink(ada, b.id, LinkRole.RECEIVER);
+    await pod.sendCode(link.token);
+    const other = lastCode === '0000' ? '1111' : '0000';
+    await Promise.all(Array.from({ length: 12 }, () => pod.receive(link.token, { code: other }).catch(() => null)));
+    expect((await db.getRepository(DeliveryLink).findOneByOrFail({ id: link.linkId })).codeAttempts).toBe(5);
+    expect(later.splice(0).map((x) => x[0])).toEqual(['pod.code_locked', 'pod.code_locked']);
+  });
+
+  it('sends the code again to the client, and gives receivers no link, while the business tells clients', async () => {
     ops = { ...DEFAULT_OPERATIONAL_SETTINGS };
+    const { shipment } = await dispatched(1);
+    await expectError(pod.issueLink(ada, shipment.id, LinkRole.RECEIVER), 'RECEIVERS_NOT_TOLD');
+    const link = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
+    await expectError(pod.sendCode(link.token), 'NO_CLIENT');
+    const ngozi = await db.getRepository(Partner).save({ tenantId: T, code: 'C-CODE', name: 'Ngozi Shoes', phone: '+2348031110000', email: 'ngozi@example.com' } as any);
+    await db.getRepository(Shipment).update(shipment.id, { customerPartnerId: ngozi.id });
+    sent.length = 0; lastCode = '';
+    expect(await pod.sendCode(link.token)).toEqual({ sent: false, to: 'the client', who: 'client' });
+    expect(sent.map((x) => x[1]).sort()).toEqual(['+2348031110000', 'ngozi@example.com']);
+    expect(sent.find((x) => x[1] === '+2348031110000')![2]).toBe(`Code for ${shipment.number}: ${lastCode}, share it with your customer. The rider is there and needs it.`);
+    expect(await pod.receive(link.token, { code: lastCode })).toMatchObject({ delivered: true, proof: 'code' });
+  });
+
+  it('never says the code on the link, and gives each delivery its own', async () => {
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
     const codes = new Set<string>();
     for (let i = 0; i < 4; i++) {
       const { shipment } = await dispatched(1);
@@ -139,7 +175,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('no code: a photo and a reason instead, and the owners and the receiver hear it', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
     const { shipment } = await dispatched(1);
     const link = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
     await expectError(pod.receive(link.token, { noCode: 'Their phone is off' }), 'PHOTO_REQUIRED');
@@ -148,10 +184,27 @@ describe('Proof of delivery (real database)', () => {
     expect(await pod.receive(link.token, { noCode: 'Their phone is off', photo: PHOTO })).toMatchObject({ delivered: true, proof: 'photo' });
     expect(later).toEqual([['pod.no_code', { tenantId: T, shipmentId: shipment.id, by: null, reason: 'Their phone is off' }, { tenantId: T }]]);
     expect((await pod.proof(T, shipment.id)).custody[0]).toMatchObject({ proofMethod: 'photo', photo: PHOTO, note: 'No code: Their phone is off' });
+    const flag = async (id: string) => (await db.query(`SELECT kind, note, latitude::float8 AS latitude, ended_at AS "endedAt" FROM road_events WHERE shipment_id = $1`, [id]))[0];
+    expect(await flag(shipment.id)).toEqual({ kind: 'no_code', note: `${shipment.number}: Their phone is off. The phone didn't say where it was.`, latitude: null, endedAt: null });
+    // Where the phone was a moment ago counts, when the rider shares it.
+    const next = (await dispatched(1)).shipment;
+    await db.getRepository(Shipment).update(next.id, { destinationAddress: { line1: '12 Market Road', latitude: 6.6, longitude: 3.35 } as any });
+    await db.getRepository(VehiclePosition).save({ tenantId: T, shipmentId: next.id, vehicleId: null, latitude: 6.62, longitude: 3.35, accuracyM: 20, seenAt: new Date() } as any);
+    await pod.receive((await pod.issueLink(ada, next.id, LinkRole.DRIVER)).token, { noCode: "They can't find it", photo: PHOTO });
+    expect(await flag(next.id)).toMatchObject({ note: `${next.number}: They can't find it. The rider was 2.2 km from the address.`, latitude: 6.62 });
+    expect((await pod.proof(T, next.id)).custody[0]).toMatchObject({ latitude: 6.62, longitude: 3.35 });
+  });
+
+  it('asks for a photo every time when the business wants one, but never of what waited on the phone', async () => {
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, deliveryCode: false, photoAlways: true };
+    const bring = async (body: object) => pod.receive((await pod.issueLink(ada, (await dispatched(1)).shipment.id, LinkRole.DRIVER)).token, body);
+    await expectError(bring({}), 'PHOTO_REQUIRED');
+    expect(await bring({ photo: PHOTO })).toMatchObject({ delivered: true });
+    expect(await bring({ ref: randomUUID(), ago: 600 })).toMatchObject({ delivered: true });
   });
 
   it('remembers the place from the phone of the rider, not from the receiver\'s own phone', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: false, deliveryCode: false };
     const spot = { latitude: 6.51, longitude: 3.37 }, known = () => db.getRepository(KnownPlace).find({ where: { tenantId: T } });
     const bring = async (role: LinkRole, place: object, sharing = false) => {
       const { shipment } = await dispatched(1);
@@ -168,7 +221,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it("couldn't deliver: the reason, how far the rider stood from the address, and a photo", async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
     const { shipment } = await dispatched(1);
     await db.getRepository(Shipment).update(shipment.id, { destinationAddress: { line1: '12 Market Road', city: 'Ikeja', latitude: 6.6, longitude: 3.35 } as any });
     const driver = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER), receiver = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
@@ -186,7 +239,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('signature proof needs a name and signature', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofMethod: 'signature', proofOfDeliveryRequired: true, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofMethod: 'signature', proofOfDeliveryRequired: true, deliveryCode: false };
     const { shipment } = await dispatched(3);
     const link = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
     await expectError(pod.receive(link.token, { receiverName: 'Ngozi' }), 'SIGNATURE_REQUIRED');
@@ -196,10 +249,10 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('staff are blocked without proof when required; allowed when the setting is off', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: true, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: true, deliveryCode: false };
     const { shipment } = await dispatched(1);
     await expectError(shipments.deliver(ada, shipment.id, {}), 'PROOF_REQUIRED');
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: false, deliveryCode: false };
     expect((await shipments.deliver(ada, shipment.id, {})).status).toBe('delivered');
     // and a link needs no code then
     const next = await dispatched(1);
@@ -208,7 +261,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('a shortage needs a reason and shows the difference; more than loaded is refused', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: false, deliveryCode: false };
     const { shipment } = await dispatched(20);
     const line = shipment.lines[0];
     const link = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
@@ -221,7 +274,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it('driver confirms loading; custody records never change and a correction adds a linked one', async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: false, deliveryCode: false };
     const { shipment } = await dispatched(4);
     const driverLink = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
     const receiverLink = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
@@ -239,7 +292,7 @@ describe('Proof of delivery (real database)', () => {
   });
 
   it("saves the driver's position on the road only, one row per shipment", async () => {
-    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, proofOfDeliveryRequired: false, deliveryCode: false };
+    ops = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true, proofOfDeliveryRequired: false, deliveryCode: false };
     const { shipment } = await dispatched(2);
     const driver = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
     const receiver = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);

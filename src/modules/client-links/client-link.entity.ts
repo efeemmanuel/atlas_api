@@ -1,5 +1,7 @@
 /**
- * client_links: a client's own page (/s/<token>), one address per client. Whoever has it sees that client's deliveries and money, so it can be renewed or closed.
+ * client_links: a client's own page (/s/<token>), one per client. This address always asks who they are: their phone number, then a code. `closed_at`: the business cut them off.
+ * client_days: the address that goes out in a message. It opens that day without signing in for 48 hours, and asks who they are after that.
+ * client_sessions: a phone or computer that signed in with the code.
  * delivery_requests: a delivery the client typed there. It is only a wish until the office accepts it; then it becomes a delivery (shipment_id).
  */
 import { Column, Entity, Index } from 'typeorm';
@@ -15,7 +17,65 @@ export class ClientLink extends TenantBaseEntity {
   @Index({ unique: true })
   @Column({ length: 43 })
   token: string;
+
+  /** Cut off by the business: no address of theirs opens until somebody there gives them the page again. */
+  @Column({ name: 'closed_at', type: 'timestamptz', nullable: true })
+  closedAt: Date | null;
+
+  /** The code to sign in, hashed, and how often it was tried. */
+  @Column({ name: 'code_hash', type: 'varchar', length: 64, nullable: true })
+  codeHash: string | null;
+
+  @Column({ name: 'code_ends_at', type: 'timestamptz', nullable: true })
+  codeEndsAt: Date | null;
+
+  @Column({ name: 'code_tries', type: 'int', default: 0 })
+  codeTries: number;
+
+  /** So many codes were sent since `codes_from`, at most a few an hour: each can cost the business an SMS. */
+  @Column({ name: 'codes_sent', type: 'int', default: 0 })
+  codesSent: number;
+
+  @Column({ name: 'codes_from', type: 'timestamptz', nullable: true })
+  codesFrom: Date | null;
+
+  @Column({ name: 'code_sent_at', type: 'timestamptz', nullable: true })
+  codeSentAt: Date | null;
 }
+
+@Entity('client_days')
+@Index(['partnerId', 'day'], { unique: true })
+export class ClientDay extends TenantBaseEntity {
+  @Column({ name: 'partner_id', type: 'uuid' })
+  partnerId: string;
+
+  /** Their day, in the time zone of the business. */
+  @Column({ type: 'date' })
+  day: string;
+
+  @Index({ unique: true })
+  @Column({ length: 43 })
+  token: string;
+
+  /** 48 hours after it was made. */
+  @Column({ name: 'open_until', type: 'timestamptz' })
+  openUntil: Date;
+}
+
+@Entity('client_sessions')
+export class ClientSession extends TenantBaseEntity {
+  @Index()
+  @Column({ name: 'partner_id', type: 'uuid' })
+  partnerId: string;
+
+  @Index({ unique: true })
+  @Column({ name: 'token_hash', length: 64 })
+  tokenHash: string;
+
+  @Column({ name: 'ends_at', type: 'timestamptz' })
+  endsAt: Date;
+}
+export const CLIENT_LINK_ENTITIES = [ClientLink, ClientDay, ClientSession];
 
 export const REQUEST_STATUS = ['waiting', 'accepted', 'refused', 'withdrawn'] as const;
 export type RequestStatus = (typeof REQUEST_STATUS)[number];

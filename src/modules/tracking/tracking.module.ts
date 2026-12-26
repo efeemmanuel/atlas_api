@@ -1,4 +1,4 @@
-/** TrackingModule: where the vehicles are, for the command centre. */
+/** TrackingModule: where the vehicles are, for the live map. */
 import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JobsService } from '../../common/jobs/jobs.service';

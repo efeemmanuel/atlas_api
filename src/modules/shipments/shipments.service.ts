@@ -18,7 +18,7 @@ import { assertInvoiceFits } from '../invoices/deliveries';
 import { statusCounts } from '../../common/summary/status-counts';
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, DataSource, EntityManager, FindOptionsWhere, ILike, In, LessThan, Not, Repository } from 'typeorm';
+import { Between, DataSource, EntityManager, FindOptionsWhere, ILike, In, Not, Raw, Repository } from 'typeorm';
 import { AddressCopy, today } from '../../common/numbers';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -42,9 +42,11 @@ import {
 import { kmBetween } from '../../common/numbers';
 import { FailedVisit, Provision, ReasonKind, Shipment, ShipmentEvent, ShipmentLine, ShipmentReason, ShipmentStatus } from './shipment.entity';
 import { earn } from '../rider-pay/earn';
+import { CashErrors } from '../cash/cash.errors';
 import { checkTerms, collectAtDoor, Paid } from '../cash/collect';
 import type { FeeFrom } from '../cash/cash.entity';
 import { findPlaces, PlaceAsked, rememberPlace } from './places';
+import { dueAt, isLate, joined, ofBusiness } from './late';
 import { ShipmentErrors } from './shipments.errors';
 
 const S = ShipmentStatus;
@@ -54,14 +56,14 @@ const PLANNING = [S.DRAFT, S.ASSIGNED, S.READY];
 const BUSY = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 /** The goods are on the vehicle. */
 const ON_ROAD = [S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
-/** Open: can still be late. */
 const SHIPMENT_ORDER = {
   newest: { createdAt: 'DESC' },
   oldest: { createdAt: 'ASC' },
   delivery: { expectedDeliveryTo: { direction: 'ASC', nulls: 'LAST' } },
-  number: { number: 'DESC' },
+  number: { createdAt: 'DESC' }, // numbers go up one by one, whatever stands in front of them
 } as const;
 
+/** Given to somebody and not finished. */
 const OPEN = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 
 export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
@@ -104,19 +106,25 @@ export class ShipmentsService {
       ...(q.vehicleId && { vehicleId: q.vehicleId }),
       ...(q.customerId && { customerPartnerId: q.customerId }),
       ...(q.carrier && { provision: q.carrier as Provision }),
-      ...(q.late && { status: In(OPEN), expectedDeliveryTo: LessThan(today()) }),
+      ...(q.late && { id: Raw((id) => `${id} IN (SELECT l.id FROM shipments l WHERE l.tenant_id = :lateTenant AND ${isLate('l', ofBusiness(':lateTenant'))})`, { lateTenant: tenantId }) }),
       ...(q.from || q.to ? { createdAt: Between(new Date(`${q.from ?? '2000-01-01'}T00:00:00Z`), new Date(`${q.to ?? '2999-12-31'}T23:59:59.999Z`)) } : {}),
     };
     const term = q.q && ILike(`%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const [data, total] = await this.shipments.findAndCount({ where: term ? [{ ...where, number: term }, { ...where, receiverName: term }] : where, order: SHIPMENT_ORDER[q.sort ?? 'newest'], skip: (q.page - 1) * q.limit, take: q.limit });
-    return { data, total, page: q.page, limit: q.limit };
+    const late = await this.lateOf(this.shipments.manager, data.map((s) => s.id));
+    return { data: data.map((s) => ({ ...s, late: late.has(s.id) })), total, page: q.page, limit: q.limit };
+  }
+
+  private async lateOf(manager: EntityManager, ids: string[]): Promise<Set<string>> {
+    const rows: { id: string }[] = ids.length ? await manager.query(`SELECT s.id FROM shipments s LEFT JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.id = ANY($1) AND ${isLate('s', joined('o'))}`, [ids]) : [];
+    return new Set(rows.map((r) => r.id));
   }
 
   /** Counts per status, and how many open shipments are late, for the cards and chips. */
   async summary(tenantId: string, branchId: string | undefined, scope: BranchScope = 'all') {
     const [counts, late] = await Promise.all([
       statusCounts(this.shipments, tenantId, { scope, branchId }),
-      statusCounts(this.shipments, tenantId, { scope, branchId, where: 'x.status IN (:...open) AND x.expected_delivery_to < :today', params: { open: OPEN, today: today() } }),
+      statusCounts(this.shipments, tenantId, { scope, branchId, where: isLate('x', ofBusiness(':tenantId')) }),
     ]);
     return { ...counts, late: late.total };
   }
@@ -124,11 +132,12 @@ export class ShipmentsService {
   /** The shipment with its lines and events; `late` is worked out for open shipments. */
   async get(tenantId: string, id: string, scope: BranchScope = 'all') {
     const shipment = await this.find(this.shipments.manager, tenantId, id, scope);
-    const [lines, events] = await Promise.all([
+    const [late, lines, events] = await Promise.all([
+      this.lateOf(this.shipments.manager, [id]),
       this.lines.find({ where: { tenantId, shipmentId: id }, order: { lineNumber: 'ASC' } }),
       this.events.find({ where: { tenantId, shipmentId: id }, order: { occurredAt: 'ASC' } }),
     ]);
-    return { ...shipment, late: isLate(shipment), lines, events };
+    return { ...shipment, late: late.has(id), lines, events };
   }
 
   // ================================================================ reasons
@@ -170,7 +179,7 @@ export class ShipmentsService {
   /** The branch is checked by whoever calls. */
   async createIn(manager: EntityManager, user: AuthUser, dto: CreateDeliveryDto): Promise<Shipment> {
     const t = user.tenantId, facts = await this.directFacts(user, dto);
-    const s = await manager.save(manager.create(Shipment, { tenantId: t, number: await this.sequences.next(t, 'SHP', manager), branchId: dto.branchId, createdBy: user.userId, ...facts }));
+    const s = await manager.save(manager.create(Shipment, { tenantId: t, number: await this.sequences.next(t, 'DEL', manager), branchId: dto.branchId, createdBy: user.userId, ...facts }));
     await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, description: x.description, quantityPlanned: x.quantity })));
     await this.addEvent(manager, user, s.id, null, S.DRAFT);
     await this.keepPlace(manager, s);
@@ -226,7 +235,7 @@ export class ShipmentsService {
     const [customer] = dto.customerId ? await this.dataSource.query(`SELECT phone, email FROM partners WHERE id = $1 AND tenant_id = $2`, [dto.customerId, tenantId]) : [];
     if (dto.customerId && !customer) throw ShipmentErrors.customerNotFound();
     const { country } = await this.settings.getOrganisation(tenantId);
-    const money = await this.doorMoney(dto, hidden?.includes('prices') ? before : null);
+    const money = await this.doorMoney(tenantId, dto, hidden?.includes('prices') ? before : null);
     // Someone who only saw dots couldn't type these: the customer's own are used.
     const blind = hidden?.includes('customers');
     const place = (p: PlaceDto): AddressCopy => ({ label: null, line1: p.line1, line2: null, city: p.city || null, state: p.state || null, country, postalCode: null, latitude: p.latitude ?? null, longitude: p.longitude ?? null });
@@ -238,9 +247,10 @@ export class ShipmentsService {
   }
 
   /** The price of the delivery, who pays it, and what is collected for the goods. Whoever doesn't see prices leaves them as they are. */
-  private async doorMoney(dto: UpdateDeliveryDto, keep?: Shipment | null) {
+  private async doorMoney(tenantId: string, dto: UpdateDeliveryDto, keep?: Shipment | null) {
     if (keep) return { charge: keep.charge, collectGoods: keep.collectGoods, feeFrom: keep.feeFrom };
     const money = { charge: dto.charge || null, collectGoods: dto.collectGoods || null, feeFrom: dto.feeFrom ?? null };
+    if ((money.collectGoods || money.feeFrom === 'receiver' || money.feeFrom === 'goods') && !((await this.settings.getOperational(tenantId)).cashAtDoor ?? true)) throw CashErrors.off();
     checkTerms({ ...money, customerPartnerId: dto.customerId ?? null });
     return money;
   }
@@ -486,7 +496,8 @@ export class ShipmentsService {
     const delay = opts.delay ?? null;
     {
       if (s.status !== S.DISPATCHED && s.status !== S.IN_TRANSIT) throw ShipmentErrors.invalidStatus(s.number, s.status, 'delivered');
-      const onTime = s.expectedDeliveryTo ? (opts.at ? opts.at.toISOString().slice(0, 10) : today()) <= s.expectedDeliveryTo : null;
+      const [{ due }]: { due: Date | null }[] = await manager.query(`SELECT ${dueAt('s', joined('o'))} AS due FROM shipments s LEFT JOIN organisation_settings o ON o.tenant_id = s.tenant_id WHERE s.id = $1`, [s.id]);
+      const onTime = due ? (opts.at ?? new Date()) <= due : null;
       if (opts.requireDelayReason && onTime === false && !delay && !s.delayReasonId) throw ShipmentErrors.delayReasonRequired();
 
       const lines = await this.linesOf(manager, user.tenantId, s.id);
@@ -541,7 +552,7 @@ export class ShipmentsService {
   async setDelayReason(user: AuthUser, id: string, reasonId: string, note: string | undefined, scope: BranchScope = 'all') {
     const reason = await this.reasonOf(user.tenantId, reasonId, ReasonKind.DELAY);
     const s = await this.find(this.shipments.manager, user.tenantId, id, scope);
-    if (!isLate(s) && s.onTime !== false) throw ShipmentErrors.notLate(s.number);
+    if (s.onTime !== false && !(await this.lateOf(this.shipments.manager, [s.id])).has(s.id)) throw ShipmentErrors.notLate(s.number);
     await this.shipments.update({ id, tenantId: user.tenantId }, { delayReasonId: reason.id, delayNote: note ?? null });
     await this.record(user, 'shipment.delay_reason', id, { reason: reason.name, note });
     return this.get(user.tenantId, id);
@@ -632,9 +643,6 @@ export class ShipmentsService {
 }
 
 /** Open and past the end of its delivery window. */
-function isLate(s: Shipment) {
-  return OPEN.includes(s.status) && !!s.expectedDeliveryTo && s.expectedDeliveryTo < today();
-}
 
 /** Quantity per line from the body; lines not mentioned get the default. Unknown line ids are refused. */
 function quantities(lines: ShipmentLine[], given: { lineId: string; quantity: number }[] | undefined, fallback: (l: ShipmentLine) => number) {

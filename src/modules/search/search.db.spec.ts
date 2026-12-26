@@ -28,7 +28,7 @@ describe('Search (real database)', () => {
     db = await openTestDb('atlas_test_search', [User, Driver, Partner, Shipment, SalesInvoice, Route, Vehicle]);
     service = new SearchService(db, { getAccess: async () => granted } as any);
     const delivery = (tenantId: string, n: number, branchId: string) => ({ tenantId, number: `SHP-0000${n}`, branchId, providerReference: n === 2 ? 'PO_77' : null }) as any;
-    await db.getRepository(Shipment).save([...[1, 2, 3, 4, 5, 6, 7].map((n) => delivery(T, n, n === 7 ? ABJ : LAG)), delivery(OTHER, 8, LAG)]);
+    await db.getRepository(Shipment).save([...[1, 2, 3, 4, 5, 6, 7].map((n) => delivery(T, n, n === 7 ? ABJ : LAG)), delivery(OTHER, 8, LAG), { ...delivery(T, 0, LAG), number: 'DEL-00019' }]);
     await db.getRepository(Partner).save([{ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi Stores', phone: '+2348030000001' }] as any);
   }, 30_000);
   afterAll(() => db.destroy());
@@ -36,6 +36,8 @@ describe('Search (real database)', () => {
   it('finds by number, phone and reference, and treats % and _ as plain text', async () => {
     granted = all('shipments.view', 'partners.view');
     expect(await find('shp-00003')).toEqual(['shipment:SHP-00003']);
+    expect(await find('del-00019')).toEqual(['shipment:DEL-00019']); // the new name, and the old one above
+    expect(await find('19')).toEqual(['shipment:DEL-00019']);
     expect(await find('0803 000')).toEqual(['customer:Mama Ngozi Stores']);
     expect(await find('po_7')).toEqual(['shipment:SHP-00002']);
     expect(await find('%%')).toEqual([]);
@@ -61,7 +63,7 @@ describe('Search (real database)', () => {
   });
 
   it('every kind runs together', async () => {
-    granted = all('invoices.view', 'shipments.view', 'partners.view', 'vehicles.view', 'drivers.view', 'employees.view');
+    granted = all('invoices.view', 'shipments.view', 'partners.view', 'fleet.view', 'employees.view');
     expect((await find('00001')).sort()).toEqual(['customer:Mama Ngozi Stores', 'shipment:SHP-00001']);
   });
 });

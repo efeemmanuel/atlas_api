@@ -20,7 +20,7 @@ export interface Column { heading: string; value: (row: Row, name: NameOf) => Ce
 
 export interface ExportKind {
   title: string;
-  /** Has "<area>.export" and "<area>.view". */
+  /** Its "<area>.view" is needed, and `lists.export`. */
   area: string;
   query: new () => object;
   /** Which records its rows point at, by field. */
@@ -32,7 +32,7 @@ const text = (heading: string, value: string | ((r: Row, n: NameOf) => Cell)): C
 const number = (heading: string, key: string): Column => ({ heading, value: (r) => r[key], number: true });
 const secret = (heading: string, key: string): Column => ({ ...number(heading, key), hideable: key });
 const day = (heading: string, key: string) => text(heading, (r) => (r[key] ? (r[key] instanceof Date ? r[key].toISOString() : String(r[key])).slice(0, 10) : ''));
-const words = (v: unknown) => (typeof v === 'string' ? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+const words = (v: unknown) => (v === 'on_trip' ? 'On the road' : typeof v === 'string' ? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 const status = (heading = 'Status', key = 'status') => text(heading, (r) => words(r[key]));
 /** Said as on the screens. */
 const DELIVERY: Record<string, string> = { draft: 'Waiting', assigned: 'Has a rider', ready: 'Ready to go', dispatched: 'On the road', in_transit: 'On the road', delivery_failed: 'Not delivered', returned: 'Brought back' };
@@ -63,11 +63,11 @@ export const KINDS: Record<ExportName, ExportKind> = {
     columns: [text('Number', 'number'), day('Day', 'day'), text('From', 'start'), text('Branch', (r, n) => n('branches', r.branchId)), text('Rider', (r, n) => n('drivers', r.driverId)), text('Vehicle', (r, n) => n('vehicles', r.vehicleId)), status(), number('Deliveries', 'shipments'), number('Delivered', 'delivered'), number('Failed', 'failed'), number('Kilometres planned', 'km'), number('Minutes driving planned', 'minutes')],
   },
   drivers: {
-    title: 'Riders', area: 'drivers', query: ListDriversQuery, names: { branches: ['branchId'] },
+    title: 'Riders', area: 'fleet', query: ListDriversQuery, names: { branches: ['branchId'] },
     columns: [text('Code', 'code'), text('Name', 'fullName'), text('Phone', 'phone'), text('Email', 'email'), text('Licence number', 'licenceNumber'), text('Licence class', 'licenceClass'), day('Licence expires', 'licenceExpiresAt'), status('Employment', 'employmentType'), text('Branch', (r, n) => n('branches', r.branchId)), status('Availability', 'availability'), status()],
   },
   vehicles: {
-    title: 'Vehicles', area: 'vehicles', query: ListVehiclesQuery, names: { branches: ['branchId'], drivers: ['assignedDriverId'] },
+    title: 'Vehicles', area: 'fleet', query: ListVehiclesQuery, names: { branches: ['branchId'], drivers: ['assignedDriverId'] },
     columns: [text('Code', 'code'), text('Registration', 'registrationNumber'), status('Type', 'type'), text('Make', 'make'), text('Model', 'model'), number('Year', 'year'), number('Capacity', 'capacity'), text('Capacity unit', 'capacityUnit'), text('Assigned to', (r, n) => n('drivers', r.assignedDriverId)), status('Ownership', 'ownership'), number('Odometer (km)', 'odometerKm'), text('Branch', (r, n) => n('branches', r.branchId)), status('Availability', 'availability'), status()],
   },
   employees: {

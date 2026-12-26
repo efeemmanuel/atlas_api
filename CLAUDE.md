@@ -23,11 +23,13 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 ## Patterns
 - Every table is per tenant (`tenant_id`); never return or change another tenant's rows. Never hard-code one business.
 - Guards in order: Throttler, JwtAuthGuard, PermissionGuard (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
-- Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise `PERMISSIONS_VERSION` and use `since` + `from`,
-  so existing roles keep what they could do. A new business starts with ready-made roles (`access/starter-roles.ts`).
-- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create businesses, set plans and limits, and suspend.
+- Permissions live in `access/permissions.catalog.ts`: 27, kept short on purpose. A new button joins one of them; a new permission only when the owner asks. When the list changes, raise `PERMISSIONS_VERSION` and name the older ones in `was`, its own older self too (with `since`).
+  A role gets a joined one only when it had every part (`access/role-upgrade.ts`); a role that had some is never given more by itself: it waits on the role until somebody chooses on Users and access. Uploading files and asking for support need none. A new business starts with ready-made roles (`access/starter-roles.ts`).
+- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). They bring businesses in, set plans and limits, and suspend.
   Every platform route names what it needs with `@PlatformCan('plans.manage')`. Inside a business (x-atlas-tenant header) their roles let them only look, or change things too.
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
+- `modules/sign-up`: a company joins by itself. Nothing of it exists before the right 6-digit code from its email; `PlatformTenantsService.make` then makes it, the same as one the team brings in.
+  An email that already has an account gets another message and the same answer on the page. The team decides whether it is open, approves first (`sign_ups` waits) and what plan it starts with. When the trial ends the team is told once; nothing locks.
 - A plan is a price and three limits (people, branches, AI questions a month); one business can differ (`tenant_setups.limits`).
 - `modules/billing` is what businesses pay Atlas; `modules/invoices` is what clients owe the business. Sums are done in kobo (`billing/days.ts`). An invoice is only cancelled, a payment only reversed, never deleted.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
@@ -37,35 +39,44 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Calls to other services go through `integrations/provider-call.ts`: tried again only when the service surely did nothing (`ProviderBusy`), never after a timeout, so nobody gets a message twice.
 - Caching: rights and settings are asked once per GET request (`oncePerRequest`), never kept longer, so a change counts on the next click. Don't change what it returns.
 - Security: `common/environment.ts` refuses to start live with weak secrets; browsers may call only from `WEB_APP_URL`; request limits count per person (`FairThrottlerGuard`). Mask addresses and phones in logs.
+- A business has its own logo and colour everywhere (`signInLook` for the pages before sign-in: name, logo, colour, nothing else). A logo is a small PNG in `business_logos`; `logo_url` is its address on Atlas, and emails put the web address in front.
+- What a business can do without is a switch in Settings (`SWITCHES` in `organisation-settings.entity.ts`): `@NeedsSwitch('…')` refuses the routes, and nothing we send links to a page that is off. A new one gets its default there and, for businesses that exist, in a migration.
+  Cash at the door goes off only when `cash/still-open.ts` finds nothing. Always on: SOS, the record of who did what, telling owners about changed money or a missing code.
 - Numbers come from `SequencesService.next`; important actions go to `audit.record(...)`; a new action gets its sentence in `platform/activity-words.ts`.
 - Database specs use real Postgres through `openTestDb('atlas_test_<name>', entities)` with services constructed by hand. TypeScript can't see mistakes inside SQL text: run what you change.
 
 ## Deliveries
+- Who is told: dispatch company, client, the client's own customer. Everything about a delivery goes to the client unless the business turned on `tellReceivers`: read it with `toldTo` (`delivery-updates/told-to.ts`), never assume it. A client gets the code when the rider sets off,
+  in a message that always goes; the code is added while sending and never kept in `customer_messages`.
 - `modules/shipments`: a delivery has a client, a receiver, a place, items in words, a price (`charge`) and who pays it (`feeFrom`). Several can share one rider and vehicle; the crew is free only after the last one (`freeCrew`).
   Everything that leaves goes through `dispatchIn`. A rider on record is a driver; somebody outside is a name with a phone or email (`rider`).
-- `modules/pod` is proof of delivery and the rider's link (no sign-in). The receiver's code is worked out (`pod/code.ts`), never stored: only the receiver's page and an SMS to them may say it.
-  Without it the rider takes a photo and the owners hear it. A visit without a delivery is a `failed_visits` row; a receiver who says nobody came is `never_came` in "Needs attention". `rider_pages` is a rider's own page: `<page token>.<delivery id>` opens one delivery there as a delivery link.
+- `modules/pod` is proof of delivery and the rider's link (no sign-in). The receiver's code is worked out (`pod/code.ts`), never stored: only the page of whoever is told (`toldTo`: the client, or the receiver) and a message to them may say it. Never the rider or the office.
+  It has its own key (`DELIVERY_CODE_KEY`; live Atlas doesn't start without it). Five wrong codes on a delivery, over all its links, end the code for good: nothing gives new tries, the owners hear it, and only a photo with the place (or the office) finishes it.
+  Without it the rider takes a photo, the owners hear it, and a `no_code` in `road_events` (with where the rider stood) waits in "Needs attention" until somebody handles it; the evening summary names it. A visit without a delivery is a `failed_visits` row; a receiver who says nobody came is `never_came` in "Needs attention". `rider_pages` is a rider's own page: `<page token>.<delivery id>` opens one delivery there as a delivery link.
   What a phone kept without network comes with `ref` (sent twice, counts once) and `ago` (`whenItWas`); a code that is wrong then, with a photo, is `wrong_code` and told, not refused. `modules/custody` keeps the chain of records (`chain.service.ts`: changing one later shows in `/chain/verify`).
 - `modules/cash` is money collected at the door. `cash_collections` has one row per delivery, written in the same transaction that delivers it (`collectAtDoor`; without `paid` nothing is delivered).
   Cash goes rider, hand-over, office: two people count (`cash_handovers`), the second blind (null means hidden, not 0), and different counts close nothing. What is missing stays with whoever carried it; the client is still owed everything.
   A transfer counts only once somebody saw it in the bank. A client is paid only what is in the office. Anything taken back, corrected or let off is told to the owners.
 - `modules/rider-pay`: what riders earn for a delivery, an amount or a percentage of its price. `earn()` writes the row in the transaction that delivers; the amount is worked out (`EARNED`) until it is paid, so a price added later counts.
-  Cash a rider holds is never set off against their pay. Seen only with `cash.riders`. Salaries stay outside Atlas.
+  Cash a rider holds is never set off against their pay. Seen only with `cash.payout`. Salaries stay outside Atlas.
 - `modules/day/close.ts` counts what is still open. The "Close the day" page and the evening summary both use it, so they can never say different things.
 - Clients' invoices charge deliveries through `invoices/deliveries.ts`: price plus waiting, less what is on invoices that count, never what was paid at the door. Whatever changes a delivery's price, payer or client asks `assertInvoiceFits` first.
-- `modules/client-links` is a client's own page without signing in (`/client-page/:token`). What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
+- `modules/client-links` is a client's own page (`/client-page/:token`). `client_days` is the address that goes out: one a day, open for 48 hours. After that `client-access.ts` asks for their phone number and a code (`client_sessions`); money, earlier days and files only then.
+  `closed_at` cuts a client off, and messages never open the page again by themselves. `client-steps.ts` says what happened, without blaming a rider. What they send is a `delivery_requests` row, never a delivery, until the office accepts it with a price. A fee "paid already" is never billed again.
 - When a second person has to agree is decided in one place, `access/approvals.ts`, never in a service of its own. It follows the size of the team until the business chooses.
 - `modules/routes`: one vehicle, one day, many deliveries. `planner.ts` finds the order (exact up to ten stops), never AI; `suggest.ts` groups waiting deliveries, a person accepts. It starts at a branch (its place on the map).
   Times come from TomTom (`TrafficService`, the one place that asks it) or a guess from the distance; `source` says which, and screens must show it.
 - `modules/tracking` keeps positions; `modules/road` is what happens on the way: `road_events` holds visits, long stops, detours, "will be late" and what the rider reports. One row is one thing with a start and an end. The rider is asked first,
   the office hears it only without an answer. An SOS stays until somebody handles it. A web page only sends a position while it is open: say so, never call it live when it isn't.
-- `modules/delivery-updates` tells receivers once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
-- A business can tell receivers from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
+- `modules/delivery-updates` tells the client (or the receiver) once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
+- A business can tell them from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.client_page` (one message per client) or `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
+- Late is one rule, `isLate` and `dueAt` in `shipments/late.ts`: past the last hour the business takes deliveries (Settings) on the last promised day, and not delivered. Every list, count, map and message uses it.
 - `shipments/holder.ts` says who has the goods and the money of a delivery now, worked out, never stored.
 - `tracking/arrivals.service.ts`: every minute, the order and the time of what a rider has with them: the shortest trip from where the phone is (`dropOrder`), never AI. `stops_before` says how many come first; null or `heard` false: say it is a guess.
-- The receiver answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the same page for whoever the client sends it to: never the code, never a question.
+- The receiver, or the client for them, answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the page for whoever the client sends it to: one delivery, never the code, never a question, and once it ended only how.
 - A place where a delivery was handed over with the code is remembered for that address (`learnFromDoor`), without the rider's name. `riders.best` suggests who should carry it and says why; a person picks.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
+- `riders.best`: how far somebody is, is measured to the pickup, from the newest place of today: their phone, else their last delivery, else their branch, and it always says which. Without the address on the map (`missing`) it names nobody.
 
 ## AI
 - `modules/integrations` holds the AI service like any other: the business picks one from `providers.ts` and types the model and key; `.env` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`) is the fallback for all.
@@ -82,5 +93,5 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Anything new that sends or keeps somebody's data for a new purpose adds its kind to `consent.words.ts`, and those words must stay true to what the code does.
 - `modules/notices` tells one person something, in the app and (if asked) by email. `ownersOf` in `access/holders.ts` finds the owners.
 - Private details (phones, emails, licence numbers, prices) are hidden from whoever lacks `private.*` by field name in `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.
-- `modules/exports` saves any list: add it to `export-kinds.ts`. Saving to a file has its own permission (`….export`) and is recorded.
+- `modules/exports` saves any list: add it to `export-kinds.ts`. Saving to a file has its own permission (`lists.export`) and is recorded.
 - In messages people read, say "delivery", "client" and "notification"; code and addresses still say shipment, partner and alert.

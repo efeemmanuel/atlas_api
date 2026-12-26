@@ -6,6 +6,7 @@
  *   test              sends it, with sample values, to whoever asks and to nobody else
  * HTML is cleaned (clean.ts) before it is saved. When words that reach customers change, the owners hear it.
  */
+import { toldTo } from '../delivery-updates/told-to';
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -245,21 +246,24 @@ const missing = (f: { key: string; label: string }) => `It must have {{${f.key}}
 const MOMENT_NAMES: Record<string, string> = { ready: 'Are you ready?', on_the_way: 'On the way', delayed: 'Later than expected', nearby: 'Almost there', delivered: 'Delivered', failed: 'Could not deliver' };
 const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
 
+const CODES = ['sms.code', 'sms.no_code', 'client.code', 'client.no_code', 'sms.client_code', 'sms.client_no_code'];
 /** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
-export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'deliveryCode'> | null): string | null {
+export function offBecause(key: string, rules: Pick<OperationalSettings, 'tellReceivers' | 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'deliveryCode'> | null): string | null {
   if (!rules) return null;
   const update = /^(update|sms)\.(ready|on_the_way|where_now|delayed|nearby|delivered|failed)$/.exec(key);
+  const code = rules.deliveryCode || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both')), client = toldTo(rules) === 'client';
   if (update) {
     const by = update[1] === 'update' ? 'email' : 'sms';
-    if (!rules.customerUpdates) return 'Receivers are not told about their deliveries. Turn it on in Settings, Deliveries.';
-    if (!rules.customerUpdatesBy.includes(by)) return `Receivers hear about their deliveries by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings, Deliveries.`;
-    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Receivers are not told every so many minutes where it is. Turn it on in Settings, Deliveries.';
-    if (!(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments receivers hear about. Add it in Settings, Deliveries.`;
+    // It has the client's code on it, so it goes out whatever is turned off.
+    const always = update[2] === 'on_the_way' && client && code;
+    if (!rules.customerUpdates && !always) return 'Messages about deliveries are off. Turn them on in Settings.';
+    if (!rules.customerUpdatesBy.includes(by)) return client && by === 'sms' ? 'Goes only to clients without an email address. Change it in Settings.' : `Messages about deliveries go by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings.`;
+    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Nobody is told every so many minutes where it is. Turn it on in Settings.';
+    if (!always && !(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments you tell people about. Add it in Settings.`;
     return null;
   }
-  if (key === 'sms.code' || key === 'sms.no_code') {
-    const code = rules.deliveryCode || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
-    if (!code) return 'Deliveries do not ask for a code. Change it in Settings, Deliveries.';
-  }
+  if (CODES.includes(key) && !code) return 'Deliveries do not ask for a code. Change it in Settings.';
+  if (['sms.code', 'sms.no_code', 'sms.tracking'].includes(key) && client) return 'You tell clients, not receivers. Turn on "Tell receivers directly" in Settings.';
+  if (['client.code', 'client.no_code', 'sms.client_code', 'sms.client_no_code', 'sms.client_page'].includes(key) && !client) return 'You tell receivers directly. Change it in Settings.';
   return null;
 }

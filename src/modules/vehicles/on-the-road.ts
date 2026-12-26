@@ -32,8 +32,8 @@ export async function withNow<T extends { id: string }>(db: DataSource, tenantId
     const f = out.get(r.id);
     if (!f) return { ...r, now: null };
     const now: Partial<OutNow> = {
-      ...(may.has('drivers.view') && { driver: f.driver }),
-      ...(may.has('vehicles.view') && { vehicle: f.vehicle }),
+      ...(may.has('fleet.view') && { driver: f.driver }),
+      ...(may.has('fleet.view') && { vehicle: f.vehicle }),
       ...(may.has('shipments.view') && { deliveries: f.deliveries }),
       ...(may.has('shipments.view') && may.has('partners.view') && { clients: [...new Set(f.clients)] }),
     };

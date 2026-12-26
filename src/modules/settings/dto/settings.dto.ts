@@ -44,18 +44,24 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: APPROVAL_CHOICES, description: 'When a second person has to agree; auto follows the size of the team' }) @IsOptional() @IsIn([...APPROVAL_CHOICES]) approvals?: ApprovalChoice;
   @ApiPropertyOptional({ description: 'Cash is counted twice from this amount on; 0 = always' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) cashSecondCountFrom?: number;
   @ApiPropertyOptional({ description: "A delivery is only closed with the code the receiver has" }) @IsOptional() @IsBoolean() deliveryCode?: boolean;
-  @ApiPropertyOptional({ description: 'Tell receivers about their deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
+  @ApiPropertyOptional({ description: 'On: Atlas writes to receivers itself. Off: everything goes to the client' }) @IsOptional() @IsBoolean() tellReceivers?: boolean;
+  @ApiPropertyOptional({ description: 'Send messages about deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;
   @ApiPropertyOptional({ enum: UPDATE_WAYS, isArray: true }) @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one way to tell receivers.' }) @ArrayUnique() @IsIn([...UPDATE_WAYS], { each: true }) customerUpdatesBy?: UpdateWay[];
   @ApiPropertyOptional({ enum: UPDATE_EVERY, description: 'Minutes between two messages about where it is; 0 = off' }) @IsOptional() @IsIn(UPDATE_EVERY) customerUpdatesEvery?: number;
   @ApiPropertyOptional({ enum: UPDATE_MOMENTS, isArray: true }) @IsOptional() @IsArray() @ArrayUnique() @IsIn([...UPDATE_MOMENTS], { each: true }) customerUpdatesWhen?: UpdateMoment[];
+  @ApiPropertyOptional({ description: 'Clients have a page of their own' }) @IsOptional() @IsBoolean() clientPages?: boolean;
+  @ApiPropertyOptional({ description: 'Clients can send deliveries from it' }) @IsOptional() @IsBoolean() clientRequests?: boolean;
+  @ApiPropertyOptional({ description: 'Clients can pass on a page of one delivery' }) @IsOptional() @IsBoolean() customerLinks?: boolean;
+  @ApiPropertyOptional({ description: 'A photo at every delivery' }) @IsOptional() @IsBoolean() photoAlways?: boolean;
+  @ApiPropertyOptional({ description: 'Money is collected at the door; off only once it is all settled' }) @IsOptional() @IsBoolean() cashAtDoor?: boolean;
+  @ApiPropertyOptional({ description: 'The page that closes the day' }) @IsOptional() @IsBoolean() closeDay?: boolean;
+  @ApiPropertyOptional({ description: 'Ask Atlas and the AI' }) @IsOptional() @IsBoolean() askAtlas?: boolean;
+  @ApiPropertyOptional({ description: 'Say who could best carry a delivery' }) @IsOptional() @IsBoolean() suggestRiders?: boolean;
 }
 
 class OrganisationFields {
-  @ApiPropertyOptional({ description: 'Show this look on sign-in, password and invitation pages too' }) @IsOptional() @IsBoolean()
-  themedSignIn?: boolean;
-
-  @ApiPropertyOptional({ example: '#0F766E', description: 'Brand colour; null = Atlas default' })
-  @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #0F766E.' })
+  @ApiPropertyOptional({ example: '#2B5CE6', description: 'Brand colour; null = Atlas default' })
+  @IsOptional() @Matches(/^#[0-9A-Fa-f]{6}$/, { message: 'Brand colour must look like #2B5CE6.' })
   brandColor?: string | null;
 
   @ApiPropertyOptional({ example: 'https://res.cloudinary.com/.../logo.png', description: 'Logo URL; null = Atlas logo' })
@@ -110,7 +116,7 @@ class OrganisationFields {
   settings?: OperationalSettingsDto;
 }
 
-const LOOK = ['themedSignIn', 'brandColor', 'logoUrl'] as const;
+const LOOK = ['brandColor', 'logoUrl'] as const;
 export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
 /** How the app looks; it has its own permission. */
 export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}

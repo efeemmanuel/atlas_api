@@ -1,8 +1,8 @@
 /**
- * Command centre (signed in, under /api/v1). Needs "Fleet and drivers" or "Shipments" on. A business without vehicles of its own sees who carries its deliveries now.
- *   GET /fleet-map?branchId=   vehicles.view, or shipments.view without a fleet   every vehicle in your branches, where it was last seen and what it carries
+ * Live map (signed in, under /api/v1). Needs "Fleet and drivers" or "Shipments" on. A business without vehicles of its own sees who carries its deliveries now.
+ *   GET /fleet-map?branchId=   fleet.view, or shipments.view without a fleet   every vehicle in your branches, where it was last seen and what it carries
  *   GET /fleet-map/trips/:shipmentId   shipments.view   the goods on a picked vehicle, and the road it takes
- *   GET /fleet-map/trail?day=&branchId=   vehicles.view   where they went on one day (kept for 30 days)
+ *   GET /fleet-map/trail?day=&branchId=   fleet.view   where they went on one day (kept for 30 days)
  * Shipment and driver details are left out for people who can't see shipments or drivers.
  */
 import { Controller, Get, NotFoundException, Param, ParseUUIDPipe, Query } from '@nestjs/common';
@@ -24,7 +24,7 @@ export class TrailQuery extends FleetMapQuery {
   day: string;
 }
 
-@ApiTags('Command centre')
+@ApiTags('Live map')
 @ApiBearerAuth()
 @Controller('fleet-map')
 export class TrackingController {
@@ -38,8 +38,8 @@ export class TrackingController {
   @ApiOperation({ summary: 'Every vehicle, where it was last seen, and what it carries' })
   async map(@CurrentUser() user: AuthUser, @Query() query: FleetMapQuery) {
     const all = await this.access.getAccess(user.tenantId, user.userId);
-    const vehicles = await this.access.requireScope(user, 'vehicles.view');
-    return this.tracking.map(user.tenantId, { vehicles, shipments: all.get('shipments.view') ?? null, drivers: all.get('drivers.view') ?? null }, query.branchId);
+    const vehicles = await this.access.requireScope(user, 'fleet.view');
+    return this.tracking.map(user.tenantId, { vehicles, shipments: all.get('shipments.view') ?? null, drivers: all.get('fleet.view') ?? null }, query.branchId);
   }
 
   @Get('trips/:shipmentId')
@@ -52,10 +52,10 @@ export class TrackingController {
   }
 
   @Get('trail')
-  @RequirePermission('vehicles.view')
+  @RequirePermission('fleet.view')
   @ApiOperation({ summary: 'Where the vehicles went on one day, for the replay' })
   async trail(@CurrentUser() user: AuthUser, @Query() query: TrailQuery) {
-    const [scope, organisation] = await Promise.all([this.access.requireScope(user, 'vehicles.view'), this.settings.getOrganisation(user.tenantId)]);
+    const [scope, organisation] = await Promise.all([this.access.requireScope(user, 'fleet.view'), this.settings.getOrganisation(user.tenantId)]);
     return this.tracking.trail(user.tenantId, scope, query.day, organisation.timezone, query.branchId);
   }
 }

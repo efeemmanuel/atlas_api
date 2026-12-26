@@ -1,18 +1,18 @@
 /**
  * Roles and permissions routes (signed in, under /api/v1):
- *   GET    /permissions                               roles.view   grouped by area
- *   GET    /roles                                     roles.view
+ *   GET    /permissions                               employees.view   grouped by area
+ *   GET    /roles                                     employees.view
  *   POST   /roles                                     roles.manage
- *   GET    /roles/:id                                 roles.view
+ *   GET    /roles/:id                                 employees.view
  *   PATCH  /roles/:id                                 roles.manage
  *   DELETE /roles/:id                                 roles.manage
- *   GET    /employees/:id/roles                       roles.view
+ *   GET    /employees/:id/roles                       employees.view
  *   POST   /employees/:id/roles                       roles.manage  { roleId, scopeType, branchIds }
  *   PATCH  /employees/:id/roles/:assignmentId         roles.manage  change the branches
  *   DELETE /employees/:id/roles/:assignmentId         roles.manage
  *   GET    /auth/me/permissions, /auth/me/branches    anyone signed in
  */
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -25,7 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from './access.service';
-import { AssignRoleDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
+import { AssignRoleDto, ChooseWaitingDto, CreateRoleDto, UpdateAssignmentDto, UpdateRoleDto } from './dto/access.dto';
 import { RequirePermission } from './require-permission.decorator';
 
 @ApiTags('Roles and permissions')
@@ -48,14 +48,14 @@ export class AccessController {
   }
 
   @Get('permissions')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'Every permission, grouped by area' })
   permissions() {
     return this.access.listPermissions();
   }
 
   @Get('roles')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'Roles with how many employees have each' })
   listRoles(@CurrentUser() user: AuthUser) {
     return this.access.listRoles(user.tenantId);
@@ -71,7 +71,7 @@ export class AccessController {
   }
 
   @Get('roles/:id')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: 'One role with its permissions' })
   @ApiNotFoundResponse({ description: 'ROLE_NOT_FOUND' })
   getRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -86,8 +86,17 @@ export class AccessController {
     return this.access.updateRole(user, id, dto);
   }
 
+  @Post('roles/:id/waiting')
+  @RequirePermission('roles.manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'A role had part of permissions that were joined: choose which of them it gets. What is not named stays off.' })
+  @ApiConflictResponse({ description: 'NOTHING_TO_CHOOSE' })
+  chooseWaiting(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChooseWaitingDto) {
+    return this.access.chooseWaiting(user, id, dto.give);
+  }
+
   @Delete('roles/:id')
-  @RequirePermission('roles.delete')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Delete a role nobody has' })
   @ApiUnprocessableEntityResponse({ description: 'ROLE_IN_USE or ROLE_IS_SYSTEM' })
   deleteRole(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -95,14 +104,14 @@ export class AccessController {
   }
 
   @Get('employees/:id/roles')
-  @RequirePermission('roles.view')
+  @RequirePermission('employees.view')
   @ApiOperation({ summary: "An employee's roles and their branches" })
   listAssignments(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.access.listAssignments(user.tenantId, id);
   }
 
   @Post('employees/:id/roles')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Give an employee a role, for all branches or some' })
   @ApiConflictResponse({ description: 'ROLE_ALREADY_ASSIGNED' })
   @ApiBadRequestResponse({ description: 'SCOPE_BRANCHES_REQUIRED' })
@@ -111,7 +120,7 @@ export class AccessController {
   }
 
   @Patch('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Change which branches a role covers for this employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   updateAssignment(
@@ -124,7 +133,7 @@ export class AccessController {
   }
 
   @Delete('employees/:id/roles/:assignmentId')
-  @RequirePermission('roles.assign')
+  @RequirePermission('roles.manage')
   @ApiOperation({ summary: 'Take a role away from an employee' })
   @ApiUnprocessableEntityResponse({ description: 'LAST_ADMIN' })
   removeAssignment(

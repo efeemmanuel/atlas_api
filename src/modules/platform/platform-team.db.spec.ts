@@ -151,7 +151,7 @@ describe('Platform team and roles', () => {
     expect(looks).toContain('shipments.view');
     expect(looks.filter((k) => !k.endsWith('.view'))).toEqual([]);
     const works = await keys(await join('Onboarding'));
-    expect(works).toContain('partners.create');
+    expect(works).toContain('partners.manage');
     expect(works.filter((k) => k.startsWith('support.'))).toEqual([]); // can't speak for Atlas
     // Private details and files are never part of "make changes": each is given on its own.
     expect([...looks, ...works].filter((k) => k.startsWith('private.') || k.endsWith('.export'))).toEqual([]);

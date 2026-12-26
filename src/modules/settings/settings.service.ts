@@ -19,6 +19,7 @@ import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
 import { checkRate } from '../rider-pay/rider-pay.errors';
+import { cashStillOpen } from '../cash/still-open';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
@@ -90,6 +91,15 @@ export class SettingsService {
 
     if (settings?.riderPay || settings?.riderPayValue !== undefined) checkRate(updated.settings.riderPay ?? 'none', updated.settings.riderPayValue ?? 0);
 
+    if (updated.settings.cashAtDoor === false && settings) {
+      if (settings.cashAtDoor === false && current.settings.cashAtDoor !== false) {
+        const open = await cashStillOpen(this.dataSource, user.tenantId);
+        if (open.length) throw SettingsErrors.cashOpen(open);
+      }
+      // Nobody pays at the door any more, so a new delivery can't start with that either.
+      if (['receiver', 'goods'].includes(updated.settings.feeFrom)) updated.settings.feeFrom = 'client';
+    }
+
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
     const saved = await this.orgSettings.save(updated);
     await this.audit.record({
@@ -141,25 +151,21 @@ export class SettingsService {
 
   // ----------------------------------------------------------------- helpers
 
-  async slugOf(tenantId: string): Promise<string | null> {
-    const [t] = await this.dataSource.query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId]);
-    return t?.slug ?? null;
-  }
-
-  /**
-   * What a sign-in page may show before anybody signs in: only when the business switched it on, and only its name and
-   * look (nothing private). By the business's link name, or by its id (an invitation).
-   */
+  /** What the sign-in page shows of a business before anybody signs in: its name, logo and colour, nothing private. By its link name, or by its id (an invitation). */
   async signInLook(by: { slug?: string; tenantId?: string }) {
-    const rows = await this.dataSource.query(
-      `SELECT t.name, t.slug, s.trading_name, s.legal_name, s.brand_color, s.logo_url, s.themed_sign_in
+    const [r] = await this.dataSource.query(
+      `SELECT coalesce(s.trading_name, s.legal_name, t.name) AS name, t.slug, s.brand_color AS "brandColor", s.logo_url AS "logoUrl"
          FROM tenants t JOIN organisation_settings s ON s.tenant_id = t.id
         WHERE t.status = 'active' AND (t.slug = $1 OR t.id::text = $2)`,
       [by.slug ?? null, by.tenantId ?? null],
     );
-    const r = rows[0];
-    if (!r || !r.themed_sign_in) return { themed: false as const };
-    return { themed: true as const, name: r.trading_name ?? r.legal_name ?? r.name, slug: r.slug, brandColor: r.brand_color, logoUrl: r.logo_url };
+    return (r ?? null) as { name: string; slug: string; brandColor: string | null; logoUrl: string | null } | null;
+  }
+
+  /** The end of the business's own sign-in address (/login?b=...). */
+  async slugOf(tenantId: string): Promise<string | null> {
+    const [t] = await this.dataSource.query(`SELECT slug FROM tenants WHERE id = $1`, [tenantId]);
+    return t?.slug ?? null;
   }
 
   private defaultsFor(tenantId: string, countryCode: string, tradingName: string): Partial<OrganisationSettings> {

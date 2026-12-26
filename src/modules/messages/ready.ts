@@ -2,8 +2,8 @@
 import type { MessageTo } from './message.entity';
 
 export const READY_FIELDS: { key: string; label: string; sample: string }[] = [
-  { key: 'customer', label: 'Name of the client or receiver', sample: 'Kemi Stores' },
-  { key: 'number', label: 'Delivery number', sample: 'SHP-00045' },
+  { key: 'customer', label: 'Name of the client', sample: 'Kemi Stores' },
+  { key: 'number', label: 'Delivery number', sample: 'DEL-00045' },
   { key: 'arrives', label: 'When it arrives, if known', sample: 'about 2:30 pm' },
   { key: 'vehicle', label: 'Plate of the vehicle', sample: 'KJA-482XB' },
   { key: 'driver', label: "Rider's first name", sample: 'Musa' },
@@ -14,8 +14,8 @@ export const READY_FIELDS: { key: string; label: string; sample: string }[] = [
 
 export const READY: { key: string; audience: MessageTo; name: string; text: string }[] = [
   { key: 'late', audience: 'customer', name: 'Running late', text: 'Your delivery is running late. Sorry about that.{{#arrives}} We now expect it {{arrives}}.{{/arrives}}' },
-  { key: 'soon', audience: 'customer', name: 'Arriving soon', text: 'Your delivery is on its way{{#arrives}} and should arrive {{arrives}}{{/arrives}}. Please have someone ready to receive it.' },
-  { key: 'here', audience: 'customer', name: 'The rider is there', text: 'The rider is at your place and is waiting to deliver. Please send someone to receive it.' },
+  { key: 'soon', audience: 'customer', name: 'Arriving soon', text: 'Your delivery is on its way{{#arrives}} and should arrive {{arrives}}{{/arrives}}. Please make sure somebody is there to receive it.' },
+  { key: 'here', audience: 'customer', name: 'The rider is there', text: 'The rider is at the address and is waiting to deliver. Please ask your customer to come and receive it.' },
   { key: 'trouble', audience: 'customer', name: 'Problem on the road', text: 'The vehicle with your delivery has a problem on the road. We are working on it and will tell you the new time.' },
   { key: 'call', audience: 'customer', name: 'Please call us', text: 'We need to speak with you about your delivery. Please call us{{#businessPhone}} on {{businessPhone}}{{/businessPhone}}.' },
   { key: 'check', audience: 'team', name: 'Check on this vehicle', text: 'Please check on {{vehicle}}. Call the rider{{#driver}}, {{driver}},{{/driver}} and tell me what you find.' },

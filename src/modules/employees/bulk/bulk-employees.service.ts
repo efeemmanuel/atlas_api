@@ -57,7 +57,7 @@ export class BulkEmployeesService implements OnModuleInit {
   async upload(user: AuthUser, file: UploadedSheet | undefined): Promise<BulkJob> {
     const rows = await this.bulk.readSheet(file, TEMPLATE_COLUMNS, REQUIRED_COLUMNS);
     const branchCodes = await this.branchCodes(user.tenantId);
-    const mayGiveRoles = (await this.access.getAccess(user.tenantId, user.userId)).has('roles.assign');
+    const mayGiveRoles = (await this.access.getAccess(user.tenantId, user.userId)).has('roles.manage');
     const seenEmails = new Set<string>();
     const checked: CheckedRow[] = [];
     for (const [i, data] of rows.entries()) {

@@ -64,7 +64,6 @@ src/
 
 | Method | Route | Access |
 |---|---|---|
-| POST | /register | public |
 | POST | /login | public, 5/min per IP |
 | POST | /refresh | public (refresh token) |
 | POST | /logout | signed in |

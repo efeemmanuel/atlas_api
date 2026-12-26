@@ -143,7 +143,7 @@ export class SendsService {
   }
   private async branches(w: Whose): Promise<string[] | null> {
     if (w.atlas) return null;
-    const scope: BranchScope = await this.access.requireScope(w.user, 'templates.send');
+    const scope: BranchScope = await this.access.requireScope(w.user, 'settings.manage');
     return scope === 'all' ? null : [...scope];
   }
 }

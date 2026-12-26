@@ -118,7 +118,7 @@ export class AssistantService {
         }
       }
       if (!answer && !found.length) {
-        const number = /\bSHP-?0*(\d+)/i.exec(question)?.[1], close = ours.find((r) => r.hear.test(question));
+        const number = /\b(?:DEL|SHP)-?0*(\d+)/i.exec(question)?.[1], close = ours.find((r) => r.hear.test(question));
         if (number && names.includes('who_has')) found.push(await this.lookups.run(a, 'who_has', { number }), await this.lookups.run(a, 'list', { find: number.padStart(5, '0') }));
         else if (close) await look(close);
         note = found.length ? `${problem} ${number ? 'This is what Atlas has on it.' : `The closest Atlas can answer by itself: "${close!.text}"`}` : `${problem} Try one of the ready questions.`;
@@ -126,7 +126,7 @@ export class AssistantService {
     }
 
     const saved = await this.questions.save(this.questions.create({
-      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.riders').sort(), provider: answer && live ? labelOf(live) : null,
+      tenantId: user.tenantId, userId: user.userId, chatId: said.length ? dto.chatId! : randomUUID(), question, answer, note, found, rights: [...a.access.keys()].filter((k) => k.startsWith('private.') || k.endsWith('.view') || k === 'cash.payout').sort(), provider: answer && live ? labelOf(live) : null,
     }));
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'assistant.asked', entityType: 'assistant_question', entityId: saved.id, details: {} });
     return view(saved);

@@ -92,11 +92,11 @@ describe('Dashboard and reports (real database)', () => {
 
   it('tells a new business what to do first, and stays quiet once it is going', async () => {
     const start = async (t: string, ...may: string[]) => (await dashboard.get(t, ADA, 'all', {}, (k) => may.includes(k)) as any).start;
-    const N = '00000000-0000-4000-8000-0000000000a9', all = ['vehicles.manage', 'drivers.manage', 'partners.create', 'employees.invite', 'shipments.manage'];
+    const N = '00000000-0000-4000-8000-0000000000a9', all = ['fleet.manage', 'partners.manage', 'shipments.manage'];
     await db.getRepository(Partner).save({ tenantId: N, code: 'CUS-1', name: 'Ngozi Shoes' } as any);
-    expect(await start(N, ...all)).toEqual(['vehicle', 'driver', 'client', 'people', 'delivery'].map((key) => ({ key, done: key === 'client' })));
+    expect(await start(N, ...all)).toEqual(['vehicle', 'driver', 'client', 'delivery'].map((key) => ({ key, done: key === 'client' })));
     expect((await start(N, 'shipments.manage')).map((x: any) => x.key)).toEqual(['delivery']); // only what they may do
-    expect(await start(N, 'employees.invite')).toBeNull();
+    expect(await start(N, 'partners.manage')).toBeNull();
     expect(await start(T, ...all)).toBeNull(); // has deliveries
   });
 

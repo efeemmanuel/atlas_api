@@ -1,5 +1,5 @@
 /**
- * MessagesService: a person writes to a customer (WhatsApp, email or SMS) or to colleagues (behind their bell), mostly from the command center.
+ * MessagesService: a person writes to a client (WhatsApp, email or SMS) or to colleagues (behind their bell), mostly from the live map.
  *   compose     what the form needs: the ways that work for this customer, their deliveries, and the ready messages with everything filled in
  *   send        one customer, or up to twenty colleagues. A person is told at once when it didn't go.
  *   open        what a colleague was sent, with the trip as it was then. Needs no permission: it was sent to them.
@@ -11,6 +11,7 @@ import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
+import { TELLS_RECEIVERS } from '../delivery-updates/told-to';
 import { DeliveryUpdatesService } from '../delivery-updates/delivery-updates.service';
 import { IntegrationKind } from '../integrations/integration.entity';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -24,7 +25,7 @@ import { ReadyDto, SendMessageDto } from './messages.dto';
 import { MessageErrors } from './messages.errors';
 import { READY, READY_FIELDS } from './ready';
 
-interface Trip extends TripCard { id: string; branchId: string; customerId: string | null; receiver: string | null; receiverPhone: string | null; receiverEmail: string | null; business: string; businessPhone: string | null; timezone: string }
+interface Trip extends TripCard { id: string; branchId: string; customerId: string | null; receiver: string | null; receiverPhone: string | null; receiverEmail: string | null; tellsReceivers: boolean; business: string; businessPhone: string | null; timezone: string }
 interface Customer { id: string; name: string; phone: string | null; email: string | null; updatesBy: UpdatesBy | 'none' | null }
 const KIND: Record<UpdatesBy, IntegrationKind> = { whatsapp: IntegrationKind.WHATSAPP, email: IntegrationKind.EMAIL, sms: IntegrationKind.SMS };
 const like = (q = '') => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -66,14 +67,16 @@ export class MessagesService {
     const customer = id ? await this.customer(user.tenantId, id, scope, trip) : null;
     const refused = customer?.updatesBy === 'none';
     const reach = this.reach(customer, trip);
+    // No client on it: the receiver, but only when this business tells receivers itself.
+    const nobody = !customer && !trip?.tellsReceivers;
     const ways = await Promise.all((['whatsapp', 'email', 'sms'] as const).map(async (channel) => {
       const sentTo = channel === 'email' ? reach.email : reach.phone;
       const connected = !!(await this.integrations.resolve(user.tenantId, KIND[channel]));
-      const why = !connected ? 'Not connected yet' : !sentTo ? (channel === 'email' ? 'No email address' : 'No phone number') : channel === 'whatsapp' && !trip ? 'Only for a delivery' : null;
+      const why = nobody ? 'No client on this delivery' : !connected ? 'Not connected yet' : !sentTo ? (channel === 'email' ? 'No email address' : 'No phone number') : channel === 'whatsapp' && !trip ? 'Only for a delivery' : null;
       return { channel, sentTo, why };
     }));
     return {
-      customer: customer ? { id: customer.id, name: customer.name, refused } : trip ? { id: null, name: trip.receiver ?? 'The receiver', refused: false } : null,
+      customer: customer ? { id: customer.id, name: customer.name, refused } : trip?.tellsReceivers ? { id: null, name: trip.receiver ?? 'The receiver', refused: false } : null,
       preferred: customer && !refused ? customer.updatesBy : null, ways, ready: filled, trip: trip && this.card(trip),
       deliveries: id ? await this.db.query(
         `SELECT s.id, s.number, s.status FROM shipments s
@@ -112,6 +115,7 @@ export class MessagesService {
     const id = dto.customerId ?? trip?.customerId ?? null;
     if (!id && !trip) throw MessageErrors.noOne();
     const customer = id ? await this.customer(user.tenantId, id, scope, trip) : null;
+    if (!customer && !trip!.tellsReceivers) throw MessageErrors.noClient();
     if (trip && customer && trip.customerId !== customer.id) throw MessageErrors.notTheirs();
     const name = customer?.name ?? trip!.receiver ?? 'there';
     if (customer?.updatesBy === 'none') throw MessageErrors.refused(name);
@@ -124,7 +128,7 @@ export class MessagesService {
     // Without a customer record the delivery stands in for the person.
     const personId = customer?.id ?? trip!.id;
     await this.notTwice(user.tenantId, personId, text);
-    const link = trip ? (await this.updates.link(user, trip.id, scope)).url : null;
+    const link = trip ? await this.updates.address(user.tenantId, trip.id, customer ? 'client' : 'receiver') : null;
     const repo = this.db.getRepository(SentMessage);
     // Written down first: after a crash it says "sending", and nobody gets it twice.
     const row = await repo.save({ tenantId: user.tenantId, shipmentId: trip?.id ?? null, audience: 'customer' as const, personId, name, channel, sentTo: to, text, trip: null, status: 'sending' as const, problem: null, sentBy: user.userId });
@@ -228,7 +232,8 @@ export class MessagesService {
 
   private card = ({ number, status, vehicle, driver, customer, destination, goods, arrivesAt, dueBy, position }: Trip): TripCard => ({ number, status, vehicle, driver, customer, destination, goods, arrivesAt, dueBy, position });
 
-  private reach = (c: Customer | null, t: Trip | null) => ({ phone: t?.receiverPhone ?? c?.phone ?? null, email: t?.receiverEmail ?? c?.email ?? null });
+  /** The client's own number and email, never their customer's. */
+  private reach = (c: Customer | null, t: Trip | null) => (c ? { phone: c.phone, email: c.email } : { phone: t?.receiverPhone ?? null, email: t?.receiverEmail ?? null });
 
   private async customer(tenantId: string, id: string, scope: BranchScope, trip: Trip | null): Promise<Customer> {
     const [c] = await this.db.query(`SELECT id, name, phone, email, updates_by AS "updatesBy", branch_id AS "branchId" FROM partners WHERE tenant_id = $1 AND id = $2`, [tenantId, id]);
@@ -244,7 +249,7 @@ export class MessagesService {
               nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination, a.arrives_at AS "arrivesAt",
               coalesce((SELECT json_agg(x.description ORDER BY x.line_number) FROM shipment_lines x WHERE x.shipment_id = s.id AND x.tenant_id = $1), '[]') AS goods,
               (SELECT json_build_object('latitude', q.latitude::float, 'longitude', q.longitude::float, 'seenAt', q.seen_at) FROM vehicle_positions q WHERE q.tenant_id = $1 AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at ORDER BY q.seen_at DESC LIMIT 1) AS position,
-              o.trading_name AS business, o.contact_phone AS "businessPhone", o.timezone
+              o.trading_name AS business, o.contact_phone AS "businessPhone", o.timezone, ${TELLS_RECEIVERS} AS "tellsReceivers"
          FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
          LEFT JOIN partners c ON c.id = s.customer_partner_id AND c.tenant_id = $1
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1

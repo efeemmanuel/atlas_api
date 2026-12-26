@@ -5,12 +5,13 @@
  *   POST  /cash/handovers, /handovers/:id/cancel, /handovers/:id/brought                                          cash.receive
  *   POST  /cash/handovers/:id/confirm, /collections/:id/arrived                                                   cash.confirm
  *   POST  /cash/payouts                                                                                           cash.payout
- *   POST  /cash/handovers/:id/let-off, /collections/:id/correct, /payouts/:id/reverse                             cash.forgive
+ *   POST  /cash/handovers/:id/let-off, /collections/:id/correct, /payouts/:id/reverse                             money.correct
  */
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { ArrivedDto, CashReasonDto, CashSummaryQuery, ConfirmCashDto, CorrectDto, GiveInDto, ListCashHandoversQuery, ListCollectionsQuery, ListHoldersQuery, ListPayoutsQuery, PayoutDto, SettleShortDto } from './cash.dto';
 import { CashService } from './cash.service';
@@ -20,6 +21,7 @@ const Id = () => Param('id', ParseUUIDPipe);
 
 @ApiTags('Cash on delivery')
 @ApiBearerAuth()
+@NeedsSwitch('cashAtDoor')
 @Controller('cash')
 export class CashController {
   constructor(private readonly cash: CashService, private readonly access: AccessService) {}
@@ -61,21 +63,21 @@ export class CashController {
   @Post('handovers/:id/brought') @RequirePermission('cash.receive', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The driver brought what was missing, or a part of it. The owners are told' })
   async brought(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SettleShortDto) { return this.cash.settle(user, id, { ...dto, kind: 'paid' }, await this.scope(user, 'cash.receive')); }
 
-  @Post('handovers/:id/let-off') @RequirePermission('cash.forgive', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: "Don't ask for what is missing. The owners are told" })
+  @Post('handovers/:id/let-off') @RequirePermission('money.correct', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: "Don't ask for what is missing. The owners are told" })
   async letOff(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SettleShortDto) {
     if (!dto.note) throw new BadRequestException({ code: 'REASON_REQUIRED', message: 'Say why.' });
-    return this.cash.settle(user, id, { ...dto, kind: 'let_off' }, await this.scope(user, 'cash.forgive'));
+    return this.cash.settle(user, id, { ...dto, kind: 'let_off' }, await this.scope(user, 'money.correct'));
   }
 
   @Post('collections/:id/arrived') @RequirePermission('cash.confirm', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'A transfer was seen in the bank, or never came' })
   async arrived(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: ArrivedDto) { return this.cash.arrived(user, id, dto.arrived, await this.scope(user, 'cash.confirm')); }
 
-  @Post('collections/:id/correct') @RequirePermission('cash.forgive', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The amount was typed wrong at the door. The owners are told' })
-  async correct(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: CorrectDto) { return this.cash.correct(user, id, dto, await this.scope(user, 'cash.forgive')); }
+  @Post('collections/:id/correct') @RequirePermission('money.correct', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The amount was typed wrong at the door. The owners are told' })
+  async correct(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: CorrectDto) { return this.cash.correct(user, id, dto, await this.scope(user, 'money.correct')); }
 
   @Post('payouts') @RequirePermission('cash.payout', PRICES) @ApiOperation({ summary: 'Pay a client everything that is in the office for them' })
   async pay(@CurrentUser() user: AuthUser, @Body() dto: PayoutDto) { return this.cash.pay(user, dto, await this.scope(user, 'cash.payout')); }
 
-  @Post('payouts/:id/reverse') @RequirePermission('cash.forgive', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'It was recorded by mistake. The owners are told' })
-  async reverse(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: CashReasonDto) { return this.cash.reverse(user, id, dto.reason, await this.scope(user, 'cash.forgive')); }
+  @Post('payouts/:id/reverse') @RequirePermission('money.correct', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'It was recorded by mistake. The owners are told' })
+  async reverse(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: CashReasonDto) { return this.cash.reverse(user, id, dto.reason, await this.scope(user, 'money.correct')); }
 }

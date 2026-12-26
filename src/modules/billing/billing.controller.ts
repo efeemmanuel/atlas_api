@@ -9,9 +9,9 @@
  *   POST /platform/billing/payments/:id/reverse
  *
  *   For the business:
- *   GET  /billing            billing.view     its plan, next invoice, what it owes and how to pay
+ *   GET  /billing            billing.manage     its plan, next invoice, what it owes and how to pay
  *   GET  /billing/invoices, /billing/invoices/:id
- *   POST /billing/invoices/:id/notice         billing.pay    "we paid"
+ *   POST /billing/invoices/:id/notice         billing.manage    "we paid"
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -100,7 +100,7 @@ export class PlatformBillingController {
 
 @ApiTags('Billing')
 @ApiBearerAuth()
-@RequirePermission('billing.view')
+@RequirePermission('billing.manage')
 @Controller('billing')
 export class BillingController {
   constructor(private readonly billing: BillingService) {}
@@ -117,7 +117,7 @@ export class BillingController {
   get(@CurrentUser() user: AuthUser, @Id() id: string) {
     return this.billing.get(id, user.tenantId);
   }
-  @RequirePermission('billing.pay') @Post('invoices/:id/notice') @HttpCode(HttpStatus.OK)
+  @RequirePermission('billing.manage') @Post('invoices/:id/notice') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Tell Atlas you paid, so they look for the money' })
   notice(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: PaidNoticeDto) {
     return this.billing.notice(user, id, dto);

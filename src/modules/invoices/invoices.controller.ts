@@ -3,9 +3,9 @@
  *
  *   GET  /invoices, /invoices/summary, /invoices/to-invoice, /invoices/deliveries, /invoices/:id      invoices.view
  *   POST /invoices, /invoices/:id/share|send                                                             invoices.manage
- *   POST /invoices/:id/void                                                                              invoices.void
- *   GET  /customer-payments      invoices.view        POST /customer-payments      payments.record
- *   POST /customer-payments/:id/reverse               payments.reverse
+ *   POST /invoices/:id/void                                                                              money.correct
+ *   GET  /customer-payments      invoices.view        POST /customer-payments      invoices.manage
+ *   POST /customer-payments/:id/reverse               money.correct
  *   GET  /invoice-page/:token   no sign-in; the token is the key; rate-limited
  *   GET/PATCH /invoice-settings  invoices.view / settings.manage
  */
@@ -78,9 +78,9 @@ export class InvoicesController {
     return this.sending.send(user, id, dto.what, dto.by, await this.scope(user, 'invoices.manage'));
   }
 
-  @Post('invoices/:id/void') @RequirePermission('invoices.void', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Cancel an invoice nothing was paid on' })
+  @Post('invoices/:id/void') @RequirePermission('money.correct', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Cancel an invoice nothing was paid on' })
   async void(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto) {
-    return this.invoices.void(user, id, dto.reason, await this.scope(user, 'invoices.void'));
+    return this.invoices.void(user, id, dto.reason, await this.scope(user, 'money.correct'));
   }
 
   @Get('customer-payments') @RequirePermission('invoices.view', PRICES) @ApiOperation({ summary: 'Money that came in, newest first' })
@@ -88,18 +88,18 @@ export class InvoicesController {
     return this.invoices.payments(user.tenantId, q, await this.scope(user));
   }
 
-  @Post('customer-payments') @RequirePermission('payments.record', PRICES) @ApiOperation({ summary: 'Record money that came in; it pays the oldest invoices first' })
+  @Post('customer-payments') @RequirePermission('invoices.manage', PRICES) @ApiOperation({ summary: 'Record money that came in; it pays the oldest invoices first' })
   async pay(@CurrentUser() user: AuthUser, @Body() dto: RecordPaymentDto) {
-    const scope = await this.scope(user, 'payments.record');
+    const scope = await this.scope(user, 'invoices.manage');
     const payment = await this.invoices.pay(user, dto, scope);
     // The money is recorded by now: a receipt that doesn't go out must not look like it wasn't.
     const receipt = dto.invoiceId && dto.receiptBy?.length ? (await this.sending.send(user, dto.invoiceId, 'receipt', dto.receiptBy, scope).catch(() => null))?.results ?? [] : null;
     return { ...payment, receipt };
   }
 
-  @Post('customer-payments/:id/reverse') @RequirePermission('payments.reverse', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Take back a payment recorded by mistake. The owners are told' })
+  @Post('customer-payments/:id/reverse') @RequirePermission('money.correct', PRICES) @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Take back a payment recorded by mistake. The owners are told' })
   async reverse(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto) {
-    return this.invoices.reverse(user, id, dto.reason, await this.scope(user, 'payments.reverse'));
+    return this.invoices.reverse(user, id, dto.reason, await this.scope(user, 'money.correct'));
   }
 
   @Get('invoice-settings') @RequirePermission('settings.view') @ApiOperation({ summary: 'Tax, days to pay and bank details on invoices' })

@@ -26,14 +26,14 @@ export const DriverErrors = {
   notActive: (name: string, status: string, reason?: string | null) =>
     new UnprocessableEntityException({ code: 'DRIVER_NOT_ACTIVE', message: `${name} is ${status}${reason ? `: ${reason}` : ''}.` }),
 
-  onTrip: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_ON_TRIP', message: `${name} is on a trip.` }),
+  onTrip: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_ON_TRIP', message: `${name} is on the road.` }),
 
   offDuty: (name: string) => new UnprocessableEntityException({ code: 'DRIVER_OFF_DUTY', message: `${name} is off duty.` }),
 
   onTripManual: () =>
     new UnprocessableEntityException({
       code: 'DRIVER_ON_TRIP',
-      message: '"On trip" is set by deliveries. It can\'t be changed by hand.',
+      message: '"On the road" is set by deliveries. It can\'t be changed by hand.',
     }),
 
   suspensionReasonRequired: () =>

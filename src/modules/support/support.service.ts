@@ -1,7 +1,7 @@
 /**
  * SupportService: requests from businesses to the people who run Atlas, and the answers.
  *
- * Who sees what in a business: your own requests (support.use), or all of them (support.all).
+ * Who sees what in a business: your own requests, or all of them (billing.manage).
  * A platform admin sees every business's requests; inside a business they write as Atlas.
  * When Atlas replies, the person who asked also gets an email. A failed email never blocks the reply.
  */
@@ -15,6 +15,8 @@ import { SequencesService } from '../../common/sequences/sequences';
 import { AccessService } from '../access/access.service';
 import { MessagingService } from '../integrations/senders.service';
 import { CreateSupportRequestDto, ListSupportQuery, PlatformSupportQuery } from './dto/support.dto';
+import { platformAccess } from '../platform/platform-access';
+import { PlatformErrors } from '../platform/platform.errors';
 import { SupportErrors } from './support.errors';
 import { SupportMessage, SupportRead, SupportRequest, SupportSide, SupportStatus } from './support.entity';
 import { mail } from '../templates/mail';
@@ -41,6 +43,7 @@ export class SupportService {
   // ============================================================ in a business
 
   async list(user: AuthUser, q: ListSupportQuery) {
+    await this.assertMaySpeak(user);
     const params: unknown[] = [user.tenantId, user.userId];
     // Both parameters must appear in the WHERE: the count runs without the unread column.
     const where = ['r.tenant_id = $1', (await this.seesAll(user)) ? '$2::uuid IS NOT NULL' : 'r.created_by = $2', ...this.filters(q, params, 'r.subject')];
@@ -55,6 +58,7 @@ export class SupportService {
   }
 
   async create(user: AuthUser, dto: CreateSupportRequestDto) {
+    await this.assertMaySpeak(user);
     const side = this.side(user);
     const id = await this.db.transaction(async (m) => {
       const now = new Date();
@@ -133,8 +137,13 @@ export class SupportService {
 
   private side = (user: AuthUser) => (user.platform ? SupportSide.ATLAS : SupportSide.BUSINESS);
 
+  /** Whoever runs Atlas speaks as Atlas here, so inside a business too they need the permission to answer. */
+  private async assertMaySpeak(user: AuthUser) {
+    if (user.platform && !(await platformAccess(this.db.manager, user.userId))?.can.includes('support.reply')) throw PlatformErrors.notAllowed('support.reply');
+  }
+
   private async seesAll(user: AuthUser) {
-    return (await this.access.getAccess(user.tenantId, user.userId)).has('support.all');
+    return (await this.access.getAccess(user.tenantId, user.userId)).has('billing.manage');
   }
 
   private async find(id: string) {
@@ -144,6 +153,7 @@ export class SupportService {
   }
 
   private async mine(user: AuthUser, id: string) {
+    await this.assertMaySpeak(user);
     const r = await this.db.getRepository(SupportRequest).findOneBy({ id, tenantId: user.tenantId });
     if (!r || (r.createdBy !== user.userId && !(await this.seesAll(user)))) throw SupportErrors.notFound();
     return r;

@@ -2,14 +2,14 @@
  * Alert routes (signed in, under /api/v1). Every route needs the "Alerts" module on.
  * You see alerts for branches in your scope.
  *
- *   GET  /alerts?status=&rule=        alerts.view        (default: open + acknowledged)
- *   GET  /alerts/count                alerts.view        open count for the bell
- *   GET  /alerts/:id                  alerts.view        with history
- *   POST /alerts/:id/acknowledge      alerts.acknowledge
- *   POST /alerts/:id/close            alerts.acknowledge { note }
- *   POST /alerts/run-checks           alerts.configure   run all checks now (they also run hourly)
- *   GET  /alert-rules                 alerts.view
- *   PATCH /alert-rules                alerts.configure   thresholds and on/off per rule
+ *   GET  /alerts?status=&rule=        shipments.view        (default: open + acknowledged)
+ *   GET  /alerts/count                shipments.view        open count for the bell
+ *   GET  /alerts/:id                  shipments.view        with history
+ *   POST /alerts/:id/acknowledge      shipments.dispatch
+ *   POST /alerts/:id/close            shipments.dispatch { note }
+ *   POST /alerts/run-checks           settings.manage   run all checks now (they also run hourly)
+ *   GET  /alert-rules                 shipments.view
+ *   PATCH /alert-rules                settings.manage   thresholds and on/off per rule
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -30,35 +30,35 @@ export class AlertsController {
   ) {}
 
   @Get('alert-rules')
-  @RequirePermission('alerts.view')
+  @RequirePermission('shipments.view')
   @ApiOperation({ summary: 'Alert rules and thresholds' })
   rules(@CurrentUser() user: AuthUser) {
     return this.alerts.getRules(user.tenantId);
   }
 
   @Patch('alert-rules')
-  @RequirePermission('alerts.configure')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Change thresholds or switch rules on/off (only the parts sent change)' })
   updateRules(@CurrentUser() user: AuthUser, @Body() dto: UpdateAlertRulesDto) {
     return this.alerts.updateRules(user, dto);
   }
 
   @Get('alerts')
-  @RequirePermission('alerts.view')
+  @RequirePermission('shipments.view')
   @ApiOperation({ summary: 'Alerts in your branches, newest first' })
   async list(@CurrentUser() user: AuthUser, @Query() q: ListAlertsQuery) {
-    return this.alerts.list(user.tenantId, q, await this.access.requireScope(user, 'alerts.view'));
+    return this.alerts.list(user.tenantId, q, await this.access.requireScope(user, 'shipments.view'));
   }
 
   @Get('alerts/count')
-  @RequirePermission('alerts.view')
+  @RequirePermission('shipments.view')
   @ApiOperation({ summary: 'Open alerts count (for the bell)' })
   async count(@CurrentUser() user: AuthUser) {
-    return this.alerts.count(user.tenantId, await this.access.requireScope(user, 'alerts.view'));
+    return this.alerts.count(user.tenantId, await this.access.requireScope(user, 'shipments.view'));
   }
 
   @Post('alerts/run-checks')
-  @RequirePermission('alerts.configure')
+  @RequirePermission('settings.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Run all alert checks now' })
   runChecks(@CurrentUser() user: AuthUser) {
@@ -66,23 +66,23 @@ export class AlertsController {
   }
 
   @Get('alerts/:id')
-  @RequirePermission('alerts.view')
+  @RequirePermission('shipments.view')
   async get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.alerts.get(user.tenantId, id, await this.access.requireScope(user, 'alerts.view'));
+    return this.alerts.get(user.tenantId, id, await this.access.requireScope(user, 'shipments.view'));
   }
 
   @Post('alerts/:id/acknowledge')
-  @RequirePermission('alerts.acknowledge')
+  @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
   async acknowledge(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.alerts.acknowledge(user, id, await this.access.requireScope(user, 'alerts.acknowledge'));
+    return this.alerts.acknowledge(user, id, await this.access.requireScope(user, 'shipments.dispatch'));
   }
 
   @Post('alerts/:id/close')
-  @RequirePermission('alerts.acknowledge')
+  @RequirePermission('shipments.dispatch')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Close with a note (history is kept)' })
   async close(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CloseAlertDto) {
-    return this.alerts.close(user, id, dto.note, await this.access.requireScope(user, 'alerts.acknowledge'));
+    return this.alerts.close(user, id, dto.note, await this.access.requireScope(user, 'shipments.dispatch'));
   }
 }

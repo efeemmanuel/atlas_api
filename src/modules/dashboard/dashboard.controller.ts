@@ -3,7 +3,7 @@
  *
  *   GET /dashboard?branchId=&from=&to=                          dashboard.view
  *   GET /dashboard/trends?interval=day|week                     dashboard.view
- *   GET /reports/:name?branchId=&from=&to=&format=json|csv|xlsx reports.view   on-time, deliveries
+ *   GET /reports/:name?branchId=&from=&to=&format=json|csv|xlsx dashboard.view   on-time, deliveries
  */
 import { Controller, Get, Param, ParseEnumPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -73,7 +73,7 @@ export class DashboardController {
   }
 
   @Get('reports/:name')
-  @RequirePermission('reports.view')
+  @RequirePermission('dashboard.view')
   @ApiOperation({ summary: 'A report table as JSON, or a CSV / Excel download' })
   async report(
     @CurrentUser() user: AuthUser,
@@ -81,8 +81,8 @@ export class DashboardController {
     @Query() q: ReportQueryDto,
   ) {
     const format = q.format ?? ReportFormat.JSON;
-    if (format !== ReportFormat.JSON) await this.access.requireScope(user, 'reports.export');
-    const table = await this.reports.build(user.tenantId, await this.access.requireScope(user, 'reports.view'), name, q);
+    if (format !== ReportFormat.JSON) await this.access.requireScope(user, 'lists.export');
+    const table = await this.reports.build(user.tenantId, await this.access.requireScope(user, 'dashboard.view'), name, q);
     if (format === ReportFormat.JSON) return table;
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'export.downloaded', entityType: 'export', details: { name: `${name} report`, rows: table.rows.length, format } });
     return download(await this.reports.file(table, format));

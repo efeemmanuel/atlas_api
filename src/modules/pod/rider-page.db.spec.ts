@@ -46,7 +46,7 @@ async function expectError(p: Promise<unknown>, code: string, message?: string) 
 
 describe("A rider's page, and a phone without network (real database)", () => {
   let db: DataSource, T: string, shipments: ShipmentsService, pod: PodService, pages: RiderPageService, musa: Driver, sani: Driver, plate: string;
-  const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS };
+  const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, tellReceivers: true };
   const later: any[] = [];
   let code = '';
   const user = () => ({ ...ada, tenantId: T });
@@ -165,7 +165,7 @@ describe("A rider's page, and a phone without network (real database)", () => {
     expect(Math.round((Date.now() - visits[0].at.getTime()) / 60_000)).toBe(60);
   });
 
-  it('after too many wrong codes the office gives new tries by sending the page again; a new address ends the old one', async () => {
+  it('after too many wrong codes neither the page sent again nor a new address gives new tries; a new address ends the old one', async () => {
     const s = await give(musa), token = await tokenOf(musa), key = `${token}.${s.id}`;
     await pod.sendCode(key);
     const wrong = code === '0000' ? '1111' : '0000';
@@ -176,7 +176,9 @@ describe("A rider's page, and a phone without network (real database)", () => {
     const { url } = await pages.renew(user(), musa.id, 'all');
     await expectError(pod.receive(key, { code }), 'LINK_INVALID');
     await expectError(pages.page(token), 'LINK_INVALID');
-    expect(await pod.receive(`${url.split('/r/')[1]}.${s.id}`, { code })).toMatchObject({ delivered: true });
+    const again = `${url.split('/r/')[1]}.${s.id}`;
+    await expectError(pod.receive(again, { code }), 'CODE_ATTEMPTS_EXCEEDED');
+    expect(await pod.receive(again, { noCode: 'Too many wrong codes', photo: PHOTO, latitude: 6.6, longitude: 3.35 })).toMatchObject({ delivered: true, proof: 'photo' });
     await expectError(pages.link(user(), musa.id, []), 'DRIVER_NOT_FOUND');
   });
 });

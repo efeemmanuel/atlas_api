@@ -1,7 +1,7 @@
 /**
  * DashboardService (F30): one call, every card, straight from stored data.
  *
- *   - Only the branches in the user's reports.view scope (or the one branch asked for).
+ *   - Only the branches in the user's dashboard.view scope (or the one branch asked for).
  *   - "Period" figures (deliveries, on-time) use from–to; "now" figures (active
  *     deliveries, fleet, alerts) are the current state.
  *   - Each card carries `link`: the existing list route with filters, for click-through.
@@ -78,10 +78,9 @@ export class DashboardService {
   /** What a new business still has to do, in order: only what this person may do. Null once there is a first delivery, so nobody who is up and running sees it. */
   private async start(tenantId: string, can: (key: string) => boolean) {
     const steps: [key: string, permission: string, done: string][] = [
-      ['vehicle', 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
-      ['driver', 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
-      ['client', 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1'],
-      ['people', 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
+      ['vehicle', 'fleet.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
+      ['driver', 'fleet.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
+      ['client', 'partners.manage', 'SELECT 1 FROM partners WHERE tenant_id = $1'],
       ['delivery', 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
     ];
     if (!can('shipments.manage')) return null;

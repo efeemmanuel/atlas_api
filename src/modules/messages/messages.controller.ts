@@ -1,5 +1,5 @@
 /**
- * Messages people write from the command center (signed in, under /api/v1; "Shipments" on).
+ * Messages people write from the live map (signed in, under /api/v1; "Shipments" on).
  *   GET  /messages/people, /customers   messages.send     who it can go to
  *   GET  /messages/compose              messages.send     ways, deliveries, and the ready messages filled in
  *   POST /messages                      messages.send
@@ -23,17 +23,17 @@ import { MessagesService } from './messages.service';
 export class MessagesController {
   constructor(private readonly messages: MessagesService, private readonly access: AccessService) {}
 
-  @Get('people') @RequirePermission('messages.send')
+  @Get('people') @RequirePermission('shipments.dispatch')
   people(@CurrentUser() user: AuthUser, @Query() q: PeopleQuery) { return this.messages.people(user, q.q, q.limit); }
 
-  @Get('customers') @RequirePermission('messages.send')
-  async customers(@CurrentUser() user: AuthUser, @Query() q: PeopleQuery) { return this.messages.customers(user.tenantId, await this.access.requireScope(user, 'messages.send'), q.q, q.limit); }
+  @Get('customers') @RequirePermission('shipments.dispatch')
+  async customers(@CurrentUser() user: AuthUser, @Query() q: PeopleQuery) { return this.messages.customers(user.tenantId, await this.access.requireScope(user, 'shipments.dispatch'), q.q, q.limit); }
 
-  @Get('compose') @RequirePermission('messages.send') @ApiOperation({ summary: 'What the form needs: ways that work, deliveries, ready messages filled in' })
-  async compose(@CurrentUser() user: AuthUser, @Query() q: ComposeQuery) { return this.messages.compose(user, q.to, await this.access.requireScope(user, 'messages.send'), q.shipmentId, q.customerId); }
+  @Get('compose') @RequirePermission('shipments.dispatch') @ApiOperation({ summary: 'What the form needs: ways that work, deliveries, ready messages filled in' })
+  async compose(@CurrentUser() user: AuthUser, @Query() q: ComposeQuery) { return this.messages.compose(user, q.to, await this.access.requireScope(user, 'shipments.dispatch'), q.shipmentId, q.customerId); }
 
-  @Post() @HttpCode(HttpStatus.OK) @RequirePermission('messages.send') @Throttle({ default: { ttl: 60_000, limit: 20 } }) @ApiOperation({ summary: 'To one customer, or to colleagues' })
-  async send(@CurrentUser() user: AuthUser, @Body() dto: SendMessageDto) { return this.messages.send(user, dto, await this.access.requireScope(user, 'messages.send')); }
+  @Post() @HttpCode(HttpStatus.OK) @RequirePermission('shipments.dispatch') @Throttle({ default: { ttl: 60_000, limit: 20 } }) @ApiOperation({ summary: 'To one customer, or to colleagues' })
+  async send(@CurrentUser() user: AuthUser, @Body() dto: SendMessageDto) { return this.messages.send(user, dto, await this.access.requireScope(user, 'shipments.dispatch')); }
 
   @Get(':id') @ApiOperation({ summary: 'A message that was sent to you, or that you wrote' })
   open(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.messages.open(user, id); }
@@ -42,7 +42,8 @@ export class MessagesController {
   reply(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplyDto) { return this.messages.reply(user, id, dto.text); }
 }
 
-const Can = (key: string) => applyDecorators(RequirePermission(key), PlatformCan(key));
+/** For the Atlas team by their own permission; in a business, templates are part of its settings. */
+const Can = (key: string) => applyDecorators(RequirePermission(key.endsWith('.view') ? 'settings.view' : 'settings.manage'), PlatformCan(key));
 
 export abstract class ReadyRoutes {
   protected abstract readonly atlas: boolean;

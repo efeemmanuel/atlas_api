@@ -1,5 +1,5 @@
 /**
- * RoadViewsService: what the command center shows besides the map.
+ * RoadViewsService: what the live map shows besides the map.
  *   attention   everything that needs somebody, worst first
  *   ahead       deliveries due by today: which will be in time, which won't, and by when the others have to leave
  *   story       one trip from beginning to now: speed, stops, papers, messages
@@ -20,7 +20,7 @@ export interface Attention {
   /** Can be marked as handled. */
   eventId: string | null;
 }
-const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, never_came: 4, failed: 4, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
+const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, never_came: 4, failed: 4, no_code: 5, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
 const only = (scope: BranchScope, branchId?: string): string[] | null => (branchId ? (scope === 'all' || scope.includes(branchId) ? [branchId] : []) : scope === 'all' ? null : scope);
 /** Faster than this is a GPS that jumped, not a truck. */
 const NO_TRUCK_KMH = 160;
@@ -115,7 +115,7 @@ export class RoadViewsService {
         detail: [e.note, e.answer && `The rider said: ${REASON_WORDS[e.answer as Reason]}${e.answer_note ? `, "${e.answer_note}"` : ''}`].filter(Boolean).join('. ') || null,
         minutes: ['visit', 'stopped', 'off_route'].includes(e.kind) ? minutes([e]) : null, handled: e.handled_at ? { by: e.handledName ?? 'Somebody', note: e.handled_note } : null,
       })),
-      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? 'Message to the receiver' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
+      ...told.map((m) => ({ at: m.at, kind: 'message', title: m.audience === 'customer' ? m.who ? `Message to ${m.who}` : 'Message about the delivery' : `Message to ${m.who}`, detail: `${m.text}${m.status === 'failed' ? ' (It did not go.)' : ''}`, minutes: null, handled: null })),
     ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     return {
       number: s.number, leftAt: s.leftAt, deliveredAt: s.deliveredAt, ...speeds(trail, !['dispatched', 'in_transit'].includes(s.status)), kmDriven: Math.round(trail.reduce((n, p, i) => n + (i ? kmBetween(trail[i - 1].lat, trail[i - 1].lng, p.lat, p.lng) : 0), 0) * 10) / 10,

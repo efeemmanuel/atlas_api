@@ -26,7 +26,7 @@ describe('Messages (real database)', () => {
     await db.query(`DROP TABLE IF EXISTS users, platform_admins, organisation_settings, partners, orders, vehicles, drivers, locations, products CASCADE`);
     await db.query(`CREATE TABLE users (id uuid, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE platform_admins (id uuid, full_name text)`);
-    await db.query(`CREATE TABLE organisation_settings (tenant_id uuid, trading_name text, contact_phone text, contact_email text, logo_url text, brand_color text, timezone text)`);
+    await db.query(`CREATE TABLE organisation_settings (tenant_id uuid, trading_name text, contact_phone text, contact_email text, logo_url text, brand_color text, timezone text, settings jsonb)`);
     await db.query(`CREATE TABLE partners (id uuid, tenant_id uuid, name text, phone text, email text, updates_by text, branch_id uuid, is_customer boolean, status text)`);
     await db.query(`CREATE TABLE orders (id uuid, tenant_id uuid, customer_partner_id uuid)`);
     await db.query(`CREATE TABLE vehicles (id uuid, tenant_id uuid, registration_number text)`);
@@ -37,7 +37,7 @@ describe('Messages (real database)', () => {
     await db.query(`INSERT INTO organisation_settings VALUES ($1,'Chi Foods','+2348010000000',NULL,NULL,NULL,'Africa/Lagos')`, [T]);
     await db.query(`INSERT INTO partners VALUES ($1,$5,'Kemi Stores','+2348030000001','kemi@example.com',NULL,NULL,true,'active'), ($2,$5,'Bola Mart','+2348030000002',NULL,'sms',$7,true,'active'), ($3,$5,'Quiet Shop','+2348030000003',NULL,'none',NULL,true,'active'), ($4,$6,'Not ours','+2348030000004',NULL,NULL,NULL,true,'active')`, [KEMI, BOLA, QUIET, THEIRS, T, OTHER, ABJ]);
     messages = new MessagesService(db, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { resolve: async (_: string, k: string) => (k === 'sms' ? null : {}) } as any,
-      { tell: async (_: string, to: string[], w: any) => void told.push({ to, ...w }) } as any, { link: async () => ({ url: 'https://atlas.example.com/t/abc' }) } as any, { record: async () => undefined } as any);
+      { tell: async (_: string, to: string[], w: any) => void told.push({ to, ...w }) } as any, { address: async () => 'https://atlas.example.com/t/abc' } as any, { record: async () => undefined } as any);
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => { out.length = told.length = 0; fails = false; await db.query('TRUNCATE sent_messages, ready_messages, shipments, shipment_lines, shipment_arrivals'); });
@@ -68,6 +68,19 @@ describe('Messages (real database)', () => {
     expect(out[1].what).toContain('https://atlas.example.com/t/abc');
     expect(out[1].what).not.toContain('<b>late</b>');
     expect(await db.getRepository(SentMessage).findBy({ status: 'sent' })).toHaveLength(2);
+  });
+
+  it("writes to the client's own number, and to a receiver only when the business tells receivers", async () => {
+    const s = await load(KEMI, { receiverPhone: '+2348039990000' }), alone = await load(null, { receiverPhone: '+2348039990000' });
+    await messages.send(ada, { to: 'customer', shipmentId: s.id, channel: 'whatsapp', text: 'It is late' }, 'all');
+    expect(out[0].to).toBe('+2348030000001');
+    const write = () => messages.send(ada, { to: 'customer', shipmentId: alone.id, channel: 'whatsapp', text: 'It is late' }, 'all');
+    await refused(write(), 'NO_CLIENT');
+    expect((await messages.compose(ada, 'customer', 'all', alone.id)).ways![0].why).toBe('No client on this delivery');
+    await db.query(`UPDATE organisation_settings SET settings = '{"tellReceivers": true}'`);
+    await write();
+    expect(out[1].to).toBe('+2348039990000');
+    await db.query(`UPDATE organisation_settings SET settings = NULL`);
   });
 
   it('writes to a customer without a delivery: no empty button, and not by WhatsApp', async () => {

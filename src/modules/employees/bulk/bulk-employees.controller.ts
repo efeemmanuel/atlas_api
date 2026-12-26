@@ -1,5 +1,5 @@
 /**
- * Bulk employee routes (signed in, under /api/v1; needs employees.invite and employees.deactivate):
+ * Bulk employee routes (signed in, under /api/v1; needs employees.manage and employees.manage):
  *   GET  /employees/bulk/template?format=csv|xlsx   download the template
  *   POST /employees/bulk                            upload a file (field "file"); returns the job (preview ready)
  *   GET  /employees/bulk/:id                             status and counts
@@ -41,7 +41,7 @@ import { FileFormatParam as FileFormat, MAX_UPLOAD_BYTES, download } from '../..
 
 @ApiTags('Employees: bulk')
 @ApiBearerAuth()
-@RequirePermission('employees.import') // can invite and deactivate
+@RequirePermission('employees.manage') // can invite and deactivate
 @Controller()
 export class BulkEmployeesController {
   constructor(private readonly bulk: BulkEmployeesService) {}

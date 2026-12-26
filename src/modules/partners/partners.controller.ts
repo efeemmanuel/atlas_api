@@ -1,13 +1,13 @@
 /**
  * Client routes (signed in, under /api/v1).
  *   GET    /partners?status=&branchId=&q=   partners.view
- *   POST   /partners                              partners.create  can include addresses
+ *   POST   /partners                              partners.manage  can include addresses
  *   GET    /partners/:id                          partners.view    includes addresses
- *   PATCH  /partners/:id                          partners.edit
- *   POST   /partners/:id/activate | deactivate    partners.edit
- *   POST   /partners/:id/addresses                partners.edit
- *   PATCH  /partners/:id/addresses/:addressId     partners.edit
- *   DELETE /partners/:id/addresses/:addressId     partners.edit
+ *   PATCH  /partners/:id                          partners.manage
+ *   POST   /partners/:id/activate | deactivate    partners.manage
+ *   POST   /partners/:id/addresses                partners.manage
+ *   PATCH  /partners/:id/addresses/:addressId     partners.manage
+ *   DELETE /partners/:id/addresses/:addressId     partners.manage
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -41,7 +41,7 @@ export class PartnersController {
   }
 
   @Post()
-  @RequirePermission('partners.create')
+  @RequirePermission('partners.manage')
   @ApiOperation({ summary: 'Add a client (with addresses if you like)' })
   @ApiBadRequestResponse({ description: 'INVALID_PHONE or validation errors' })
   @ApiConflictResponse({ description: 'PARTNER_POSSIBLE_DUPLICATE: resend with confirmDuplicate: true to save anyway' })
@@ -58,7 +58,7 @@ export class PartnersController {
   }
 
   @Patch(':id')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.manage')
   @ApiOperation({ summary: 'Edit a partner. Send only the fields to change.' })
   @ApiConflictResponse({ description: 'PARTNER_POSSIBLE_DUPLICATE' })
   update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePartnerDto) {
@@ -66,7 +66,7 @@ export class PartnersController {
   }
 
   @Post(':id/activate')
-  @RequirePermission('partners.deactivate')
+  @RequirePermission('partners.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Activate a partner' })
   activate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -74,7 +74,7 @@ export class PartnersController {
   }
 
   @Post(':id/deactivate')
-  @RequirePermission('partners.deactivate')
+  @RequirePermission('partners.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Deactivate a partner: stays on past records, can't be used on new ones" })
   deactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -82,14 +82,14 @@ export class PartnersController {
   }
 
   @Post(':id/addresses')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.manage')
   @ApiOperation({ summary: 'Add a billing or delivery address' })
   addAddress(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateAddressDto) {
     return this.partners.addAddress(user, id, dto);
   }
 
   @Patch(':id/addresses/:addressId')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.manage')
   @ApiOperation({ summary: 'Edit an address, or make it the default' })
   @ApiNotFoundResponse({ description: 'ADDRESS_NOT_FOUND' })
   updateAddress(
@@ -102,7 +102,7 @@ export class PartnersController {
   }
 
   @Delete(':id/addresses/:addressId')
-  @RequirePermission('partners.edit')
+  @RequirePermission('partners.manage')
   @ApiOperation({ summary: 'Remove an address (past deliveries keep their own copy)' })
   removeAddress(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('addressId', ParseUUIDPipe) addressId: string) {
     return this.partners.removeAddress(user, id, addressId);

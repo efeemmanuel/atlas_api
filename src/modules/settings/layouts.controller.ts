@@ -3,8 +3,8 @@
  *   GET    /layouts/:screen            { mine, start }, each null until someone saves one
  *   PUT    /layouts/:screen            save my own
  *   DELETE /layouts/:screen            forget mine, back to the starting layout
- *   PUT    /layouts/:screen/start      appearance.manage   the layout everyone starts from
- *   DELETE /layouts/:screen/start      appearance.manage   back to the one Atlas comes with
+ *   PUT    /layouts/:screen/start      settings.manage   the layout everyone starts from
+ *   DELETE /layouts/:screen/start      settings.manage   back to the one Atlas comes with
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
@@ -66,7 +66,7 @@ export class LayoutsController {
   }
 
   @Put('start')
-  @RequirePermission('appearance.manage')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Set the layout everyone starts from' })
   saveStart(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam, @Body() dto: SaveLayoutDto) {
     return this.put(user.tenantId, user.tenantId, screen, dto);
@@ -74,7 +74,7 @@ export class LayoutsController {
 
   @Delete('start')
   @HttpCode(HttpStatus.OK)
-  @RequirePermission('appearance.manage')
+  @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Go back to the layout Atlas comes with' })
   resetStart(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam) {
     return this.remove(user.tenantId, user.tenantId, screen);

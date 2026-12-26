@@ -15,7 +15,7 @@ export class CreateRoleDto {
   @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
   description?: string;
 
-  @ApiProperty({ example: ['branches.view', 'employees.view'], description: 'See GET /permissions for the list.' })
+  @ApiProperty({ example: ['employees.view'], description: 'See GET /permissions for the list.' })
   @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
   permissions: string[];
 }
@@ -32,6 +32,12 @@ export class UpdateRoleDto {
   @ApiPropertyOptional({ description: 'Replaces the whole list.' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
   permissions?: string[];
+}
+
+export class ChooseWaitingDto {
+  @ApiProperty({ example: ['fleet.manage'], description: 'Out of what waits on the role (GET /roles, waiting). Empty: none of them.' })
+  @IsArray() @ArrayMaxSize(200) @IsString({ each: true })
+  give: string[];
 }
 
 export class AssignRoleDto {

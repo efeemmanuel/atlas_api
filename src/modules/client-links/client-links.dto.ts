@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { FEE_FROM, FeeFrom } from '../cash/cash.entity';
 import { CreateDeliveryDto } from '../shipments/dto/shipment.dto';
 
@@ -27,4 +27,19 @@ export class AcceptRequestsDto {
 }
 export class RefuseRequestDto {
   @ApiProperty() @Transform(trim) @IsString() @IsNotEmpty({ message: 'Say why, so the client knows.' }) @MaxLength(300) reason: string;
+}
+/** To sign in. */
+export class PhoneDto {
+  @ApiProperty({ example: '0803 123 4567' }) @Transform(trim) @IsString() @IsNotEmpty({ message: 'Enter your phone number.' }) @MaxLength(25) phone: string;
+}
+export class EnterDto {
+  @ApiProperty({ example: '482913' }) @Transform(trim) @Matches(/^\d{6}$/, { message: 'The code has 6 digits.' }) code: string;
+}
+export class ClientFileQuery {
+  @ApiPropertyOptional({ description: 'Left out: today' }) @IsOptional() @IsDateString({ strict: true }) from?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString({ strict: true }) to?: string;
+}
+export class DayParam {
+  @ApiProperty({ example: '2026-12-24' }) @IsDateString({ strict: true }) day: string;
+  @IsOptional() @IsString() token?: string;
 }

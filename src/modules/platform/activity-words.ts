@@ -10,6 +10,9 @@ const DID: Record<string, string> = {
   'platform.admin_reset': 'had their sign-in reset',
   'platform.refresh_token_reused': 'was signed out for safety: an old session was used again',
   'platform.tenant_created': 'brought in {biz}',
+  'platform.sign_up_approved': 'approved {biz}, which signed up by itself',
+  'platform.sign_up_declined': 'declined a company that signed up by itself',
+  'platform.sign_up_settings_changed': 'changed how companies sign up',
   'platform.setup_changed': 'changed what {biz} has',
   'platform.tenant_suspended': 'suspended {biz}',
   'platform.tenant_reactivated': 'reactivated {biz}',
@@ -58,6 +61,7 @@ const DID: Record<string, string> = {
   'road.handled': 'handled a problem on the road with {it}',
   'client_link.made': 'made the page of the client {it}',
   'client_link.renewed': 'gave the client {it} a new page address',
+  'client_link.signed_in': 'the client {it} signed in to their page',
   'client_link.closed': 'closed the page of the client {it}',
   'delivery_request.accepted': 'accepted a delivery {it} sent',
   'delivery_request.refused': 'refused a delivery {it} sent',
@@ -94,8 +98,10 @@ const DID: Record<string, string> = {
   'route.cancelled': 'cancelled the route {it}',
   'route.sent': 'sent out the route {it}',
   'shipment.delivered_without_code': 'marked {it} as delivered without the code',
+  'delivery_code.locked': 'typed 5 wrong codes for {it}, so the code no longer works',
   'rider_page.renewed': 'gave {it} a new address for their page',
   'assistant.asked': 'asked Atlas a question',
+  'shipment.client_told': 'sent the client of {it} their page',
   'shipment.receiver_told': 'sent the receiver of {it} their page',
   'shipment.receiver_said_came': 'got an answer of the receiver, if the rider came with {it}',
   'shipment.customer_answered': 'got an answer of the receiver about {it}',
@@ -131,7 +137,7 @@ export function sentence(action: string) {
 }
 
 
-/** For the business itself, after the person's name: 'created the shipment SHP-00012'. Never an email: that can be private. */
+/** For the business itself, after the person's name: 'created the shipment DEL-00012'. Never an email: that can be private. */
 export function didWhat(action: string, details: Record<string, unknown> | null, person: string | null, tenant: string) {
   const subject = ['name', 'number', 'code'].map((k) => details?.[k]).find((v) => typeof v === 'string' && v) as string | undefined;
   const it = subject ?? person ?? (action.startsWith('invitation.') ? 'somebody' : null);

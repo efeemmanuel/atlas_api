@@ -38,7 +38,7 @@ describe('Rented trucks and following a load (real database)', () => {
     await db.query(`CREATE TABLE branches (id uuid, tenant_id uuid, name text, address jsonb)`);
     await db.query(`CREATE TABLE users (id uuid PRIMARY KEY, tenant_id uuid, full_name text, status text)`);
     await db.query(`CREATE TABLE tenants (id uuid PRIMARY KEY, status text)`);
-    await db.query(`CREATE TABLE organisation_settings (tenant_id uuid PRIMARY KEY, settings jsonb)`);
+    await db.query(`CREATE TABLE organisation_settings (tenant_id uuid PRIMARY KEY, settings jsonb, timezone text DEFAULT 'Africa/Lagos')`);
     await db.query(`CREATE TABLE vehicles (id uuid, tenant_id uuid, type text, registration_number text)`);
     await db.query(`CREATE TABLE drivers (id uuid, tenant_id uuid, full_name text, phone text)`);
     await db.query(`CREATE TABLE roles (id uuid, is_system boolean)`);

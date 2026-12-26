@@ -32,10 +32,11 @@ describe('Support (real database)', () => {
     bisi = await user(eze.id, 'Bisi Adeyemi', 'bisi@eze.example.com');
     amaka = await user(eze.id, 'Amaka Eze', 'amaka@eze.example.com');
     other = await user(chi.id, 'Ada Obi', 'ada@chi.example.com');
-    const admin = await db.getRepository(PlatformAdmin).save({ email: 'efe@atlas.example.com', fullName: 'Efe Okoro', passwordHash: 'x' });
+    const role = await db.getRepository(PlatformRole).save({ name: 'Support', permissions: ['businesses.enter', 'support.view', 'support.reply'] });
+    const admin = await db.getRepository(PlatformAdmin).save({ email: 'efe@atlas.example.com', fullName: 'Efe Okoro', passwordHash: 'x', roleIds: [role.id] });
     efe = { userId: admin.id, tenantId: eze.id, email: admin.email, platform: true };
     const seesAll = [amaka.userId, other.userId, efe.userId];
-    const access = { getAccess: async (_t: string, id: string) => new Map([['support.use', 'all'], ...(seesAll.includes(id) ? [['support.all', 'all'] as const] : [])] as [string, 'all'][]) };
+    const access = { getAccess: async (_t: string, id: string) => new Map((seesAll.includes(id) ? [['billing.manage', 'all']] : []) as [string, 'all'][]) };
     support = new SupportService(
       db, access as any, new SequencesService(db),
       { emailLater: async (_t: string, to: string, subject: string, html: string) => (emails.push({ to, subject, html }), { sent: true }) } as any,
@@ -66,7 +67,7 @@ describe('Support (real database)', () => {
     expect(recorded).toEqual(['support.request_sent', 'support.replied', 'support.solved', 'support.replied']);
   });
 
-  it('people see their own, support.all sees the business, nobody sees another business', async () => {
+  it('people see their own, billing.manage sees the business, nobody sees another business', async () => {
     const mine = await support.create(amaka, { ...ask, subject: 'Add a second branch', kind: SupportKind.FEATURE });
     expect((await support.list(bisi, query())).total).toBe(1);
     expect((await support.list(amaka, query())).total).toBe(2);
@@ -85,6 +86,10 @@ describe('Support (real database)', () => {
     expect(started).toMatchObject({ status: 'answered', startedBy: 'atlas', createdByName: 'Efe Okoro' });
     expect((await support.unread(amaka, 8)).rows.map((r) => r.id)).toEqual([started.id]);
     expect((await support.unread(bisi, 8)).total).toBe(0);
+    // Somebody of Atlas who may only look around can't read or answer for Atlas.
+    const looker = await db.getRepository(PlatformAdmin).save({ email: 'sade@atlas.example.com', fullName: 'Sade Bello', passwordHash: 'x' });
+    const sade = { ...efe, userId: looker.id };
+    for (const no of [() => support.list(sade, query()), () => support.get(sade, started.id), () => support.reply(sade, started.id, 'Hello'), () => support.create(sade, ask)]) await expect(no()).rejects.toMatchObject({ status: 403 });
 
     const all = await support.listAll(Object.assign(new PlatformSupportQuery(), {}));
     expect(all.total).toBe(4);

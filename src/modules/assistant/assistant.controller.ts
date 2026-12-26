@@ -17,6 +17,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import type { UploadInput } from '../integrations/senders.service';
 import { AgreeDto, AgreeToolDto, AskDto, HelpfulDto, ReadDto } from './assistant.dto';
@@ -27,6 +28,7 @@ const AUDIO_MAX_BYTES = 8 * 1024 * 1024;
 
 @ApiTags('Ask Atlas')
 @ApiBearerAuth()
+@NeedsSwitch('askAtlas')
 @Controller('assistant')
 export class AssistantController {
   constructor(private readonly assistant: AssistantService, private readonly reading: ReadingService) {}

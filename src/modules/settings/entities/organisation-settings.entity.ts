@@ -51,13 +51,36 @@ export interface OperationalSettings {
   cashSecondCountFrom: number;
   /** A delivery is only closed with the code the receiver has. */
   deliveryCode: boolean;
-  /** Messages to customers about their deliveries: on or off, the ways (one or more), and when. */
+  /**
+   * Off: codes, updates and questions about a delivery go to the client, who tells their own customer. On: Atlas writes to the receiver itself.
+   * Whoever sends something about a delivery reads this (`toldTo` in delivery-updates/told-to.ts), never assumes it.
+   */
+  tellReceivers: boolean;
+  /** Messages about deliveries: on or off, the ways (one or more), and when. */
   customerUpdates: boolean;
   customerUpdatesBy: UpdateWay[];
   customerUpdatesWhen: UpdateMoment[];
   /** On the road they also hear where it is every so many minutes. 0 = off. */
   customerUpdatesEvery: number;
+  /** Clients have a page of their own, may send deliveries from it, and may pass on a page of one delivery to their customer. */
+  clientPages: boolean;
+  clientRequests: boolean;
+  customerLinks: boolean;
+  /** The rider takes a photo at every delivery, also with the code. */
+  photoAlways: boolean;
+  /** Money is collected at the door. Off only once everything is settled (cash/still-open.ts). */
+  cashAtDoor: boolean;
+  /** The page that closes the day. */
+  closeDay: boolean;
+  /** Ask Atlas, and the AI that reads messages and voice notes. */
+  askAtlas: boolean;
+  /** Atlas says who could best carry a delivery. */
+  suggestRiders: boolean;
 }
+
+/** Parts of Atlas a business can do without. `@NeedsSwitch` refuses their routes, and the web app leaves them out. */
+export const SWITCHES = ['clientPages', 'clientRequests', 'customerLinks', 'cashAtDoor', 'closeDay', 'askAtlas', 'suggestRiders'] as const;
+export type Switch = (typeof SWITCHES)[number];
 
 export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
@@ -81,16 +104,25 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   riderPayValue: 0,
   morningMessage: true,
   morningAt: 7,
-  eveningSummary: false,
+  eveningSummary: true,
   eveningAt: 19,
   teamSize: null,
   approvals: 'auto',
   cashSecondCountFrom: 0,
   deliveryCode: true,
-  customerUpdates: false,
+  tellReceivers: false,
+  customerUpdates: true,
   customerUpdatesBy: ['email'],
   customerUpdatesWhen: [...UPDATE_MOMENTS],
   customerUpdatesEvery: 0,
+  clientPages: true,
+  clientRequests: true,
+  customerLinks: true,
+  photoAlways: false,
+  cashAtDoor: true,
+  closeDay: true,
+  askAtlas: true,
+  suggestRiders: true,
 };
 
 @Entity('organisation_settings')
@@ -130,10 +162,6 @@ export class OrganisationSettings {
   /** Branding: logo image URL (e.g. from POST /files). Null = Atlas logo. */
   @Column({ name: 'logo_url', type: 'varchar', length: 500, nullable: true })
   logoUrl: string | null;
-
-  /** Appearance: sign-in, password and invitation pages show this business's look too (off = Atlas's own page). */
-  @Column({ name: 'themed_sign_in', default: false })
-  themedSignIn: boolean;
 
   @Column({ length: 5, default: 'en' })
   language: string;

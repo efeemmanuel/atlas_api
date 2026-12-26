@@ -9,8 +9,9 @@ import { ROAD_ENTITIES } from '../road/road.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
+import { CLIENT_LINK_ENTITIES } from '../client-links/client-link.entity';
 import { OrganisationSettings, UPDATE_MOMENTS } from '../settings/entities/organisation-settings.entity';
-import { FailedVisit, Shipment, ShipmentLine } from '../shipments/shipment.entity';
+import { FailedVisit, Shipment, ShipmentEvent, ShipmentLine } from '../shipments/shipment.entity';
 import { ArrivalsService } from '../tracking/arrivals.service';
 import { TrafficService } from '../tracking/traffic.service';
 import { Route } from '../routes/route.entity';
@@ -36,7 +37,7 @@ describe('Customer updates (real database)', () => {
   const say = (by: string) => async (_t: string, to: string, a: any, b?: any) => (refuse ? { sent: false, error: refuse, again: busy } : (out.push({ by, to, body: b ?? a }), { sent: true }));
   const user = () => ({ tenantId: T, userId: BRANCH, email: '' });
   const repo = (e: any) => db.getRepository<any>(e);
-  const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { customerUpdates: true, customerUpdatesBy: ['email'], ...s } });
+  const settings = (s: object, tenantId = T) => repo(OrganisationSettings).update(tenantId, { settings: { tellReceivers: true, customerUpdates: true, customerUpdatesBy: ['email'], ...s } });
 
   async function trip(extra: any = {}, seenMinutesAgo: number | null = 1) {
     const vehicle = await repo(Vehicle).save({ tenantId: T, branchId: BRANCH, code: `V-${++n}`, registrationNumber: `LSR-${n}-XA`, type: 'motorbike' });
@@ -48,7 +49,7 @@ describe('Customer updates (real database)', () => {
   const arrives = (s: Shipment, minutes: number) => repo(ShipmentArrival).save({ shipmentId: s.id, tenantId: T, arrivesAt: ago(-minutes), kmLeft: 5, trafficMinutes: 4, source: 'traffic', route: [[6.45, 3.39], [6.6, 3.35]], checkedAt: new Date() });
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_updates', [...ROAD_ENTITIES, Branch, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Partner, PlatformAdmin, OrganisationSettings, FailedVisit, Shipment, ShipmentLine, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
+    db = await openTestDb('atlas_test_updates', [...CLIENT_LINK_ENTITIES, ...ROAD_ENTITIES, Branch, ...MESSAGE_ENTITIES, Tenant, Route, User, Driver, Partner, PlatformAdmin, OrganisationSettings, FailedVisit, Shipment, ShipmentLine, ShipmentEvent, ShipmentArrival, VehiclePosition, VehicleTrail, Vehicle, CustomerMessage, TrackingLink]);
     for (const name of ['Bello Riders', 'Okoro Riders']) {
       const t = await repo(Tenant).save({ name, slug: name.toLowerCase().replace(' ', '-'), countryCode: 'NG', country: 'NG' });
       await repo(OrganisationSettings).save({ tenantId: t.id, tradingName: name, country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', language: 'en', settings: {} });
@@ -79,7 +80,7 @@ describe('Customer updates (real database)', () => {
   it('has the words ready for somebody who sends them from their own WhatsApp, and remembers who was told', async () => {
     const a = await trip({ receiverName: 'Kemi Ojo', receiverPhone: '+2348031112299', charge: 3000, feeFrom: 'receiver', collectGoods: 20000 }), b = await trip({ status: 'assigned', dispatchedAt: null }), later = await trip({ status: 'assigned', dispatchedAt: null, expectedDeliveryTo: '2099-01-01' });
     await trip({ status: 'draft', dispatchedAt: null });
-    const list = async (u: any = user(), scope: any = 'all') => (await updates.toTell(u, undefined, scope)).data as any[];
+    const list = async (u: any = user(), scope: any = 'all') => (await updates.toTell(u, undefined, scope)).data as any[]; // to receivers
     const [first, second, ...none] = await list();
     expect([first.id, second.id, none]).toEqual([a.id, b.id, []]);
     expect(first).toMatchObject({ told: false, phone: '+2348031112299' });
@@ -96,6 +97,85 @@ describe('Customer updates (real database)', () => {
     await repo(Partner).update(customer.id, { updatesBy: 'none' });
     expect(await list()).toEqual([]);
     expect((await updates.link(user(), later.id, 'all')).url).toMatch(/\/t\//);
+  });
+
+  describe('told to the client, who tells their own customer', () => {
+    beforeEach(() => settings({ tellReceivers: false }));
+
+    it('sends the code when it sets off, whatever is turned off, and keeps the code out of what the office reads', async () => {
+      await settings({ tellReceivers: false, customerUpdates: false });
+      const s = await trip({ receiverName: 'Kemi Ojo', receiverPhone: '+2348039990000', receiverEmail: 'kemi@example.com' });
+      expect(await updates.tellAll()).toBe(1);
+      const [m] = await messages(s), code = updates.code(s.id);
+      expect(m).toMatchObject({ moment: 'on_the_way', channel: 'email', sentTo: 'orders@mamangozi.example.com', status: 'sent' });
+      expect(m.text).toBe('It is on the way to Kemi Ojo.');
+      expect(out).toHaveLength(1);
+      expect(out[0].body).toContain(`Code for ${s.number}: ${code}, share it with your customer.`);
+      expect(out[0].body).toMatch(new RegExp(`/s/[\\w-]{32}/${s.id}`));
+      const log = await updates.log(T, s.id, 'all');
+      expect(log).toMatchObject({ to: 'client', codeGoes: true, automatic: false, phone: '+2348031112222' });
+      // As a number of its own: a phone number can hold the same four digits by chance.
+      expect(JSON.stringify(log)).not.toMatch(new RegExp(`(?<!\\d)${code}(?!\\d)`));
+      // Nothing else goes out while messages are off.
+      await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+      expect(await updates.tellAll()).toBe(0);
+    });
+
+    it('goes by SMS to a client without an email, never to the receiver, and to nobody without a client', async () => {
+      await repo(Partner).update(customer.id, { email: null });
+      const s = await trip({ receiverEmail: 'kemi@example.com', receiverPhone: '+2348039990000' });
+      const none = await trip({ customerPartnerId: null, receiverEmail: 'kemi@example.com' });
+      expect(await updates.tellAll()).toBe(1);
+      expect(out).toEqual([{ by: 'sms', to: '+2348031112222', body: expect.stringContaining(updates.code(s.id)) }]);
+      // The rest would each cost an SMS nobody asked for.
+      await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
+      expect(await updates.tellAll()).toBe(0);
+      expect(await messages(s)).toHaveLength(1);
+      expect(await updates.sendNow(user(), s.id, 'all')).toMatchObject({ sentTo: '+2348031112222' });
+      out.length = 0;
+      await expect(updates.sendNow(user(), none.id, 'all')).rejects.toMatchObject({ response: { code: 'NO_CLIENT' } });
+      await expect(updates.link(user(), none.id, 'all')).rejects.toMatchObject({ response: { code: 'NO_CLIENT' } });
+      await repo(Partner).update(customer.id, { email: 'orders@mamangozi.example.com' });
+    });
+
+    it('has one message for each client with all of today, and only for who may see money and phones', async () => {
+      const a = await trip(), b = await trip({ status: 'assigned', dispatchedAt: null });
+      const { to, data } = (await updates.toTell(user(), undefined, 'all')) as any;
+      expect(to).toBe('client');
+      expect(data).toMatchObject([{ id: customer.id, name: 'Mama Ngozi Stores', phone: '+2348031112222', told: false, deliveries: [{ id: a.id }, { id: b.id }] }]);
+      expect(data[0].words).toMatch(/^Hello Mama Ngozi Stores, Bello Riders is taking care of your 2 deliveries today\. Follow it here: https:\/\/atlas\.example\.com\/s\/[\w-]{32} The delivery code is on that page/);
+      await expect(updates.toTell({ ...user(), hidden: ['prices'] } as any, undefined, 'all')).rejects.toMatchObject({ response: { code: 'PAGE_NOT_YOURS_TO_SEND' } });
+      await updates.toldClient(user(), customer.id, 'all');
+      expect(((await updates.toTell(user(), undefined, 'all')) as any).data).toMatchObject([{ told: true }]);
+      await expect(updates.toldClient({ ...user(), tenantId: OTHER }, customer.id, 'all')).rejects.toMatchObject({ response: { code: 'NOTHING_TO_TELL' } });
+    });
+
+    it('a client who was cut off gets a page that only shows the delivery', async () => {
+      const s = await trip();
+      await updates.link(user(), s.id, 'all');
+      await db.query('UPDATE client_links SET closed_at = now()');
+      const { url } = await updates.link(user(), s.id, 'all');
+      expect(url).toMatch(/\/t\//);
+      expect(await updates.page(url.split('/').pop()!)).toMatchObject({ code: null, ready: null });
+      expect(((await updates.toTell(user(), undefined, 'all')) as any).data).toEqual([]);
+      await db.query('TRUNCATE client_links, client_days');
+    });
+
+    it('the page for their customer says only how it ended, and opens again when it goes out again', async () => {
+      const s = await trip(), token = (await updates.shareLink(s.id, T)).url.split('/').pop()!;
+      await arrives(s, 20);
+      expect(await updates.page(token)).toMatchObject({ from: 'Mama Ngozi Stores', over: null, code: null, position: expect.any(Object) });
+      await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: ago(5) });
+      expect(await updates.page(token)).toMatchObject({ status: 'delivered', over: { at: expect.any(Date) }, position: null, destination: null, carrier: null, arrival: null });
+      await repo(Shipment).update(s.id, { status: 'delivery_failed', deliveredAt: null });
+      expect(await updates.page(token)).toMatchObject({ over: { at: expect.any(Date) }, visit: null, position: null });
+      await repo(Shipment).update(s.id, { status: 'in_transit' });
+      expect(await updates.page(token)).toMatchObject({ over: null });
+      // An address a receiver got before the switch was turned off: to look at, nothing more.
+      const own = (await repo(TrackingLink).findOneBy({ shipmentId: s.id })).token;
+      expect(await updates.page(own)).toMatchObject({ code: null });
+      await expect(updates.came(own, false)).rejects.toMatchObject({ response: { code: 'NOTHING_TO_ANSWER' } });
+    });
   });
 
   it('asks TomTom with the kind of vehicle, keeps the road, and does not ask again too soon', async () => {
@@ -252,7 +332,7 @@ describe('Customer updates (real database)', () => {
   });
 
   it('a business that chose one way before keeps it', async () => {
-    await repo(OrganisationSettings).update(T, { settings: { customerUpdates: true, customerUpdatesBy: 'sms' } });
+    await repo(OrganisationSettings).update(T, { settings: { tellReceivers: true, customerUpdates: true, customerUpdatesBy: 'sms' } });
     await updates.severalWays();
     await updates.severalWays();
     expect((await repo(OrganisationSettings).findOneBy({ tenantId: T })).settings).toMatchObject({ customerUpdates: true, customerUpdatesBy: ['sms'] });
@@ -374,7 +454,7 @@ describe('Customer updates (real database)', () => {
     const token = url.split('/t/')[1];
     const page = await updates.page(token);
     expect(page).toMatchObject({ business: { name: 'Bello Riders' }, number: s.number, status: 'in_transit', carrier: { driver: 'Musa', vehicleType: 'motorbike' }, position: { latitude: 6.45, heading: 10 }, arrival: { traffic: true, before: 0, sure: true } });
-    expect(JSON.stringify(page)).not.toMatch(/Bola|Mama|\+23480|tenantId/);
+    expect(JSON.stringify(page)).not.toMatch(/Bola|\+23480|tenantId/);
     await repo(Shipment).update(s.id, { status: 'delivered', deliveredAt: new Date() });
     expect(await updates.page(token)).toMatchObject({ status: 'delivered', position: null, carrier: null, arrival: null, route: null });
     await repo(Shipment).update(s.id, { deliveredAt: ago(60 * 49) });
@@ -400,7 +480,7 @@ describe('Customer updates (real database)', () => {
     const { code } = await updates.page(t);
     expect(code).toMatch(/^\d{4}$/);
     expect((await updates.page(t)).code).toBe(code);
-    expect(await updates.pageForSender(s.id)).not.toHaveProperty('code');
+    expect((await updates.pageForSender(s.id)).code).toBeNull();
     await settings({ deliveryCode: false });
     expect((await updates.page(t)).code).toBeNull();
     await settings({});
@@ -484,7 +564,7 @@ describe('Customer updates (real database)', () => {
       expect((await updates.page(mine)).code).toMatch(/^\d{4}$/);
       expect(await updates.page(t)).toMatchObject({ number: s.number, code: null, ready: null, regular: null, visit: null });
       await expect(updates.ready(t, { answer: 'yes' })).rejects.toMatchObject({ response: { code: 'NOTHING_TO_ANSWER' } });
-      await updates.regularByCustomer(t, false);
+      await expect(updates.regularByCustomer(t, false)).rejects.toMatchObject({ response: { code: 'NOTHING_TO_ANSWER' } });
       expect((await repo(TrackingLink).findOneBy({ shipmentId: s.id })).regularOff).toBe(false);
     });
   });

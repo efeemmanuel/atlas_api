@@ -39,7 +39,7 @@ describe('On the road (real database)', () => {
     await db.query(`INSERT INTO tenants VALUES ($1,'active'), ($2,'active')`, [T, OTHER]);
     await db.query(`INSERT INTO organisation_settings VALUES ($1,'{}','Africa/Lagos'), ($2,'{}','Africa/Lagos')`, [T, OTHER]);
     await db.query(`INSERT INTO users VALUES ($1,$4,'Ada Eze','active'), ($2,$4,'Ngozi Obi','active'), ($3,$4,'Bola Ade','active')`, [ada.userId, owner, bola, T]);
-    await db.query(`INSERT INTO roles VALUES ($1,true,'[]'), ($2,false,'["road.handle"]')`, [id(0xc1), id(0xc2)]);
+    await db.query(`INSERT INTO roles VALUES ($1,true,'[]'), ($2,false,'["shipments.dispatch"]')`, [id(0xc1), id(0xc2)]);
     await db.query(`INSERT INTO role_assignments VALUES ($1,$3,$4,'tenant',NULL), ($2,$3,$5,'branches',$6)`, [owner, bola, T, id(0xc1), id(0xc2), [LAG]]);
     await db.query(`INSERT INTO vehicles VALUES ($1,$2,$3,'KJA-1','truck','active','in_use')`, [V, T, LAG]);
     await db.query(`INSERT INTO drivers VALUES ($1,$2,$3,'Musa Bello','+2348031112222',$4)`, [D, T, LAG, day(20)]);

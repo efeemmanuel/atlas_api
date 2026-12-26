@@ -1,7 +1,7 @@
 /**
  * What riders earn for deliveries. A salary is not kept here: that stays outside Atlas.
  *
- *   rider_rates      a rider who is paid another way than the business usually does (Settings, Deliveries)
+ *   rider_rates      a rider who is paid another way than the business usually does (Settings)
  *   rider_earnings   one per delivery a rider on record brought: how it is worked out is fixed the moment it is delivered, a later change counts for later deliveries.
  *                    A percentage follows the price until it is paid, so a price added afterwards still counts.
  *   rider_payments   RPY-00001, what was paid to a rider; never deleted, only taken back

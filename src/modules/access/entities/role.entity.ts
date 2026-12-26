@@ -5,6 +5,7 @@
  * including ones added later, and can't be edited or deleted.
  */
 import { Column, Entity, Index } from 'typeorm';
+import type { Waiting } from '../permissions.catalog';
 import { TenantBaseEntity } from '../../../common/entities/base.entity';
 
 @Entity('roles')
@@ -19,11 +20,15 @@ export class Role extends TenantBaseEntity {
   @Column({ name: 'is_system', default: false })
   isSystem: boolean;
 
-  /** Permission keys this role allows, e.g. ["branches.view", "employees.view"]. Empty for Administrator (it has all). */
+  /** Permission keys this role allows, e.g. ["shipments.view", "shipments.manage"]. Empty for Administrator (it has all). */
   @Column({ type: 'jsonb', default: [] })
   permissions: string[];
 
   /** Which version of the permission list this role was saved with (see permissions.catalog.ts). */
   @Column({ name: 'permissions_version', type: 'int', default: 0 })
   permissionsVersion: number;
+
+  /** Joined permissions it held only a part of when the list got shorter, until somebody chooses. */
+  @Column({ type: 'jsonb', default: [] })
+  waiting: Waiting[];
 }
