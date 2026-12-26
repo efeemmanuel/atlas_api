@@ -25,9 +25,11 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Guards in order: Throttler, JwtAuthGuard, PermissionGuard (`@RequirePermission`). Branch scope: `AccessService.requireScope(user, perm)` gives 'all' or branch ids.
 - Permissions live in `access/permissions.catalog.ts`, each with a name and description. When splitting one, raise `PERMISSIONS_VERSION` and use `since` + `from`,
   so existing roles keep what they could do. A new business starts with ready-made roles (`access/starter-roles.ts`).
-- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create businesses, set plans and limits, and suspend.
+- `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). They bring businesses in, set plans and limits, and suspend.
   Every platform route names what it needs with `@PlatformCan('plans.manage')`. Inside a business (x-atlas-tenant header) their roles let them only look, or change things too.
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
+- `modules/sign-up`: a company joins by itself. Nothing of it exists before the right 6-digit code from its email; `PlatformTenantsService.make` then makes it, the same as one the team brings in.
+  An email that already has an account gets another message and the same answer on the page. The team decides whether it is open, approves first (`sign_ups` waits) and what plan it starts with. When the trial ends the team is told once; nothing locks.
 - A plan is a price and three limits (people, branches, AI questions a month); one business can differ (`tenant_setups.limits`).
 - `modules/billing` is what businesses pay Atlas; `modules/invoices` is what clients owe the business. Sums are done in kobo (`billing/days.ts`). An invoice is only cancelled, a payment only reversed, never deleted.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.

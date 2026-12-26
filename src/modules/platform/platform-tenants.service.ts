@@ -3,7 +3,8 @@
  * suspend it, help its people sign in, and enter it.
  *
  * Rules:
- *  - Only the platform admin creates a business. Its first administrator is invited by email and becomes the owner.
+ *  - The platform admin brings a business in and its first administrator, invited by email, becomes the owner; or a company signs up
+ *    by itself (modules/sign-up). Both are made by `make`, so they start the same.
  *  - Passwords are never seen or set here; people get a link.
  *  - Suspending locks everyone out at once and deletes nothing.
  *  - Every action is recorded.
@@ -40,6 +41,7 @@ const TENANTS = `
     FROM (
       SELECT t.id, t.name, t.country, t.status, t.created_at AS "createdAt", t.suspended_reason AS "suspendedReason", t.suspended_at AS "suspendedAt",
              o.brand_color AS "brandColor", o.logo_url AS "logoUrl",
+             s.trial_ends_on::text AS "trialEndsOn", b.next_invoice_on IS NOT NULL AS billed,
              s.plan_id AS "planId", l.name AS plan, l.currency, l.period,
              CASE WHEN s.limits ? 'price' THEN (s.limits->>'price')::float ELSE l.price::float END AS price,
              coalesce(u.people, 0)::int AS people, a.at AS "lastActive"
@@ -47,6 +49,7 @@ const TENANTS = `
         LEFT JOIN organisation_settings o ON o.tenant_id = t.id
         LEFT JOIN tenant_setups s ON s.tenant_id = t.id
         LEFT JOIN plans l ON l.id = s.plan_id
+        LEFT JOIN billing_accounts b ON b.tenant_id = t.id
         LEFT JOIN (SELECT tenant_id, count(*) AS people FROM users WHERE status <> 'deactivated' GROUP BY tenant_id) u ON u.tenant_id = t.id
         LEFT JOIN (SELECT tenant_id, max(created_at) AS at FROM refresh_tokens GROUP BY tenant_id) a ON a.tenant_id = t.id
     ) x`;
@@ -118,13 +121,17 @@ export class PlatformTenantsService {
     if (dto.admin.phone) this.settings.normalisePhone(dto.admin.phone, dto.country);
     await this.checkSetup(dto.setup);
 
-    const tenant = await this.save(user, dto);
+    const tenant = await this.make(dto);
     await this.audit.record({ tenantId: tenant.id, actorUserId: user.userId, action: 'platform.tenant_created', entityType: 'tenant', entityId: tenant.id, details: { name: tenant.name } });
     const invitation = await this.inviteAdmin(user, tenant.id, dto.admin);
     return { id: tenant.id, name: tenant.name, invitation };
   }
 
-  private async save(user: AuthUser, dto: CreateTenantDto, attempt = 1): Promise<Tenant> {
+  /**
+   * The business with everything a new one starts with. `owner` runs in the same transaction and gives the user who runs it;
+   * without one, somebody is invited afterwards.
+   */
+  async make(dto: Omit<CreateTenantDto, 'admin'> & { trialEndsOn?: string }, owner?: (m: EntityManager, tenantId: string) => Promise<string>, attempt = 1): Promise<Tenant> {
     const slug = await this.freeSlug(dto.name);
     try {
       return await this.db.transaction(async (m) => {
@@ -134,14 +141,14 @@ export class PlatformTenantsService {
         const look = sent({ brandColor: dto.branding?.brandColor, logoUrl: dto.branding?.logoUrl || undefined });
         if (Object.keys(look).length) await m.update(OrganisationSettings, { tenantId: tenant.id }, look);
         await this.branches.createDefault(m, tenant.id);
-        await this.access.createAdministrator(m, tenant.id);
-        await m.save(TenantSetup, m.create(TenantSetup, { tenantId: tenant.id, ...setupFrom(dto.setup) }));
+        await this.access.createAdministrator(m, tenant.id, await owner?.(m, tenant.id));
+        await m.save(TenantSetup, m.create(TenantSetup, { tenantId: tenant.id, ...setupFrom(dto.setup), trialEndsOn: dto.trialEndsOn ?? null }));
         await this.access.createStarterRoles(m, tenant.id);
         return tenant;
       });
     } catch (err) {
       // Two businesses with the same name at the same moment: take the next free slug.
-      if (err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION && attempt < 5) return this.save(user, dto, attempt + 1);
+      if (err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION && (err as any).driverError?.table === 'tenants' && attempt < 5) return this.make(dto, owner, attempt + 1);
       throw err;
     }
   }

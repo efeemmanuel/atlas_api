@@ -81,7 +81,6 @@ export class DashboardService {
       ['vehicle', 'vehicles.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
       ['driver', 'drivers.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
       ['client', 'partners.create', 'SELECT 1 FROM partners WHERE tenant_id = $1'],
-      ['people', 'employees.invite', `SELECT 1 FROM users WHERE tenant_id = $1 UNION ALL SELECT 1 FROM invitations WHERE tenant_id = $1 AND status = 'pending' OFFSET 1`],
       ['delivery', 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
     ];
     if (!can('shipments.manage')) return null;

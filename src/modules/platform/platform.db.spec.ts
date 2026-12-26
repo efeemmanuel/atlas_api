@@ -16,6 +16,7 @@ import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { JwtStrategy } from '../auth/jwt.strategy';
+import { BillingAccount } from '../billing/billing.entity';
 import { BranchesService } from '../branches/branches.service';
 import { Branch } from '../branches/entities/branch.entity';
 import { EmployeesService } from '../employees/employees.service';
@@ -53,7 +54,7 @@ describe('Platform admin', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, BillingAccount]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });

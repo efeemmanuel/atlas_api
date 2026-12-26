@@ -20,6 +20,14 @@ export class TenantSetup {
   @Column({ type: 'jsonb', default: {} })
   limits: OwnLimits;
 
+  /** The last day of the free trial of a company that signed up by itself. After it the Atlas team gets in touch; nothing locks. */
+  @Column({ name: 'trial_ends_on', type: 'date', nullable: true })
+  trialEndsOn: string | null;
+
+  /** When the team was told that the trial is over. */
+  @Column({ name: 'trial_told_at', type: 'timestamptz', nullable: true })
+  trialToldAt: Date | null;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
 }
