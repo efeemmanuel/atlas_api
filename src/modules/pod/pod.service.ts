@@ -202,6 +202,7 @@ export class PodService {
       /** What to choose from when it can't be delivered. */
       failures: link.role === LinkRole.DRIVER ? (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name })) : [],
       /** What the receiver still has to pay here. */
+      timezone: organisation.timezone,
       collect: toCollect(shipment) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
       business: organisation.tradingName,
       /** Whom to call, and the country for its emergency number. */
@@ -452,10 +453,12 @@ export class PodService {
     if (ENDED.includes(x.status)) return;
     const hours = (await this.settings.getOperational(x.tenantId)).deliveryLinkHours;
     // Closed by the office making another link: that is also how it gives new tries for the code.
+    // The delivery is locked and looked at again: when the same answer comes twice at once, the second must not open what the first just closed.
     await manager.query(
-      `INSERT INTO delivery_links (tenant_id, shipment_id, role, token_hash, rider_page_id, expires_at) VALUES ($1, $2, 'driver', $3, $4, now() + $5 * interval '1 hour')
+      `INSERT INTO delivery_links (tenant_id, shipment_id, role, token_hash, rider_page_id, expires_at)
+       SELECT $1::uuid, id, 'driver', $3, $4::uuid, now() + $5 * interval '1 hour' FROM shipments WHERE id = $2 AND tenant_id = $1 AND NOT status::text = ANY($6) FOR UPDATE
        ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at, used_at = NULL, code_attempts = CASE WHEN delivery_links.used_at IS NULL THEN delivery_links.code_attempts ELSE 0 END
-        WHERE delivery_links.used_at IS NOT NULL OR delivery_links.expires_at < now() + $5 * interval '30 minutes'`, [x.tenantId, shipmentId, sha256(token), x.id, hours]);
+        WHERE delivery_links.used_at IS NOT NULL OR delivery_links.expires_at < now() + $5 * interval '30 minutes'`, [x.tenantId, shipmentId, sha256(token), x.id, hours, ENDED]);
   }
 
   private async linkSettings(token: string) {

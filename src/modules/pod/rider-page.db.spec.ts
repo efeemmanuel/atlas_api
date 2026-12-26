@@ -121,6 +121,7 @@ describe("A rider's page, and a phone without network (real database)", () => {
     const ref = randomUUID(), sent = { ref, ago: 7200, code, paid: { amount: 20000, method: 'cash' as const } };
     const [one, two] = await Promise.all([pod.receive(key, sent), pod.receive(key, sent)]);
     expect(one).toEqual(two);
+    expect(await db.query(`SELECT count(*)::int AS open FROM delivery_links WHERE shipment_id = $1 AND used_at IS NULL`, [s.id])).toEqual([{ open: 0 }]);
     expect(await pod.receive(key, sent)).toEqual({ delivered: true, number: s.number, proof: 'code', shortages: 0 });
     expect(await db.getRepository(CashCollection).countBy({ shipmentId: s.id })).toBe(1);
     const now = await shipments.get(T, s.id);

@@ -61,6 +61,9 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - `modules/delivery-updates` tells receivers once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
 - A business can tell receivers from its own WhatsApp (`/receivers/to-tell`, `tracking_links.told_at`): the words are the template `sms.tracking`. `told_at` means somebody pressed the button, not that it arrived. Never the code itself in those words.
 - `shipments/holder.ts` says who has the goods and the money of a delivery now, worked out, never stored.
+- `tracking/arrivals.service.ts`: every minute, the order and the time of what a rider has with them: the shortest trip from where the phone is (`dropOrder`), never AI. `stops_before` says how many come first; null or `heard` false: say it is a guess.
+- The receiver answers "will somebody be there" on their page, also on the road (`CUSTOMER_ANSWERS`); the rider and the office see it. `tracking_links.share_token` is the same page for whoever the client sends it to: never the code, never a question.
+- A place where a delivery was handed over with the code is remembered for that address (`learnFromDoor`), without the rider's name. `riders.best` suggests who should carry it and says why; a person picks.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
 
 ## AI
@@ -68,12 +71,13 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   Never hard-code a service or a model in a feature: ask with `AiService.ask`. One that speaks "chat completions" is one line in `providers.ts`.
 - `modules/assistant` (Ask Atlas): the AI chooses from `lookups.service.ts`, Atlas counts with the asker's rights and branches, the AI words it, and `numbers.ts` throws away words with a figure that isn't in the tables. It changes nothing, and accuses nobody.
   A lookup never holds a phone, email, street, code or free note. Without an AI the ready-made questions still answer. `assistant_use` counts a month's questions against the plan (`maxQuestions`).
+- `reading.service.ts` reads a message into deliveries and turns a voice note into words (kind `speech`, `shipments.manage`; not for questions). What the AI says is checked against the text; a person saves it. Nothing goes out before the yes (`AiGate`).
 - `day/morning.service.ts` is the owners' morning message: counts, no AI. Ask Atlas shows the same lines.
 
 ## Words, messages and private details
 - `modules/templates`: the words of every email and SMS. Never write them in a service: a new message gets a line in `kinds.ts` and goes out with `mail(...)` or `text(...)` from `mail.ts`.
   Used: the business's template, else the Atlas team's (tenant `ATLAS`), else `kinds.ts`. HTML people write goes through `clean.ts`. When words to customers change, the owners hear it.
-- `modules/consent`: what people say yes to with a tick box (`terms`, `location`, `ai`). A version is never changed, a new one is asked again. No position is taken (`assertAgreed`) before the yes.
+- `modules/consent`: what people say yes to with a tick box (`terms`, `location`, `ai`, `orders`, `voice`). A version is never changed, a new one is asked again. No position is taken (`assertAgreed`) before the yes.
   Anything new that sends or keeps somebody's data for a new purpose adds its kind to `consent.words.ts`, and those words must stay true to what the code does.
 - `modules/notices` tells one person something, in the app and (if asked) by email. `ownersOf` in `access/holders.ts` finds the owners.
 - Private details (phones, emails, licence numbers, prices) are hidden from whoever lacks `private.*` by field name in `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.
