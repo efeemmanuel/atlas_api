@@ -7,6 +7,7 @@
 import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../../common/numbers';
+import type { Step } from './recent';
 
 @Entity('vehicle_positions')
 @Index(['tenantId', 'vehicleId'])
@@ -57,6 +58,10 @@ export class VehiclePosition extends TenantBaseEntity {
 
   @Column({ name: 'raw_longitude', type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity })
   rawLongitude: number | null;
+
+  /** The last stretch it drove, corner by corner, so a map can follow the road (see recent.ts). */
+  @Column({ type: 'jsonb', nullable: true })
+  recent: Step[] | null;
 
   /** true = latitude/longitude were moved onto the planned road. */
   @Column({ default: false })

@@ -25,6 +25,7 @@ import { BranchScope } from '../access/access.service';
 import { Shipment, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentArrival, VehiclePosition, VehicleTrail } from './position.entity';
 import { noteVisits } from '../road/visits';
+import { nextSteps } from './recent';
 import { snapToRoad } from './snap';
 
 export const SILENT_MINUTES = 15;
@@ -81,6 +82,7 @@ export class TrackingService {
         restLatitude: resting ? before.restLatitude : latitude,
         restLongitude: resting ? before.restLongitude : longitude,
         restSince: resting ? before.restSince : now,
+        recent: nextSteps(before, road, [latitude, longitude], now) as any,
         rawLatitude: at.latitude,
         rawLongitude: at.longitude,
         snapped: snap.snapped,
@@ -138,7 +140,7 @@ export class TrackingService {
               (s.destination_address->>'latitude')::float AS "toLat",
               (s.destination_address->>'longitude')::float AS "toLng",
               d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
-              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.heading, p.seen_at AS "seenAt", p.rest_since AS "restSince",
+              p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.heading, p.recent, p.seen_at AS "seenAt", p.rest_since AS "restSince",
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes",
               EXISTS (SELECT 1 FROM road_events e JOIN open x ON x.id = e.shipment_id WHERE e.tenant_id = $1 AND e.kind = 'sos' AND e.ended_at IS NULL AND (e.shipment_id = s.id OR x.vehicle_id = v.id)) AS sos,
               EXISTS (SELECT 1 FROM road_events e WHERE e.tenant_id = $1 AND e.shipment_id = s.id AND e.kind IN ('breakdown','accident') AND e.ended_at IS NULL AND e.handled_at IS NULL) AS problem,
@@ -176,7 +178,7 @@ function toItem(r: any, access: MapAccess) {
     vehicle: r.vehicleId ? { id: r.vehicleId, registrationNumber: r.registration, type: r.type } : null,
     /** Since when it has been standing still; null while it moves or when nothing was heard lately. */
     stoppedSince: state === 'stopped' ? new Date(r.restSince) : null,
-    position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, heading: r.heading, seenAt: seen } : null,
+    position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, heading: r.heading, recent: r.recent, seenAt: seen } : null,
     driver: seesDriver ? { id: r.driverId, fullName: r.driver, phone: r.driverPhone } : null,
     shipment: seesShipment
       ? {
