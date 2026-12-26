@@ -5,7 +5,7 @@
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity, TenantBaseEntity } from '../../common/entities/base.entity';
 
-export const CONSENT_KINDS = ['terms', 'location', 'ai'] as const;
+export const CONSENT_KINDS = ['terms', 'location', 'ai', 'orders', 'voice'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 @Entity('consent_texts')

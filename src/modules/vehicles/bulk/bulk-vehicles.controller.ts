@@ -29,12 +29,10 @@ import { FileFormatParam as FileFormat, MAX_UPLOAD_BYTES, download } from '../..
 import { AuthUser, CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AccessService } from '../../access/access.service';
 import { RequirePermission } from '../../access/require-permission.decorator';
-import { RequireModule } from '../../settings/require-module.decorator';
 import { BulkVehiclesService } from './bulk-vehicles.service';
 
 @ApiTags('Vehicles: bulk import')
 @ApiBearerAuth()
-@RequireModule('fleet')
 @RequirePermission('vehicles.import')
 @Controller('vehicles/bulk')
 export class BulkVehiclesController {

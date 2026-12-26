@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessModule } from '../access/access.module';
 import { SettingsModule } from '../settings/settings.module';
-import { ChainViewService } from './chain-view.service';
 import { ChainLink } from './chain.entity';
 import { ChainService } from './chain.service';
 import { CustodyController } from './custody.controller';
@@ -11,7 +10,7 @@ import { CustodyController } from './custody.controller';
 @Module({
   imports: [TypeOrmModule.forFeature([ChainLink]), AccessModule, SettingsModule],
   controllers: [CustodyController],
-  providers: [ChainService, ChainViewService],
+  providers: [ChainService, ],
   // Proof of delivery links its records into the chain.
   exports: [ChainService],
 })

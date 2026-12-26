@@ -23,11 +23,11 @@ describe('messages that never go out with these settings', () => {
     expect(offBecause('update.delivered', rules({ customerUpdatesWhen: ['on_the_way', 'delivered'] }))).toBeNull();
   });
   it('delivery code texts need deliveries that ask for a code', () => {
-    expect(offBecause('sms.code', rules({ proofMethod: 'code' }))).toBeNull();
-    expect(offBecause('sms.code', rules({ proofMethod: 'both' }))).toBeNull();
-    expect(offBecause('sms.no_code', rules({ proofMethod: 'signature' }))).toMatch(/do not ask for a code/);
-    expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: false }))).toMatch(/do not ask for a code/);
-    expect(offBecause('sms.code', rules({ proofMethod: 'signature', codeToCustomer: true }))).toBeNull();
+    expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: true, deliveryCode: false, proofMethod: 'code' }))).toBeNull();
+    expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: true, deliveryCode: false, proofMethod: 'both' }))).toBeNull();
+    expect(offBecause('sms.no_code', rules({ proofOfDeliveryRequired: true, deliveryCode: false, proofMethod: 'signature' }))).toMatch(/do not ask for a code/);
+    expect(offBecause('sms.code', rules({ proofOfDeliveryRequired: false, deliveryCode: false }))).toMatch(/do not ask for a code/);
+    expect(offBecause('sms.code', rules({ proofMethod: 'signature', deliveryCode: true }))).toBeNull();
   });
   it('other messages and the Atlas team are never marked', () => {
     expect(offBecause('invoice', rules({ customerUpdates: false }))).toBeNull();

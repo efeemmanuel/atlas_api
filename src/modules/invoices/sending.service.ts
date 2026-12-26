@@ -57,7 +57,7 @@ export class InvoiceSendingService {
     const { customer, values } = await this.ready(user.tenantId, id, what, scope);
     const ways = await Promise.all(SEND_WAYS.map(async (by) => {
       const has = by === 'email' ? customer.email : customer.phone;
-      return { by, problem: !has ? `This customer has no ${by === 'email' ? 'email address' : 'phone number'} yet.` : (await this.integrations.resolve(user.tenantId, KIND[by])) ? null : 'Not connected yet.' };
+      return { by, problem: !has ? `This client has no ${by === 'email' ? 'email address' : 'phone number'} yet.` : (await this.integrations.resolve(user.tenantId, KIND[by])) ? null : 'Not connected yet.' };
     }));
     return { url: values.link, text: await text(this.db, user.tenantId, SMS[what], values), phone: customer.phone, ways };
   }
@@ -66,7 +66,7 @@ export class InvoiceSendingService {
     const { i, customer, values } = await this.ready(user.tenantId, id, what, scope);
     const one = async (way: SendWay): Promise<SendResult> => {
       const to = way === 'email' ? customer.email : customer.phone;
-      if (!to) return { sent: false, error: `This customer has no ${way === 'email' ? 'email address' : 'phone number'} yet.` };
+      if (!to) return { sent: false, error: `This client has no ${way === 'email' ? 'email address' : 'phone number'} yet.` };
       if (way === 'sms') return this.messaging.sms(user.tenantId, to, await text(this.db, user.tenantId, SMS[what], values));
       if (way === 'whatsapp') return this.messaging.whatsapp(user.tenantId, to, [values.customer, values.number, values.business, sentence(what, values), values.link]);
       const { subject, html } = await mail(this.db, user.tenantId, EMAIL[what], values);

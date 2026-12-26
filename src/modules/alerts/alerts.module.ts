@@ -3,13 +3,12 @@ import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AccessModule } from '../access/access.module';
-import { SettingsModule } from '../settings/settings.module';
 import { Alert, AlertEvent, AlertRuleSettings } from './alert.entity';
 import { AlertsController } from './alerts.controller';
 import { AlertsService } from './alerts.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Alert, AlertEvent, AlertRuleSettings]), AccessModule, SettingsModule],
+  imports: [TypeOrmModule.forFeature([Alert, AlertEvent, AlertRuleSettings]), AccessModule],
   controllers: [AlertsController],
   providers: [AlertsService],
   // Proof of delivery raises shortage alerts.

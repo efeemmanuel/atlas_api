@@ -1,6 +1,6 @@
 /**
- * Partners: customers and suppliers in one table. A partner can be either or both.
- * Partners belong to the whole business; branchId is a "home" branch for filtering, not access.
+ * Clients: the sellers who send goods with this business.
+ * They belong to the whole business; branchId is a "home" branch for filtering, not access.
  */
 import { Column, Entity, Index, ValueTransformer } from 'typeorm';
 import { TenantBaseEntity } from '../../../common/entities/base.entity';
@@ -13,14 +13,6 @@ const numeric: ValueTransformer = {
 export enum PartnerType {
   BUSINESS = 'business',
   INDIVIDUAL = 'individual',
-}
-
-export enum PartnerTier {
-  MANUFACTURER = 'manufacturer',
-  DISTRIBUTOR = 'distributor',
-  WHOLESALER = 'wholesaler',
-  RETAILER = 'retailer',
-  END_CONSUMER = 'end_consumer',
 }
 
 export const UPDATES_BY = ['email', 'sms', 'whatsapp'] as const;
@@ -39,7 +31,7 @@ export enum AddressType {
 @Entity('partners')
 @Index(['tenantId', 'code'], { unique: true })
 export class Partner extends TenantBaseEntity {
-  /** CUS-00001 (customers) or SUP-00001 (suppliers only). Given by the system. */
+  /** CUS-00001. Given by the system. */
   @Column({ length: 20 })
   code: string;
 
@@ -48,15 +40,6 @@ export class Partner extends TenantBaseEntity {
 
   @Column({ type: 'enum', enum: PartnerType, default: PartnerType.BUSINESS })
   type: PartnerType;
-
-  @Column({ name: 'is_customer', default: false })
-  isCustomer: boolean;
-
-  @Column({ name: 'is_supplier', default: false })
-  isSupplier: boolean;
-
-  @Column({ type: 'enum', enum: PartnerTier, nullable: true })
-  tier: PartnerTier | null;
 
   @Column({ name: 'contact_person', type: 'varchar', length: 150, nullable: true })
   contactPerson: string | null;

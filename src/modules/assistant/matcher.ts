@@ -1,10 +1,10 @@
 /**
- * Matches a name in a question to this business's own customers, products and branches.
- * Plain word matching, on our side: the AI never sees the business's records.
+ * Matches a name in a question to this business's own clients, riders and branches.
+ * Plain word matching, on our side: the AI never gets the list of names.
  *
- *   matched     SKU/code given exactly, the name exactly, or every word found in exactly one record
+ *   matched     the code given exactly, the name exactly, or every word found in exactly one record
  *   uncertain   every word found in several records: up to 5 suggestions, nothing chosen
- *   unmatched   nothing has all the words:never guessed (suggestions share a word)
+ *   unmatched   nothing has all the words: never guessed (suggestions share a word)
  */
 
 export type MatchStatus = 'matched' | 'uncertain' | 'unmatched';
@@ -23,14 +23,14 @@ export interface Match {
   suggestions: Candidate[];
 }
 
-/** Words that say nothing about which product it is. */
-const NOISE = new Set(['the', 'of', 'and', 'for', 'a', 'an', 'pcs', 'pc', 'pieces', 'piece', 'units', 'unit', 'carton', 'cartons', 'ctn', 'ctns', 'pack', 'packs', 'bag', 'bags', 'box', 'boxes', 'x', 'please', 'pls',
-  // Company suffixes: "Dufil Prima Foods PLC" is the supplier saved as "Dufil Prima Foods".
+/** Words that say nothing about who it is. */
+const NOISE = new Set(['the', 'of', 'and', 'for', 'a', 'an', 'please', 'pls',
+  // Company suffixes: "Mama Tolu Foods Ltd" is the client saved as "Mama Tolu Foods".
   'plc', 'ltd', 'limited', 'co', 'company', 'inc', 'nig', 'nigeria',
 ]);
 
 export const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** Crude plural folding: noodles → noodle, boxes stays meaningful enough. */
+/** Crude plural folding: foods is food. */
 const stem = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 export const words = (s: string) => normalise(s).split(' ').filter((w) => w && !NOISE.has(w)).map(stem);
 

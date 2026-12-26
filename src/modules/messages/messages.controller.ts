@@ -15,11 +15,10 @@ import { Platform, PlatformCan } from '../../common/decorators/platform.decorato
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { ATLAS } from '../notices/notice.entity';
-import { RequireModule } from '../settings/require-module.decorator';
 import { ComposeQuery, PeopleQuery, ReadyDto, ReplyDto, SendMessageDto } from './messages.dto';
 import { MessagesService } from './messages.service';
 
-@ApiTags('Messages') @ApiBearerAuth() @RequireModule('shipments')
+@ApiTags('Messages') @ApiBearerAuth()
 @Controller('messages')
 export class MessagesController {
   constructor(private readonly messages: MessagesService, private readonly access: AccessService) {}
@@ -60,7 +59,7 @@ export abstract class ReadyRoutes {
   remove(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.messages.removeReady(user, this.ws(user), id); }
 }
 
-@ApiTags('Message templates') @ApiBearerAuth() @RequireModule('shipments')
+@ApiTags('Message templates') @ApiBearerAuth()
 @Controller('ready-messages')
 export class ReadyController extends ReadyRoutes {
   protected readonly atlas = false;

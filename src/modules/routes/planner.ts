@@ -3,43 +3,50 @@
  * Up to ten stops every order is compared, so the answer is the best one; above that a good order is improved until no change helps.
  * Goods are always picked up before they are dropped.
  */
-import { kmBetween } from '../tracking/tracking.service';
-import { Point } from '../tracking/traffic.service';
+import { kmBetween } from '../../common/numbers';
+import type { Point } from '../tracking/traffic.service';
 
 export interface Place { shipmentId: string; kind: 'pickup' | 'drop'; lat: number; lng: number }
 export interface Leg { km: number; minutes: number }
-/** Speeds learned from the business's own vehicles, by square of about 1 km ("lat|lng" in hundredths of a degree). */
-export type Speeds = Map<string, number>;
-
 const ROAD_KMH = 40;
 /** A road is longer than the straight line. */
 const ROAD_FACTOR = 1.33;
 const EXACT = 10;
 
-export function leg([lat1, lng1]: Point, [lat2, lng2]: Point, speeds: Speeds = new Map()): Leg & { known: number } {
-  const straight = kmBetween(lat1, lng1, lat2, lng2);
-  const steps = Math.min(200, Math.max(1, Math.ceil(straight)));
-  let minutes = 0, known = 0;
-  for (let i = 0; i < steps; i++) {
-    const at = (i + 0.5) / steps;
-    const speed = speeds.get(`${Math.floor((lat1 + (lat2 - lat1) * at) * 100)}|${Math.floor((lng1 + (lng2 - lng1) * at) * 100)}`);
-    if (speed) known++;
-    minutes += (((straight * ROAD_FACTOR) / steps) / (speed ?? ROAD_KMH)) * 60;
-  }
-  return { km: straight * ROAD_FACTOR, minutes, known: known / steps };
+export function leg([lat1, lng1]: Point, [lat2, lng2]: Point): Leg {
+  const km = kmBetween(lat1, lng1, lat2, lng2) * ROAD_FACTOR;
+  return { km, minutes: (km / ROAD_KMH) * 60 };
 }
 
 /** The numbers of the stops in the order they are best visited, leaving from `start` and, when given, ending at `end`. */
-export function bestOrder(start: Point, stops: Place[], end: Point | null, speeds: Speeds = new Map()): number[] {
+export function bestOrder(start: Point, stops: Place[], end: Point | null): number[] {
   const n = stops.length;
   if (n < 2) return stops.map((_, i) => i);
   const at = stops.map((s): Point => [s.lat, s.lng]);
-  const between = at.map((a) => at.map((b) => leg(a, b, speeds).minutes));
-  const first = at.map((a) => leg(start, a, speeds).minutes);
-  const last = at.map((a) => (end ? leg(a, end, speeds).minutes : 0));
+  const between = at.map((a) => at.map((b) => leg(a, b).minutes));
+  const first = at.map((a) => leg(start, a).minutes);
+  const last = at.map((a) => (end ? leg(a, end).minutes : 0));
   /** What has to be visited before each stop. */
   const before = stops.map((s) => (s.kind === 'drop' ? stops.findIndex((x) => x.kind === 'pickup' && x.shipmentId === s.shipmentId) : -1));
   return n <= EXACT ? exact(n, between, first, last, before) : improve(n, between, first, last, before);
+}
+
+/**
+ * A rider with several deliveries and no planned route: which one comes first. The shortest way through all of them, from where the rider is.
+ * Whoever has to get theirs before a time, and would be too late that way, goes first.
+ */
+export function dropOrder<T extends { lat: number; lng: number; before?: Date | string | null }>(start: Point, drops: T[], stopMinutes: number, now = new Date()): T[] {
+  const best = (from: Point, list: T[]) => bestOrder(from, list.map((d, i) => ({ shipmentId: String(i), kind: 'drop' as const, lat: d.lat, lng: d.lng })), null).map((i) => list[i]);
+  const order = best(start, drops);
+  let at = start, minutes = 0;
+  const late = order.filter((d, n) => {
+    minutes += leg(at, [d.lat, d.lng]).minutes + (n ? stopMinutes : 0);
+    at = [d.lat, d.lng];
+    return d.before && now.getTime() + minutes * 60_000 > new Date(d.before).getTime();
+  });
+  if (!late.length || late.length === drops.length) return order;
+  const first = [...late].sort((a, b) => new Date(a.before!).getTime() - new Date(b.before!).getTime()), last = first[first.length - 1];
+  return [...first, ...best([last.lat, last.lng], drops.filter((d) => !late.includes(d)))];
 }
 
 function exact(n: number, between: number[][], first: number[], last: number[], before: number[]) {

@@ -1,9 +1,13 @@
-/** A plan: what a tenant pays, which features, themes and 3D packs it may have, what others cost, and how many users and branches. */
+/** A plan: what a business pays, and how many people and branches it may have. */
 import { Column, Entity, ValueTransformer } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
-import { CatalogStatus } from './sector-pack.entity';
 
 const numeric: ValueTransformer = { to: (v) => v, from: (v: string | null) => (v === null ? null : Number(v)) };
+
+export enum CatalogStatus {
+  ACTIVE = 'active',
+  RETIRED = 'retired', // businesses that have it keep it; it can't be chosen any more
+}
 
 @Entity('plans')
 export class Plan extends BaseEntity {
@@ -22,28 +26,16 @@ export class Plan extends BaseEntity {
   @Column({ length: 10, default: 'monthly' })
   period: 'monthly' | 'yearly';
 
-  /** Features it allows. Null = every feature. */
-  @Column({ type: 'text', array: true, nullable: true })
-  features: string[] | null;
-
-  /** Themes a business on it can choose from. Null = every theme, also ones added later. */
-  @Column({ type: 'text', array: true, nullable: true })
-  themes: string[] | null;
-
-  /** 3D packs a business on it can choose from. Null = every pack. */
-  @Column({ name: 'scene_packs', type: 'text', array: true, nullable: true })
-  scenePacks: string[] | null;
-
-  /** What it asks, each period, for things it doesn't include: { 'theme:tower': 5000, 'feature:costs': 8000 }. */
-  @Column({ name: 'add_ons', type: 'jsonb', default: {} })
-  addOns: Record<string, number>;
-
   /** Null = no limit. */
   @Column({ name: 'max_users', type: 'int', nullable: true })
   maxUsers: number | null;
 
   @Column({ name: 'max_branches', type: 'int', nullable: true })
   maxBranches: number | null;
+
+  /** Questions to Ask Atlas in a month that use the AI. */
+  @Column({ name: 'max_questions', type: 'int', nullable: true })
+  maxQuestions: number | null;
 
   @Column({ type: 'int', default: 0 })
   position: number;

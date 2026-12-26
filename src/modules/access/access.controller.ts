@@ -50,8 +50,8 @@ export class AccessController {
   @Get('permissions')
   @RequirePermission('roles.view')
   @ApiOperation({ summary: 'Every permission, grouped by area' })
-  permissions(@CurrentUser() user: AuthUser) {
-    return this.access.listPermissions(user.tenantId);
+  permissions() {
+    return this.access.listPermissions();
   }
 
   @Get('roles')

@@ -6,7 +6,7 @@
  */
 import { Column, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 
 @Entity('vehicle_positions')
 @Index(['tenantId', 'vehicleId'])
@@ -88,6 +88,14 @@ export class ShipmentArrival {
   @Column({ length: 10 })
   source: 'traffic' | 'guess';
 
+  /** How many deliveries the rider brings before this one, in the best order from where they are (or the order of their route). */
+  @Column({ name: 'stops_before', type: 'int', default: 0 })
+  stopsBefore: number;
+
+  /** False: the phone of the rider is silent, so it is counted from the last place they were surely at. */
+  @Column({ default: true })
+  heard: boolean;
+
   /** The road it takes: [latitude, longitude] points. */
   @Column({ type: 'jsonb', nullable: true })
   route: [number, number][] | null;
@@ -103,7 +111,7 @@ export class ShipmentArrival {
   @Column({ name: 'checked_at', type: 'timestamptz' })
   checkedAt: Date;
 
-  /** What the first answer of this trip said, and the worst traffic since: read once more when it has ended (trip_facts). */
+  /** What the first answer of this trip said, and the worst traffic since: read once more when it has ended. */
   @Column({ name: 'first_arrives_at', type: 'timestamptz', nullable: true })
   firstArrivesAt: Date | null;
 

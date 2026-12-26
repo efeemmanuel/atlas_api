@@ -16,7 +16,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { call, WHATSAPP_URL } from './provider-call';
+import { Audio, hear, askAi, call, WHATSAPP_URL } from './provider-call';
 
 interface SendOptions {
   throwOnFail?: boolean;
@@ -259,7 +259,7 @@ export class AiService {
     const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.AI));
     if (!p) throw IntegrationErrors.notConfigured('AI');
     try {
-      const text = await this.send(p, prompt, opts);
+      const text = await askAi(p, { prompt, system: opts.system, maxTokens: opts.maxTokens ?? 1024 });
       if (!opts.using) await this.integrations.noteUse(p, null);
       return { text, provider: p.provider, model: p.settings.model };
     } catch (e) {
@@ -267,38 +267,23 @@ export class AiService {
       throw e;
     }
   }
+}
 
-  private async send(p: ResolvedIntegration, prompt: string, opts: AskOptions): Promise<string> {
-    const { model } = p.settings;
-    const maxTokens = opts.maxTokens ?? 1024;
-    let text = '';
+@Injectable()
+export class SpeechService {
+  constructor(private readonly integrations: IntegrationsService) {}
 
-    if (p.provider === 'anthropic') {
-      const r = await call('Anthropic', 'https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': p.secrets.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens: maxTokens, ...(opts.system && { system: opts.system }), messages: [{ role: 'user', content: prompt }] }),
-      });
-      text = (r.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
-    } else if (p.provider === 'openai') {
-      const r = await call('OpenAI', 'https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${p.secrets.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages: [...(opts.system ? [{ role: 'system', content: opts.system }] : []), { role: 'user', content: prompt }] }),
-      });
-      text = r.choices?.[0]?.message?.content ?? '';
-    } else if (p.provider === 'gemini') {
-      const r = await call('Gemini', `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': p.secrets.apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          ...(opts.system && { systemInstruction: { parts: [{ text: opts.system }] } }),
-          generationConfig: { maxOutputTokens: maxTokens },
-        }),
-      });
-      text = (r.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
+  /** What was said in a recording. Nothing is kept here. */
+  async words(tenantId: string, audio: Audio, using?: ResolvedIntegration): Promise<string> {
+    const p = using ?? (await this.integrations.resolve(tenantId, IntegrationKind.SPEECH));
+    if (!p) throw IntegrationErrors.notConfigured('speech');
+    try {
+      const text = await hear(p, audio);
+      if (!using) await this.integrations.noteUse(p, null);
+      return text;
+    } catch (e) {
+      if (!using) await this.integrations.noteUse(p, e as Error);
+      throw e;
     }
-    return text;
   }
 }

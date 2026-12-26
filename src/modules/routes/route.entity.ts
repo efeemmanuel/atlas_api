@@ -4,7 +4,7 @@
  */
 import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 import { Point } from '../tracking/traffic.service';
 
 export interface RouteStop {
@@ -24,10 +24,10 @@ export interface RouteStop {
 @Index(['tenantId', 'day'])
 export class Route extends TenantBaseEntity {
   @Column({ length: 20 }) number: string;
+  /** The office it leaves from. */
   @Index() @Column({ name: 'branch_id', type: 'uuid' }) branchId: string;
   @Column({ type: 'date' }) day: string;
   @Column({ name: 'leaves_at', type: 'timestamptz' }) leavesAt: Date;
-  @Column({ name: 'start_location_id', type: 'uuid' }) startLocationId: string;
   @Column({ name: 'comes_back', default: true }) comesBack: boolean;
   /** How long each stop takes. */
   @Column({ name: 'stop_minutes', type: 'int', default: 15 }) stopMinutes: number;
@@ -42,8 +42,8 @@ export class Route extends TenantBaseEntity {
   @Column({ type: 'int' }) minutes: number;
   @Column({ name: 'traffic_minutes', type: 'int', default: 0 }) trafficMinutes: number;
   @Column({ name: 'back_at', type: 'timestamptz', nullable: true }) backAt: Date | null;
-  /** 'traffic': real roads and traffic from TomTom. 'learned': from how fast this business's own vehicles drove there. 'guess': from the distance. */
-  @Column({ length: 10 }) source: 'traffic' | 'learned' | 'guess';
+  /** 'traffic': real roads and traffic from TomTom. 'guess': from the distance. */
+  @Column({ length: 10 }) source: 'traffic' | 'guess';
   @Column({ type: 'jsonb', nullable: true }) path: Point[] | null;
   @Column({ type: 'varchar', length: 500, nullable: true }) note: string | null;
   /** Atlas put these deliveries together and somebody (createdBy) accepted it as it was. */

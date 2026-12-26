@@ -1,7 +1,8 @@
 /** Request DTOs for delivery links and proof of delivery. */
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -27,6 +28,11 @@ export class PodLineDto {
   reason?: string;
 }
 
+/** A picture as text, made smaller on the phone first. */
+const Photo = () => applyDecorators(
+  ApiPropertyOptional({ description: 'JPG data URL (data:image/jpeg;base64,...), at most ~450 KB' }), IsOptional(), IsString(), MaxLength(620_000, { message: 'The photo is too large.' }),
+  Matches(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/, { message: 'The photo must be a JPG picture.' }));
+
 class WhereDto {
   @ApiPropertyOptional({ example: 6.5244 }) @IsOptional() @IsLatitude()
   latitude?: number;
@@ -35,7 +41,16 @@ class WhereDto {
   longitude?: number;
 }
 
-export class ConfirmLoadingDto extends WhereDto {
+/** What a phone may have kept while there was no network. */
+class KeptDto extends WhereDto {
+  @ApiPropertyOptional({ description: "The phone's own number for this answer: sent twice, it counts once" }) @IsOptional() @IsUUID()
+  ref?: string;
+
+  @ApiPropertyOptional({ description: 'It was kept without network and happened so many seconds ago (at most a week)' }) @IsOptional() @IsInt() @Min(0) @Max(604_800)
+  ago?: number;
+}
+
+export class ConfirmLoadingDto extends KeptDto {
   @ApiPropertyOptional({ type: [PodLineDto], description: 'Lines left out are confirmed as planned/loaded' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PodLineDto)
   lines?: PodLineDto[];
@@ -44,7 +59,7 @@ export class ConfirmLoadingDto extends WhereDto {
   note?: string;
 }
 
-export class ReceiveDto extends WhereDto {
+export class ReceiveDto extends KeptDto {
   @ApiPropertyOptional({ type: [PodLineDto], description: 'Lines left out are received in full' })
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PodLineDto)
   lines?: PodLineDto[];
@@ -52,17 +67,17 @@ export class ReceiveDto extends WhereDto {
   @ApiPropertyOptional({ example: 'Bisi Adeyemi' }) @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   receiverName?: string;
 
-  @ApiPropertyOptional({ example: 'NG 448812', description: 'The number on the seal of the doors' }) @IsOptional() @IsString() @MaxLength(40) @Transform(trim)
-  sealNumber?: string;
-
-  @ApiPropertyOptional({ description: 'The seal was broken or gone' }) @IsOptional() @IsBoolean()
-  sealBroken?: boolean;
-
   @ApiPropertyOptional({ type: PaidDto, description: 'What was paid at the door, when there was something to collect' }) @IsOptional() @ValidateNested() @Type(() => PaidDto)
   paid?: PaidDto;
 
-  @ApiPropertyOptional({ example: '482913' }) @IsOptional() @IsString() @Length(6, 6) @Matches(/^\d{6}$/, { message: 'The code is 6 digits.' })
+  @ApiPropertyOptional({ example: '4829' }) @IsOptional() @Matches(/^\d{4}$/, { message: 'The code is 4 digits.' })
   code?: string;
+
+  @ApiPropertyOptional({ example: 'Their phone is off', description: 'Why there is no code; needs a photo. The office and the receiver are told.' }) @IsOptional() @IsString() @Length(3, 200) @Transform(trim)
+  noCode?: string;
+
+  @Photo()
+  photo?: string;
 
   @ApiPropertyOptional({ description: 'PNG data URL (data:image/png;base64,...), at most ~200 KB' })
   @IsOptional() @IsString() @MaxLength(280_000, { message: 'The signature image is too large.' })
@@ -71,6 +86,17 @@ export class ReceiveDto extends WhereDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
   note?: string;
+}
+
+export class CouldNotDeliverDto extends KeptDto {
+  @ApiProperty({ description: 'One of the failure reasons' }) @IsUUID()
+  reasonId: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) @Transform(trim)
+  note?: string;
+
+  @Photo()
+  photo?: string;
 }
 
 export class PositionDto {

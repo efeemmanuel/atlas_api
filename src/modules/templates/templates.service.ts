@@ -180,7 +180,7 @@ export class TemplatesService {
   }
 
   private async shown(w: Whose, k: Kind) {
-    return (w.atlas || k.by === 'business') && (w.atlas || !k.module || (await this.settings.isModuleEnabled(w.ws, k.module)));
+    return (w.atlas || k.by === 'business');
   }
   private async known(w: Whose, key: string): Promise<Kind> {
     const k = kindOf(key, w.atlas);
@@ -232,10 +232,10 @@ export class TemplatesService {
 
   /** What customers read is worth a second pair of eyes: somebody could write another bank account into it. */
   private async tellOwners(w: Whose, k: Kind, name: string | null, what: string) {
-    if (w.atlas || k.area !== 'Customers') return;
+    if (w.atlas || !['Clients', 'Receivers'].includes(k.area)) return;
     const [who] = await this.db.query(`SELECT full_name AS name FROM users WHERE id = $1`, [w.user.userId]);
     await this.notices.tell(w.ws, (await ownersOf(this.db, w.ws)).filter((x) => x !== w.user.userId), {
-      title: `"${k.name}" to customers ${what === 'changed' ? 'was changed' : what}`, detail: `${name ? `Template: ${name}. ` : ''}By ${who?.name ?? 'somebody from Atlas'}.`, href: `/templates/${k.key}`, email: true,
+      title: `"${k.name}" to ${k.area.toLowerCase()} ${what === 'changed' ? 'was changed' : what}`, detail: `${name ? `Template: ${name}. ` : ''}By ${who?.name ?? 'somebody from Atlas'}.`, href: `/templates/${k.key}`, email: true,
     });
   }
 }
@@ -246,19 +246,19 @@ const MOMENT_NAMES: Record<string, string> = { ready: 'Are you ready?', on_the_w
 const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
 
 /** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
-export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'codeToCustomer'> | null): string | null {
+export function offBecause(key: string, rules: Pick<OperationalSettings, 'customerUpdates' | 'customerUpdatesBy' | 'customerUpdatesWhen' | 'customerUpdatesEvery' | 'proofOfDeliveryRequired' | 'proofMethod' | 'deliveryCode'> | null): string | null {
   if (!rules) return null;
   const update = /^(update|sms)\.(ready|on_the_way|where_now|delayed|nearby|delivered|failed)$/.exec(key);
   if (update) {
     const by = update[1] === 'update' ? 'email' : 'sms';
-    if (!rules.customerUpdates) return 'Customers are not told about their deliveries. Turn it on in Settings, Deliveries.';
-    if (!rules.customerUpdatesBy.includes(by)) return `Customers hear about their deliveries by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings, Deliveries.`;
-    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Customers are not told every so many minutes where it is. Turn it on in Settings, Deliveries.';
-    if (!(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments customers hear about. Add it in Settings, Deliveries.`;
+    if (!rules.customerUpdates) return 'Receivers are not told about their deliveries. Turn it on in Settings, Deliveries.';
+    if (!rules.customerUpdatesBy.includes(by)) return `Receivers hear about their deliveries by ${rules.customerUpdatesBy.map((w) => BY[w]).join(' and ')}, not ${BY[by]}. Change it in Settings, Deliveries.`;
+    if (update[2] === 'where_now') return rules.customerUpdatesEvery ? null : 'Receivers are not told every so many minutes where it is. Turn it on in Settings, Deliveries.';
+    if (!(rules.customerUpdatesWhen ?? []).includes(update[2] as never)) return `"${MOMENT_NAMES[update[2]]}" is not one of the moments receivers hear about. Add it in Settings, Deliveries.`;
     return null;
   }
   if (key === 'sms.code' || key === 'sms.no_code') {
-    const code = rules.codeToCustomer || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
+    const code = rules.deliveryCode || (rules.proofOfDeliveryRequired && (rules.proofMethod === 'code' || rules.proofMethod === 'both'));
     if (!code) return 'Deliveries do not ask for a code. Change it in Settings, Deliveries.';
   }
   return null;

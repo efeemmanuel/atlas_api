@@ -3,10 +3,10 @@ import type { UpdateMoment } from '../settings/entities/organisation-settings.en
 
 const FIVE = 5 * 60_000;
 
-/** A range around the arrival: narrow close by and with traffic known, wide when it is only a guess. */
-export function windowOf(arrivesAt: Date, source: 'traffic' | 'guess', now = new Date()) {
+/** A range around the arrival: narrow close by and with traffic known, wider when it is only a guess, for every door before it, and when the rider's phone is silent. */
+export function windowOf(arrivesAt: Date, source: 'traffic' | 'guess', now = new Date(), { before = 0, heard = true }: { before?: number | null; heard?: boolean | null } = {}) {
   const left = Math.max(0, arrivesAt.getTime() - now.getTime());
-  const spread = source === 'traffic' ? Math.max(FIVE, left * 0.15) : Math.max(2 * FIVE, left * 0.3);
+  const spread = Math.max(heard === false ? 4 * FIVE : 0, (source === 'traffic' ? Math.max(FIVE, left * 0.15) : Math.max(2 * FIVE, left * 0.3)) + (before ?? 0) * 2 * 60_000);
   const from = Math.max(now.getTime(), Math.floor((now.getTime() + left - spread) / FIVE) * FIVE);
   return { from: new Date(from), to: new Date(Math.ceil((now.getTime() + left + spread) / FIVE) * FIVE) };
 }
@@ -19,10 +19,10 @@ export function clock(from: Date, to: Date, timeZone: string) {
 export const dayWords = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day));
 
 /** Where it is now. What nobody knows is left out; with other stops first there is no time to name. */
-export function whereSentence(w: { place: string | null; km: number | null; when: string; otherStops: boolean }) {
+export function whereSentence(w: { place: string | null; km: number | null; when: string; /** Deliveries that come first; null: nobody knows. */ before: number | null }) {
   const far = w.km === null ? '' : w.km < 1 ? 'less than 1 km from you' : `about ${Math.round(w.km)} km from you`;
   const at = [w.place && `near ${w.place}`, far].filter(Boolean).join(', ');
-  return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.otherStops ? ' The driver has other stops too.' : ''}${at ? '' : ' See on the page where it is now.'}`;
+  return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.before === null ? ' The rider has other stops too.' : w.before ? ` ${w.before === 1 ? '1 other delivery comes' : `${w.before} other deliveries come`} first.` : ''}${at ? '' : ' See on the page where it is now.'}`;
 }
 
 /** One sentence. `when` is already in words, or empty when nobody knows. */
@@ -39,6 +39,6 @@ export function sentence(moment: UpdateMoment, when: string) {
     case 'delivered':
       return 'It has been delivered. Thank you.';
     case 'failed':
-      return "We could not deliver it this time. We'll contact you about what happens next.";
+      return 'We could not deliver it this time. Did the rider come? Please tell us on this page.';
   }
 }

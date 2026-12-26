@@ -7,12 +7,12 @@ import { SettingsModule } from '../settings/settings.module';
 import { ArrivalsService } from '../tracking/arrivals.service';
 import { TrackingModule } from '../tracking/tracking.module';
 import { CustomerMessage, TrackingLink } from './delivery-update.entity';
-import { DeliveryUpdatesController, TrackController } from './delivery-updates.controller';
+import { DeliveryUpdatesController, ReceiversController, TrackController } from './delivery-updates.controller';
 import { DeliveryUpdatesService, RETRY } from './delivery-updates.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([TrackingLink, CustomerMessage]), AccessModule, SettingsModule, TrackingModule],
-  controllers: [DeliveryUpdatesController, TrackController],
+  controllers: [DeliveryUpdatesController, ReceiversController, TrackController],
   providers: [DeliveryUpdatesService],
   exports: [DeliveryUpdatesService],
 })

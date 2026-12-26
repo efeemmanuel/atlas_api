@@ -1,5 +1,5 @@
 /**
- * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary, anthropic.
+ * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary, openai.
  *
  *   GET    /integrations                    integrations.view   every service and its connection (keys as "…a4f2")
  *   GET    /integrations/:provider          integrations.view   one, with health history and changes
@@ -9,11 +9,10 @@
  *   POST   /integrations/:provider/use      *                   use it from now on
  *   POST   /integrations/:provider/off      *                   stop using it, keep its details
  *   DELETE /integrations/:provider          *                   remove it and its key
- *   GET    /ai/status                       any user            is AI connected?
  *   POST   /files                           files.upload        multipart "file", up to 10 MB
  *   GET    /files/:id                       files.upload
  *
- *   * integrations.ai for AI services, integrations.manage for the others
+ *   * integrations.manage
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -27,7 +26,8 @@ import { SaveIntegrationDto, TestIntegrationDto } from './dto/integration.dto';
 import { IntegrationKind } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { AiService, FilesService, MessagingService, UPLOAD_MAX_BYTES, UploadInput } from './senders.service';
+import { SILENCE } from './provider-call';
+import { AiService, SpeechService, FilesService, MessagingService, UPLOAD_MAX_BYTES, UploadInput } from './senders.service';
 
 /** A 1x1 PNG for the storage test. */
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -41,15 +41,15 @@ export class IntegrationsController {
     private readonly messaging: MessagingService,
     private readonly files: FilesService,
     private readonly ai: AiService,
+    private readonly speech: SpeechService,
     private readonly settings: SettingsService,
     private readonly access: AccessService,
     private readonly config: ConfigService,
   ) {}
 
-  /** Connecting AI has its own permission; the other services share one. */
   private async mayChange(user: AuthUser, provider: string) {
     const { kind } = this.integrations.definition(provider);
-    await this.access.requireScope(user, kind === IntegrationKind.AI ? 'integrations.ai' : 'integrations.manage');
+    await this.access.requireScope(user, 'integrations.manage');
     return kind;
   }
 
@@ -105,7 +105,7 @@ export class IntegrationsController {
 
   @Post('integrations/:provider/test')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image. AI: asks for "OK"' })
+  @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image. AI: asks for "OK". Speech: one second of silence' })
   async test(@CurrentUser() user: AuthUser, @Param('provider') provider: string, @Body() dto: TestIntegrationDto) {
     const kind = await this.mayChange(user, provider);
     if ((kind === IntegrationKind.SMS || kind === IntegrationKind.WHATSAPP) && !dto.to) throw IntegrationErrors.testTargetRequired();
@@ -144,17 +144,15 @@ export class IntegrationsController {
         return { detail: 'Test picture uploaded.' };
       }
       case IntegrationKind.AI: {
-        const r = await this.ai.ask(user.tenantId, 'Reply with the single word OK.', { maxTokens: 20, using });
+        const r = await this.ai.ask(user.tenantId, 'Reply with the single word OK.', { maxTokens: 500, using });
         return { detail: `${r.model} answered.` };
       }
+      case IntegrationKind.SPEECH:
+        await this.speech.words(user.tenantId, SILENCE, using);
+        return { detail: 'It took one second of silence.' };
     }
   }
 
-  /** Anyone signed in: the app shows whether AI is connected in the top bar. */
-  @Get('ai/status')
-  aiStatus(@CurrentUser() user: AuthUser) {
-    return this.integrations.aiStatus(user.tenantId);
-  }
 
   @Post('files')
   @RequirePermission('files.upload')

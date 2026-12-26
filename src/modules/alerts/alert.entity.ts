@@ -1,15 +1,12 @@
 /**
  * alerts, alert_events and alert_rule_settings.
  *
- * One open alert per condition: `dedupe_key` (e.g. low_stock:<product>:<location>) is unique among
+ * One open alert per condition: `dedupe_key` (e.g. shipment_late:<shipment>) is unique among
  * alerts that aren't closed. When the condition clears, the alert closes itself ("resolved").
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 export enum AlertRule {
-  LOW_STOCK = 'low_stock',
-  EXPIRY_RISK = 'expiry_risk',
-  UNUSUAL_ADJUSTMENT = 'unusual_adjustment',
   DELIVERY_SHORTAGE = 'delivery_shortage',
   SHIPMENT_LATE = 'shipment_late',
   VEHICLE_DUE = 'vehicle_due',
@@ -50,7 +47,7 @@ export class Alert {
   @Column({ type: 'varchar', length: 1000 })
   message: string;
 
-  /** The record behind it: product, batch, shipment, vehicle, driver, adjustment. */
+  /** The record behind it: shipment, vehicle, driver. */
   @Column({ name: 'entity_type', length: 40 })
   entityType: string;
 
@@ -118,11 +115,6 @@ export class AlertEvent {
 }
 
 export interface AlertRules {
-  /** Tells people in person (orders/sales-notices.service.ts); it raises no alert to deal with. */
-  newSale: { enabled: boolean };
-  lowStock: { enabled: boolean };
-  expiryRisk: { enabled: boolean; days: number };
-  unusualAdjustment: { enabled: boolean; units: number; percent: number };
   deliveryShortage: { enabled: boolean };
   shipmentLate: { enabled: boolean };
   vehicleDue: { enabled: boolean; days: number; km: number };
@@ -130,10 +122,6 @@ export interface AlertRules {
 }
 
 export const DEFAULT_ALERT_RULES: AlertRules = {
-  newSale: { enabled: true },
-  lowStock: { enabled: true },
-  expiryRisk: { enabled: true, days: 30 },
-  unusualAdjustment: { enabled: true, units: 50, percent: 20 },
   deliveryShortage: { enabled: true },
   shipmentLate: { enabled: true },
   vehicleDue: { enabled: true, days: 14, km: 500 },

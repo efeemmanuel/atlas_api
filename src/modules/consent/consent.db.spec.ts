@@ -63,7 +63,7 @@ describe('Consent (real database)', () => {
     expect(terms.versions.map((v: any) => [v.version, v.agreed, v.by])).toEqual([[3, 0, 'Ngozi Obi'], [2, 1, 'Ngozi Obi'], [1, 1, 'Ngozi Obi']]);
     expect(location.versions).toEqual([expect.objectContaining({ version: 0, agreed: 0 })]);
     expect(await consent.agreed({ page: 1, limit: 20, q: 'eze' })).toMatchObject({ total: 2, data: [{ name: 'Amaka Eze', business: 'Eze Foods', version: 2 }, { version: 1 }] });
-    expect((await consent.agreed({ page: 1, limit: 20, kind: 'ai' })).total).toBe(0);
+    expect((await consent.agreed({ page: 1, limit: 20, kind: 'location' })).total).toBe(0);
     const file = await consent.export(ngozi, { format: 'csv' });
     expect(file.buffer.toString()).toContain('Amaka Eze,Eze Foods,Terms and privacy,2');
   });

@@ -61,7 +61,7 @@ describe('the words Atlas comes with', () => {
   });
   const clean2 = (k: (typeof KINDS)[number], body: string) => { const fields = fieldsOf(k); const links = fields.filter((f) => f.type === 'link').map((f) => f.key); return cleanHtml(body, { links, inside: [...links, ...fields.filter((f) => !f.type).map((f) => f.key)] }); };
   it('finds the reason of a notification by what it opens', () => {
-    expect(['/plans/1/counts/2', '/orders/1', '/settings?tab=checks'].map(topicOf)).toEqual(['notice.processes', 'notice.orders', 'notice']);
+    expect(['/routes/1', '/messages/1', '/settings?tab=checks'].map(topicOf)).toEqual(['notice.shipments', 'notice.messages', 'notice']);
   });
 });
 

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 
 export const CashErrors = {
   off: () => new ConflictException({ code: 'CASH_OFF', message: 'Collecting money at the door is not switched on for your business.' }),
-  needsClient: () => new BadRequestException({ code: 'CASH_NEEDS_CLIENT', message: 'Choose the customer the goods belong to: the money collected is owed to them.' }),
+  needsClient: () => new BadRequestException({ code: 'CASH_NEEDS_CLIENT', message: 'Choose the client the goods belong to: the money collected is owed to them.' }),
   feeTooHigh: () => new BadRequestException({ code: 'CASH_FEE_TOO_HIGH', message: 'The delivery price is more than the money for the goods, so it can’t come out of it.' }),
   feeNeeded: () => new BadRequestException({ code: 'CASH_FEE_NEEDED', message: 'Enter the delivery price first.' }),
   goodsNeeded: () => new BadRequestException({ code: 'CASH_GOODS_NEEDED', message: 'Enter what the receiver pays for the goods, or let somebody else pay for the delivery.' }),
@@ -22,7 +22,7 @@ export const CashErrors = {
   notShort: (number: string) => new ConflictException({ code: 'CASH_NOT_SHORT', message: `Nothing is missing from ${number}.` }),
   shortTooMuch: (left: string) => new UnprocessableEntityException({ code: 'CASH_SHORT_TOO_MUCH', message: `Only ${left} is still missing.` }),
   settled: () => new ConflictException({ code: 'CASH_ALREADY_IN', message: 'This money was already given in or checked, so it can’t be changed here.' }),
-  notTransfer: () => new ConflictException({ code: 'CASH_NOT_TRANSFER', message: 'This was paid in cash. It is counted when the driver gives it in.' }),
+  notTransfer: () => new ConflictException({ code: 'CASH_NOT_TRANSFER', message: 'This was paid in cash. It is counted when the rider gives it in.' }),
   nothingForClient: () => new ConflictException({ code: 'CASH_NOTHING_FOR_CLIENT', message: 'There is nothing in the office for this client right now.' }),
   payoutChanged: (now: string) => new ConflictException({ code: 'CASH_PAYOUT_CHANGED', message: `The amount for this client changed: it is ${now} now. Look at it again before you pay.` }),
   future: () => new BadRequestException({ code: 'DATE_IN_FUTURE', message: 'The date can’t be in the future.' }),

@@ -1,6 +1,8 @@
 # Project Atlas API
 
-NestJS + TypeORM + PostgreSQL. JWT auth with Passport. Swagger docs.
+Software for dispatch companies. NestJS + TypeORM + PostgreSQL. JWT auth with Passport. Swagger docs.
+
+Came from the older, larger Atlas? Start with a new, empty database (another `DB_NAME`): the old one stays as it is, as a copy. Don't start this version on the old database.
 
 ## Run it locally
 

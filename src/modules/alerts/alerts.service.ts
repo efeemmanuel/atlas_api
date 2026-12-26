@@ -2,11 +2,9 @@
  * AlertsService: warns the right people early.
  *
  * How alerts appear:
- *   - right after a stock change commits (TypeORM afterTransactionCommit): low stock for the touched
- *     product/location pairs, and unusual adjustments
  *   - when Proof of delivery records a shortage (raiseShortage)
- *   - the check (runChecks): low stock, expiry risk, late shipments, vehicle services/documents due,
- *     driver licences due. It runs every hour for businesses with Alerts on, and on demand.
+ *   - the check (runChecks): late deliveries, vehicle services/documents due,
+ *     driver licences due. It runs every hour for every business, and on demand.
  *
  * One open alert per condition (dedupe key, enforced by a partial unique index). When a check finds
  * the condition gone, the open alert closes itself as "resolved".
@@ -14,13 +12,10 @@
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntitySubscriberInterface, In, IsNull, Not, Repository, TransactionCommitEvent } from 'typeorm';
+import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
-import { MovementType } from '../inventory/entities/stock.entity';
-import { StockChangedNote } from '../inventory/stock.service';
-import { SettingsService } from '../settings/settings.service';
 import { ListAlertsQuery, UpdateAlertRulesDto } from './dto/alert.dto';
 import { Alert, AlertEvent, AlertRule, AlertRules, AlertRuleSettings, AlertSeverity, AlertStatus, DEFAULT_ALERT_RULES } from './alert.entity';
 import { AlertErrors } from './alerts.errors';
@@ -42,7 +37,7 @@ export interface NewAlert {
 }
 
 @Injectable()
-export class AlertsService implements EntitySubscriberInterface {
+export class AlertsService {
   private readonly logger = new Logger(AlertsService.name);
 
   constructor(
@@ -50,12 +45,8 @@ export class AlertsService implements EntitySubscriberInterface {
     @InjectRepository(Alert) private readonly alerts: Repository<Alert>,
     @InjectRepository(AlertEvent) private readonly events: Repository<AlertEvent>,
     @InjectRepository(AlertRuleSettings) private readonly ruleSettings: Repository<AlertRuleSettings>,
-    private readonly settings: SettingsService,
     private readonly audit: AuditService,
-  ) {
-    // Listen for committed transactions (built into TypeORM; no extra package).
-    dataSource.subscribers.push(this);
-  }
+  ) {}
 
   // ================================================================== reads
 
@@ -146,7 +137,7 @@ export class AlertsService implements EntitySubscriberInterface {
   /** Proof of delivery: received less than loaded. */
   async raiseShortage(tenantId: string, s: { shipmentId: string; number: string; branchId: string }, lines: { lineNumber: number; loaded: number; received: number; reason?: string | null }[]) {
     try {
-      if (!(await this.isOn(tenantId)) || !(await this.getRules(tenantId)).deliveryShortage.enabled) return;
+      if (!(await this.getRules(tenantId)).deliveryShortage.enabled) return;
       const short = lines.filter((l) => l.received < l.loaded);
       if (short.length === 0) return;
       const detail = short.map((l) => `line ${l.lineNumber}: ${qty(l.received)} of ${qty(l.loaded)}${l.reason ? ` (${l.reason})` : ''}`).join('; ');
@@ -164,47 +155,20 @@ export class AlertsService implements EntitySubscriberInterface {
     }
   }
 
-  // ======================================================== after a commit
-
-  /** TypeORM calls this after every committed transaction. Only stock notes matter here. */
-  afterTransactionCommit(event: TransactionCommitEvent) {
-    const notes = (event.queryRunner.data as { stockChanged?: StockChangedNote[] })?.stockChanged;
-    if (!notes?.length) return;
-    (event.queryRunner.data as { stockChanged?: StockChangedNote[] }).stockChanged = [];
-    // Runs after the request's own work; errors are logged, never thrown.
-    setImmediate(() => void this.afterStockChange(notes));
-  }
-
-  async afterStockChange(notes: StockChangedNote[]) {
-    for (const note of notes) {
-      try {
-        if (!(await this.isOn(note.tenantId))) continue;
-        const rules = await this.getRules(note.tenantId);
-        if (rules.lowStock.enabled) await this.checkLowStock(note.tenantId, note.pairs);
-        if (rules.unusualAdjustment.enabled) await this.checkAdjustments(note.tenantId, note.movements, rules.unusualAdjustment);
-      } catch (err) {
-        this.logger.error(`Stock alert check failed: ${(err as Error).message}`);
-      }
-    }
-  }
-
   // ================================================================ checks
 
   /** All checks for one business. */
   async runChecks(tenantId: string) {
     const rules = await this.getRules(tenantId);
-    const [inventory, shipments, fleet] = await Promise.all(['inventory', 'shipments', 'fleet'].map((m) => this.settings.isModuleEnabled(tenantId, m)));
-    if (inventory && rules.lowStock.enabled) await this.checkLowStock(tenantId);
-    if (inventory && rules.expiryRisk.enabled) await this.checkExpiry(tenantId, rules.expiryRisk.days);
-    if (shipments && rules.shipmentLate.enabled) await this.checkLate(tenantId);
-    if (fleet && rules.vehicleDue.enabled) await this.checkVehicles(tenantId, rules.vehicleDue.days, rules.vehicleDue.km);
-    if (fleet && rules.licenceDue.enabled) await this.checkLicences(tenantId, rules.licenceDue.days);
+    if (rules.shipmentLate.enabled) await this.checkLate(tenantId);
+    if (rules.vehicleDue.enabled) await this.checkVehicles(tenantId, rules.vehicleDue.days, rules.vehicleDue.km);
+    if (rules.licenceDue.enabled) await this.checkLicences(tenantId, rules.licenceDue.days);
     return this.count(tenantId);
   }
 
-  /** Hourly: every business with Alerts on. One failing business doesn't stop the others. */
+  /** Hourly: every business. One failing business doesn't stop the others. */
   async runAll() {
-    const rows: { tenant_id: string }[] = await this.dataSource.query(`SELECT tenant_id FROM tenant_modules WHERE module_key = 'alerts' AND enabled = true`);
+    const rows: { tenant_id: string }[] = await this.dataSource.query(`SELECT id AS tenant_id FROM tenants WHERE status = 'active'`);
     for (const r of rows) {
       try {
         await this.runChecks(r.tenant_id);
@@ -212,108 +176,6 @@ export class AlertsService implements EntitySubscriberInterface {
         this.logger.error(`Alert checks failed for tenant ${r.tenant_id}: ${(err as Error).message}`);
       }
     }
-  }
-
-  /** Available (on hand − reserved) at or below the reorder level. `pairs` limits it to those product/locations. */
-  async checkLowStock(tenantId: string, pairs?: { productId: string; locationId: string }[]) {
-    if (pairs && pairs.length === 0) return;
-    const params: unknown[] = [tenantId];
-    let filter = '';
-    if (pairs) {
-      params.push(pairs.map((p) => p.productId), pairs.map((p) => p.locationId));
-      filter = `AND (p.id, l.id) IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))`;
-    }
-    const rows: { product_id: string; location_id: string; branch_id: string; name: string; unit: string; location: string; available: string; reorder: string }[] =
-      await this.dataSource.query(
-        `SELECT p.id AS product_id, l.id AS location_id, l.branch_id, p.name, p.unit_code AS unit, l.name AS location,
-                COALESCE(SUM(b.on_hand - b.reserved), 0)::text AS available, p.reorder_level::text AS reorder
-           FROM products p
-           JOIN locations l ON l.tenant_id = p.tenant_id
-           LEFT JOIN stock_balances b ON b.product_id = p.id AND b.location_id = l.id AND b.tenant_id = p.tenant_id
-          WHERE p.tenant_id = $1 AND p.reorder_level IS NOT NULL ${filter}
-            AND EXISTS (SELECT 1 FROM stock_balances x WHERE x.product_id = p.id AND x.location_id = l.id)
-          GROUP BY p.id, l.id
-         HAVING COALESCE(SUM(b.on_hand - b.reserved), 0) <= p.reorder_level`,
-        params,
-      );
-    const low = new Set<string>();
-    for (const r of rows) {
-      const key = `low_stock:${r.product_id}:${r.location_id}`;
-      low.add(key);
-      const available = Number(r.available);
-      await this.raise(tenantId, {
-        rule: AlertRule.LOW_STOCK,
-        severity: available <= 0 ? AlertSeverity.CRITICAL : AlertSeverity.WARNING,
-        title: `Low stock: ${r.name} at ${r.location}`,
-        message: `${qty(available)} ${r.unit} available at ${r.location}; reorder level is ${qty(Number(r.reorder))}.`,
-        entityType: 'product',
-        entityId: r.product_id,
-        branchId: r.branch_id,
-        dedupeKey: key,
-      });
-    }
-    await this.resolve(tenantId, AlertRule.LOW_STOCK, low, pairs?.map((p) => `low_stock:${p.productId}:${p.locationId}`));
-  }
-
-  /** Adjustments bigger than N units or N% of what was there. */
-  private async checkAdjustments(tenantId: string, movements: StockChangedNote['movements'], rule: AlertRules['unusualAdjustment']) {
-    for (const m of movements.filter((x) => x.type === MovementType.ADJUSTMENT)) {
-      const [row] = await this.dataSource.query(
-        `SELECT COALESCE(SUM(b.on_hand), 0)::text AS on_hand, p.name, p.unit_code AS unit, l.name AS location
-           FROM products p JOIN locations l ON l.id = $3
-           LEFT JOIN stock_balances b ON b.product_id = p.id AND b.location_id = l.id
-          WHERE p.tenant_id = $1 AND p.id = $2 GROUP BY p.id, l.id`,
-        [tenantId, m.productId, m.locationId],
-      );
-      if (!row) continue;
-      const before = Number(row.on_hand) - m.quantity;
-      const size = Math.abs(m.quantity);
-      const percent = before > 0 ? (size / before) * 100 : 100;
-      if (size < rule.units && percent < rule.percent) continue;
-      await this.raise(tenantId, {
-        rule: AlertRule.UNUSUAL_ADJUSTMENT,
-        title: `Unusual adjustment: ${row.name} at ${row.location}`,
-        message: `Stock was adjusted by ${m.quantity > 0 ? '+' : ''}${qty(m.quantity)} ${row.unit} (${Math.round(percent)}% of ${qty(before)}).`,
-        entityType: 'stock_adjustment',
-        entityId: m.sourceId,
-        branchId: m.branchId,
-        dedupeKey: `unusual_adjustment:${m.id}`,
-      });
-    }
-  }
-
-  /** Batches with stock that expire within `days` (or already have). */
-  async checkExpiry(tenantId: string, days: number) {
-    const rows: { batch_id: string; location_id: string; branch_id: string; batch: string; expires: string; name: string; unit: string; location: string; on_hand: string }[] =
-      await this.dataSource.query(
-        `SELECT bt.id AS batch_id, l.id AS location_id, l.branch_id, bt.batch_number AS batch, bt.expires_at::text AS expires,
-                p.name, p.unit_code AS unit, l.name AS location, SUM(b.on_hand)::text AS on_hand
-           FROM stock_balances b
-           JOIN batches bt ON bt.id = b.batch_id
-           JOIN products p ON p.id = b.product_id
-           JOIN locations l ON l.id = b.location_id
-          WHERE b.tenant_id = $1 AND bt.status = 'active' AND bt.expires_at IS NOT NULL AND bt.expires_at <= $2::date
-          GROUP BY bt.id, l.id, p.id HAVING SUM(b.on_hand) > 0`,
-        [tenantId, addDays(days)],
-      );
-    const found = new Set<string>();
-    const today = addDays(0);
-    for (const r of rows) {
-      const key = `expiry_risk:${r.batch_id}:${r.location_id}`;
-      found.add(key);
-      const expired = r.expires < today;
-      await this.raise(tenantId, {
-        rule: AlertRule.EXPIRY_RISK,
-        severity: expired ? AlertSeverity.CRITICAL : AlertSeverity.WARNING,
-        title: `${expired ? 'Expired' : 'Expiring soon'}: ${r.name} batch ${r.batch}`,
-        message: `${qty(Number(r.on_hand))} ${r.unit} of batch ${r.batch} at ${r.location} ${expired ? 'expired on' : 'expires on'} ${displayDate(r.expires)}.`,
-        entityType: 'batch',
-        entityId: r.batch_id,
-        branchId: r.branch_id,
-        dedupeKey: key,
-      });
-    }
-    await this.resolve(tenantId, AlertRule.EXPIRY_RISK, found);
   }
 
   /** Open shipments past the end of their delivery window. */
@@ -420,10 +282,6 @@ export class AlertsService implements EntitySubscriberInterface {
   }
 
   // ================================================================ helpers
-
-  isOn(tenantId: string) {
-    return this.settings.isModuleEnabled(tenantId, 'alerts');
-  }
 
   private async find(tenantId: string, id: string, scope: BranchScope) {
     const alert = await this.alerts.findOne({ where: { id, tenantId } });

@@ -1,8 +1,9 @@
 /**
- * Dashboard and report routes (signed in, under /api/v1). Needs the "Reports" module on.
+ * Dashboard and report routes (signed in, under /api/v1). 
  *
- *   GET /dashboard?branchId=&from=&to=                          reports.view
- *   GET /reports/:name?branchId=&from=&to=&format=json|csv|xlsx reports.view   on-time, deliveries, stock
+ *   GET /dashboard?branchId=&from=&to=                          dashboard.view
+ *   GET /dashboard/trends?interval=day|week                     dashboard.view
+ *   GET /reports/:name?branchId=&from=&to=&format=json|csv|xlsx reports.view   on-time, deliveries
  */
 import { Controller, Get, Param, ParseEnumPipe, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -13,8 +14,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
-import { analyticsParts, DashboardService } from './dashboard.service';
+import { DashboardService } from './dashboard.service';
 import { ReportName, ReportsService } from './reports.service';
 
 export enum ReportFormat {
@@ -47,7 +47,6 @@ export class TrendsQueryDto extends DashboardQueryDto {
 
 @ApiTags('Dashboard and reports')
 @ApiBearerAuth()
-@RequireModule('reports')
 @Controller()
 export class DashboardController {
   constructor(
@@ -58,22 +57,19 @@ export class DashboardController {
   ) {}
 
   @Get('dashboard')
-  @ApiOperation({ summary: 'Every card for your branches; cards for modules that are off are null' })
+  @RequirePermission('dashboard.view')
+  @ApiOperation({ summary: 'Every card for your branches' })
   async get(@CurrentUser() user: AuthUser, @Query() q: DashboardQueryDto) {
-    // The Analytics screen reads these totals too.
-    const scope = this.access.requireScope(user, 'dashboard.view').catch(() => this.access.requireScope(user, 'analytics.view'));
+    const scope = await this.access.requireScope(user, 'dashboard.view');
     const has = await this.access.getAccess(user.tenantId, user.userId);
-    const home = has.has('dashboard.view');
-    return this.dashboard.get(user.tenantId, user.userId, await scope, q, {
-      orders: home || has.has('analytics.sales'), onTime: home || has.has('analytics.deliveries'), costs: has.has('costs.view') || has.has('analytics.costs'),
-    }, (key) => has.has(key));
+    return this.dashboard.get(user.tenantId, user.userId, scope, q, (key) => has.has(key));
   }
 
-  @Get('analytics/trends')
-  @RequirePermission('analytics.view')
-  @ApiOperation({ summary: 'Orders, deliveries, on-time and costs per day or week, for charts' })
+  @Get('dashboard/trends')
+  @RequirePermission('dashboard.view')
+  @ApiOperation({ summary: 'Deliveries, on time and late, per day or week, for charts' })
   async trends(@CurrentUser() user: AuthUser, @Query() q: TrendsQueryDto) {
-    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'analytics.view'), q, analyticsParts(await this.access.getAccess(user.tenantId, user.userId)));
+    return this.dashboard.trends(user.tenantId, await this.access.requireScope(user, 'dashboard.view'), q);
   }
 
   @Get('reports/:name')

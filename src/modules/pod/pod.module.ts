@@ -6,19 +6,19 @@ import { AlertsModule } from '../alerts/alerts.module';
 import { CustodyModule } from '../custody/custody.module';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { NoticesModule } from '../notices/notices.module';
-import { PartnersModule } from '../partners/partners.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { RoadModule } from '../road/road.module';
 import { TrackingModule } from '../tracking/tracking.module';
-import { DeliveryLinksController, PodStaffController } from './pod.controller';
-import { CustodyRecord, DeliveryLink } from './pod.entity';
+import { DeliveryLinksController, PodStaffController, RiderPageController, RiderPagesController } from './pod.controller';
+import { CustodyRecord, DeliveryLink, RiderPage } from './pod.entity';
 import { PodService } from './pod.service';
+import { RiderPageService } from './rider-page.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, PartnersModule, NoticesModule, RoadModule],
-  controllers: [PodStaffController, DeliveryLinksController],
-  providers: [PodService],
+  imports: [TypeOrmModule.forFeature([DeliveryLink, CustodyRecord, RiderPage]), AccessModule, AlertsModule, CustodyModule, SettingsModule, ShipmentsModule, TrackingModule, NoticesModule, RoadModule],
+  controllers: [PodStaffController, DeliveryLinksController, RiderPagesController, RiderPageController],
+  providers: [PodService, RiderPageService],
   exports: [PodService],
 })
 export class PodModule implements OnModuleInit {

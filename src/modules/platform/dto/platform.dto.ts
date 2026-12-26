@@ -2,41 +2,15 @@
 import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsTimeZone, IsUrl,
-  IsUUID, Length, Matches, Max, MaxLength, Min, registerDecorator, ValidateIf, ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsOptional, IsString, IsTimeZone, IsUrl,
+  IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
 import { TEAM_SIZES, TeamSize } from '../../access/approvals';
-import { MODEL_KEYS, MODULE_KEYS, PackKey, PACKS } from '../../settings/catalog';
-import { EXTRA_KEYS, SCENE_PACKS, THEMES } from '../../settings/extras';
-import { CatalogStatus } from '../entities/sector-pack.entity';
+import { CatalogStatus } from '../entities/plan.entity';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
-export const PACK_ART = ['truck', 'van', 'warehouse', 'store', 'parcel'] as const;
-
-/** { fleet: true, costs: false }: known features only, yes or no. */
-function IsFeatureChanges() {
-  return (target: object, propertyName: string) =>
-    registerDecorator({
-      target: target.constructor,
-      propertyName,
-      options: { message: 'features must be known features set to true or false.' },
-      validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, on]) => MODULE_KEYS.includes(k) && typeof on === 'boolean') },
-    });
-}
-
-/** { 'theme:tower': 5000 }: known things only, each with a price of 0 or more, to the kobo. */
-function IsPrices() {
-  return (target: object, propertyName: string) =>
-    registerDecorator({
-      target: target.constructor,
-      propertyName,
-      options: { message: 'Each extra needs a price of 0 or more.' },
-      validator: { validate: (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, p]) => EXTRA_KEYS.includes(k) && typeof p === 'number' && p >= 0 && p <= 999_999_999_999 && Math.abs(p * 100 - Math.round(p * 100)) < 1e-4) },
-    });
-}
-
 // ------------------------------------------------------------------ sign-in
 
 export class PlatformLoginDto {
@@ -69,45 +43,7 @@ export class PlatformTokenDto {
   refreshToken: string;
 }
 
-// ---------------------------------------------------------- packs and plans
-
-class PackDto {
-  @ApiProperty({ example: 'Cold chain' }) @IsString() @Transform(trim) @Length(2, 80, { message: 'Give the pack a name.' })
-  name: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @Transform(trim) @MaxLength(200)
-  description?: string;
-
-  @ApiPropertyOptional({ enum: PACK_ART }) @IsOptional() @IsIn(PACK_ART)
-  art?: string;
-
-  @ApiPropertyOptional({ example: '#0f766e' }) @IsOptional() @IsHexColor() @Length(7, 7)
-  color?: string;
-
-  @ApiProperty({ enum: MODULE_KEYS, isArray: true }) @IsArray() @ArrayUnique() @IsIn(MODULE_KEYS, { each: true })
-  features: string[];
-}
-
-/** applyTo: 'all' = tenants who have it get the change too; 'new' = they stay exactly as they are. */
-class PackFields extends PartialType(PackDto) {}
-export class UpdatePackDto extends PackFields {
-  @ApiPropertyOptional({ enum: ['all', 'new'] }) @IsOptional() @IsIn(['all', 'new'])
-  applyTo?: 'all' | 'new';
-}
-
-export class UpdateKindDto {
-  @ApiPropertyOptional({ example: 'Dispatch company' }) @IsOptional() @IsString() @Transform(trim) @Length(2, 80, { message: 'Give this kind of business a name.' })
-  name?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @Transform(trim) @Length(10, 200, { message: 'Say in a line or two what such a business does (10 to 200 characters).' })
-  description?: string;
-
-  @ApiPropertyOptional({ enum: MODULE_KEYS, isArray: true, description: 'Everything that is ticked to begin with' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODULE_KEYS, { each: true })
-  features?: string[];
-
-  @ApiPropertyOptional({ enum: ['all', 'new'] }) @IsOptional() @IsIn(['all', 'new'])
-  applyTo?: 'all' | 'new';
-}
+// ---------------------------------------------------------- plans
 
 export class CreatePlanDto {
   @ApiProperty({ example: 'Growth' }) @IsString() @Transform(trim) @Length(2, 80, { message: 'Give the plan a name.' })
@@ -125,26 +61,16 @@ export class CreatePlanDto {
   @ApiPropertyOptional({ enum: ['monthly', 'yearly'] }) @IsOptional() @IsIn(['monthly', 'yearly'])
   period?: 'monthly' | 'yearly';
 
-  @ApiPropertyOptional({ nullable: true, description: 'Null = every feature' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODULE_KEYS, { each: true })
-  features?: string[] | null;
-
-  @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
-  themes?: string[] | null;
-
-  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
-  scenePacks?: string[] | null;
-
-  @ApiPropertyOptional({ example: { 'theme:tower': 5000 }, description: 'What the plan asks for things it does not include' }) @IsOptional() @IsPrices()
-  addOns?: Record<string, number>;
-
   @ApiPropertyOptional({ nullable: true, description: 'Null = no limit' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxBranches?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Questions a month that use the AI' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
+  maxQuestions?: number | null;
 }
+/** applyTo: 'all' = businesses that have it get the change too; 'new' = they keep their price and limits. */
 class PlanFields extends PartialType(CreatePlanDto) {}
 export class UpdatePlanDto extends PlanFields {
   @ApiPropertyOptional({ enum: ['all', 'new'] }) @IsOptional() @IsIn(['all', 'new'])
@@ -162,40 +88,22 @@ export class OrderDto {
 // ------------------------------------------------------------------ tenants
 
 export class OwnLimitsDto {
-  @ApiPropertyOptional({ enum: THEMES, isArray: true, nullable: true, description: 'Null = every theme' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one theme.' }) @ArrayUnique() @IsIn(THEMES, { each: true })
-  themes?: string[] | null;
-
-  @ApiPropertyOptional({ enum: SCENE_PACKS, isArray: true, nullable: true, description: 'Null = every 3D pack' })
-  @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one 3D pack.' }) @ArrayUnique() @IsIn(SCENE_PACKS, { each: true })
-  scenePacks?: string[] | null;
-
-  @ApiPropertyOptional({ enum: EXTRA_KEYS, isArray: true, description: 'Things on top of the plan, at the price the plan sets' })
-  @IsOptional() @IsArray() @ArrayUnique() @IsIn(EXTRA_KEYS, { each: true })
-  extras?: string[];
-
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxUsers?: number | null;
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxBranches?: number | null;
 
+  @ApiPropertyOptional({ nullable: true, description: 'Questions a month that use the AI' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
+  maxQuestions?: number | null;
+
   @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(999_999_999_999)
   price?: number;
 }
 
 export class SetupDto {
-  @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(50) @ArrayUnique() @IsUUID(undefined, { each: true })
-  packIds: string[];
-
-  @ApiPropertyOptional({ enum: MODEL_KEYS, isArray: true, description: 'What kinds of business it is. A pack without one comes whole; one with several gets the features of all of them' }) @IsOptional() @IsArray() @ArrayUnique() @IsIn(MODEL_KEYS, { each: true, message: 'Choose one of the business models.' })
-  models?: string[];
-
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsUUID()
   planId?: string | null;
-
-  @ApiPropertyOptional({ example: { fleet: true, costs: false }, description: 'Changes for this business only' }) @IsOptional() @IsObject() @IsFeatureChanges()
-  features?: Record<string, boolean>;
 
   @ApiPropertyOptional({ type: OwnLimitsDto, description: 'What is here wins over the plan' }) @IsOptional() @ValidateNested() @Type(() => OwnLimitsDto)
   limits?: OwnLimitsDto;
@@ -213,9 +121,6 @@ export class FirstAdminDto {
 }
 
 class BrandingDto {
-  @ApiPropertyOptional({ enum: THEMES }) @IsOptional() @IsIn(THEMES)
-  theme?: string;
-
   @ApiPropertyOptional({ example: '#7c3aed' }) @IsOptional() @IsHexColor() @Length(7, 7)
   brandColor?: string;
 
@@ -243,32 +148,6 @@ export class CreateTenantDto {
   branding?: BrandingDto;
 }
 
-export class AskForPackDto {
-  @ApiProperty({ enum: PACKS.map((p) => p.key) }) @IsIn(PACKS.map((p) => p.key), { message: 'Choose a sector pack.' })
-  pack: PackKey;
-
-  @ApiPropertyOptional({ enum: MODEL_KEYS, description: 'What kind of business it is there. Left out, the pack comes whole' }) @IsOptional() @IsIn(MODEL_KEYS, { message: 'Choose one of the business models.' })
-  model?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) @Transform(trim)
-  note?: string;
-}
-
-export class ApprovePackDto {
-  @ApiPropertyOptional({ example: 10000, description: "In the currency and period of its plan. Default: the plan's price for this pack" }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e11)
-  price?: number;
-}
-
-export class RefusePackDto {
-  @ApiProperty() @IsString() @Transform(trim) @Length(3, 500, { message: 'Say why, in a few words.' })
-  reason: string;
-}
-
-export class WaitingRequestsQuery {
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  tenantId?: string;
-}
-
 export class SuspendDto {
   @ApiProperty({ example: 'Two months unpaid' }) @IsString() @Transform(trim) @Length(3, 500, { message: 'Say why, in a few words.' })
   reason: string;
@@ -288,12 +167,6 @@ export class ListTenantsQuery extends PageDto {
 
   @ApiPropertyOptional({ enum: ['active', 'suspended', 'quiet', 'waiting'], description: 'quiet: nobody signed in for 30 days. waiting: no admin has joined yet' }) @IsOptional() @IsIn(['active', 'suspended', 'quiet', 'waiting'])
   status?: 'active' | 'suspended' | 'quiet' | 'waiting';
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  packId?: string;
-
-  @ApiPropertyOptional({ enum: MODEL_KEYS }) @IsOptional() @IsIn(MODEL_KEYS)
-  kind?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   planId?: string;

@@ -56,11 +56,10 @@ async function expectError(p: Promise<unknown>, code: string) {
 
 const ada = { userId: 'u-ada', tenantId: 't-1', email: 'ada@chifoods.com' };
 const kofi = { userId: 'u-kofi', tenantId: 't-2', email: 'kofi@haulage.com.gh' };
-const ngozi = { name: 'Mama Ngozi Stores', isCustomer: true, phone: '0803 123 4567' };
+const ngozi = { name: 'Mama Ngozi Stores', phone: '0803 123 4567' };
 
 describe('PartnersService', () => {
   let partners: FakeRepo, addresses: FakeRepo, branches: FakeRepo;
-  let enabled: Record<string, string[]>;
   let service: PartnersService;
   let settings: any;
 
@@ -69,7 +68,6 @@ describe('PartnersService', () => {
     addresses = new FakeRepo();
     branches = new FakeRepo();
     branches.rows.push({ id: 'b-lag', tenantId: 't-1', code: 'LAG' });
-    enabled = { 't-1': ['customers', 'suppliers'], 't-2': ['customers'] };
 
     const counters = new Map<string, number>();
     const sequences = {
@@ -80,7 +78,6 @@ describe('PartnersService', () => {
       },
     };
     settings = {
-      isModuleEnabled: async (t: string, key: string) => enabled[t]?.includes(key) ?? false,
       getOrganisation: async (t: string) => ({ country: t === 't-2' ? 'GH' : 'NG' }),
       normalisePhone: SettingsService.prototype.normalisePhone,
     };
@@ -89,15 +86,14 @@ describe('PartnersService', () => {
 
     service = new PartnersService(
       partners as any, addresses as any, branches as any, dataSource as any, sequences as any, settings,
-      { record: jest.fn() } as unknown as AuditService, { changed: jest.fn() } as any,
+      { record: jest.fn() } as unknown as AuditService,
     );
   });
 
-  it('gives codes per business: CUS for customers, SUP for suppliers only', async () => {
+  it('gives codes per business', async () => {
     expect((await service.create(ada, ngozi)).code).toBe('CUS-00001');
-    expect((await service.create(ada, { name: 'Golden Grains', isSupplier: true })).code).toBe('SUP-00001');
-    expect((await service.create(ada, { name: 'Both Ltd', isCustomer: true, isSupplier: true })).code).toBe('CUS-00002');
-    expect((await service.create(kofi, { name: 'Accra Mart', isCustomer: true })).code).toBe('CUS-00001');
+    expect((await service.create(ada, { name: 'Golden Grains' })).code).toBe('CUS-00002');
+    expect((await service.create(kofi, { name: 'Accra Mart' })).code).toBe('CUS-00001');
   });
 
   it('keeps how a customer wants delivery updates, when added and when changed', async () => {
@@ -107,24 +103,17 @@ describe('PartnersService', () => {
     expect((await service.update(ada, saved.id, { updatesBy: null })).updatesBy).toBeNull();
   });
 
-  it('needs at least one role, and the matching module switched on', async () => {
-    await expectError(service.create(ada, { name: 'Nobody' }), 'PARTNER_ROLE_REQUIRED');
-    await expectError(service.create(kofi, { name: 'Ghana Supplier', isSupplier: true }), 'MODULE_DISABLED');
-    enabled['t-2'] = [];
-    await expectError(service.list('t-2', { page: 1, limit: 20 }), 'MODULE_DISABLED');
-  });
-
   it('warns about a duplicate phone, and saves when confirmed', async () => {
     const first = await service.create(ada, ngozi);
     expect(first.phone).toBe('+2348031234567');
-    const err = await service.create(ada, { name: 'Ngozi Again', isCustomer: true, phone: '+234 803 123 4567' }).catch((e) => e);
+    const err = await service.create(ada, { name: 'Ngozi Again', phone: '+234 803 123 4567' }).catch((e) => e);
     expect(err.getResponse()).toMatchObject({
       code: 'PARTNER_POSSIBLE_DUPLICATE',
       message: 'Mama Ngozi Stores already uses +2348031234567. Save anyway?',
     });
-    await expect(service.create(ada, { name: 'Ngozi Again', isCustomer: true, phone: '08031234567', confirmDuplicate: true })).resolves.toBeTruthy();
+    await expect(service.create(ada, { name: 'Ngozi Again', phone: '08031234567', confirmDuplicate: true })).resolves.toBeTruthy();
     // Another business can use the same phone freely.
-    await expect(service.create(kofi, { name: 'Ngozi Ghana', isCustomer: true, phone: '+2348031234567' })).resolves.toBeTruthy();
+    await expect(service.create(kofi, { name: 'Ngozi Ghana', phone: '+2348031234567' })).resolves.toBeTruthy();
   });
 
   it('keeps one default address per type', async () => {
@@ -148,32 +137,24 @@ describe('PartnersService', () => {
     expect(defaults()).toEqual(['billing:-', 'delivery:Ikeja shop']); // the remaining one takes over
   });
 
-  it('refuses inactive customers and non-suppliers for later modules', async () => {
+  it('an inactive client takes no new deliveries, and another business never sees it', async () => {
     const c = await service.create(ada, ngozi);
-    await expect(service.assertActiveCustomer('t-1', c.id)).resolves.toBeTruthy();
-    await expectError(service.assertActiveSupplier('t-1', c.id), 'PARTNER_NOT_SUPPLIER');
+    await expect(service.assertActive('t-1', c.id)).resolves.toBeTruthy();
+    await expectError(service.assertActive('t-2', c.id), 'PARTNER_NOT_FOUND');
     await service.deactivate(ada, c.id);
-    await expectError(service.assertActiveCustomer('t-1', c.id), 'PARTNER_INACTIVE');
+    await expectError(service.assertActive('t-1', c.id), 'PARTNER_INACTIVE');
     await expectError(service.deactivate(ada, c.id), 'PARTNER_ALREADY_INACTIVE');
-  });
-
-  it("hides suppliers while the Suppliers module is off, and other businesses' partners", async () => {
-    const s = await service.create(ada, { name: 'Golden Grains', isSupplier: true });
-    await service.create(ada, ngozi);
-    enabled['t-1'] = ['customers'];
-    expect((await service.list('t-1', { page: 1, limit: 20 })).data.map((p) => p.name)).toEqual(['Mama Ngozi Stores']);
-    await expectError(service.get('t-1', s.id), 'PARTNER_NOT_FOUND');
-    await expectError(service.get('t-2', s.id), 'PARTNER_NOT_FOUND');
+    expect((await service.list('t-2', { page: 1, limit: 20 })).data).toEqual([]);
   });
 
   it('checks the home branch belongs to the business', async () => {
-    await expectError(service.create(kofi, { name: 'X', isCustomer: true, branchId: 'b-lag' }), 'BRANCH_NOT_FOUND');
+    await expectError(service.create(kofi, { name: 'X', branchId: 'b-lag' }), 'BRANCH_NOT_FOUND');
     await expect(service.create(ada, { ...ngozi, branchId: 'b-lag' })).resolves.toMatchObject({ branchId: 'b-lag' });
   });
 
   describe('bulk import', () => {
     let jobs: FakeRepo, rows: FakeRepo, bulk: BulkPartnersService;
-    const header = 'name,is_customer,is_supplier,type,tier,contact_person,email,phone,tax_id,branch,notes,delivery_line1,delivery_city,delivery_state,delivery_contact_name,delivery_contact_phone,allow_duplicate\n';
+    const header = 'name,type,contact_person,email,phone,tax_id,branch,notes,delivery_line1,delivery_city,delivery_state,delivery_contact_name,delivery_contact_phone,allow_duplicate\n';
     const file = (text: string) => ({ originalname: 'customers.csv', buffer: Buffer.from(header + text, 'utf8') });
 
     beforeEach(async () => {
@@ -185,20 +166,19 @@ describe('PartnersService', () => {
 
     it('checks each row, then creates the valid ones with their delivery address', async () => {
       const job = await bulk.upload(ada, file([
-        'Bisi Provisions,yes,no,,Retailer,,bisi@shop.ng,0805 111 2222,,lag,,7 Ojuelegba Rd,Surulere,Lagos,Bisi,0805 111 2222,no', // 2 ok
-        'Nobody Ltd,no,no,,,,,,,,,,,,,,',                         // 3 no role
-        'Bad Email,yes,,,,,not-an-email,,,,,,,,,,',              // 4 bad email
-        'Ngozi Copy,yes,,,,,,08031234567,,,,,,,,,',              // 5 duplicate of existing
-        'Ngozi Copy 2,yes,,,,,,08031234567,,,,,,,,,yes',         // 6 allowed duplicate
-        'Kano Depot,yes,,,,,,,,KAN,,,,,,,',                      // 7 unknown branch
-        'Bisi Twin,yes,,,,,bisi@shop.ng,,,,,,,,,,',              // 8 duplicate in file
-        'Bad Tier,yes,,,boss,,,,,,,,,,,,',                       // 9 bad tier
+        'Bisi Provisions,,,bisi@shop.ng,0805 111 2222,,lag,,7 Ojuelegba Rd,Surulere,Lagos,Bisi,0805 111 2222,no', // 2 ok
+        'Odd Type,castle,,,,,,,,,,,',                            // 3 no such type
+        'Bad Email,,,not-an-email,,,,,,,,,',              // 4 bad email
+        'Ngozi Copy,,,,08031234567,,,,,,,,',              // 5 duplicate of existing
+        'Ngozi Copy 2,,,,08031234567,,,,,,,,,yes',         // 6 allowed duplicate
+        'Kano Depot,,,,,,KAN,,,,,,',                      // 7 unknown branch
+        'Bisi Twin,,,bisi@shop.ng,,,,,,,,,',              // 8 duplicate in file
       ].join('\n')));
 
       const invalid = await bulk.listRows('t-1', job.id, BulkRowStatus.INVALID);
       expect(invalid.map((r) => [r.rowNumber, r.errorCode])).toEqual([
-        [3, 'PARTNER_ROLE_REQUIRED'], [4, 'ROW_INVALID'], [5, 'PARTNER_POSSIBLE_DUPLICATE'],
-        [7, 'BRANCH_NOT_FOUND'], [8, 'ROW_DUPLICATE_IN_FILE'], [9, 'ROW_INVALID'],
+        [3, 'ROW_INVALID'], [4, 'ROW_INVALID'], [5, 'PARTNER_POSSIBLE_DUPLICATE'],
+        [7, 'BRANCH_NOT_FOUND'], [8, 'ROW_DUPLICATE_IN_FILE'],
       ]);
       expect(job.validRows).toBe(2);
 
@@ -207,7 +187,7 @@ describe('PartnersService', () => {
       expect(await bulk.get('t-1', job.id)).toMatchObject({ status: BulkJobStatus.COMPLETED, successCount: 2, failedCount: 0 });
 
       const bisi = partners.rows.find((p) => p.name === 'Bisi Provisions');
-      expect(bisi).toMatchObject({ code: 'CUS-00002', tier: 'retailer', branchId: 'b-lag', phone: '+2348051112222' });
+      expect(bisi).toMatchObject({ code: 'CUS-00002', branchId: 'b-lag', phone: '+2348051112222' });
       expect(addresses.rows.find((a) => a.partnerId === bisi.id)).toMatchObject({ type: 'delivery', city: 'Surulere', isDefault: true });
     });
   });

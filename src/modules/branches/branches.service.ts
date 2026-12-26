@@ -83,7 +83,7 @@ export class BranchesService {
   }
 
   /**
-   * For later modules (orders, stock, vehicles...): call before adding a record
+   * Call before adding a record
    * to a branch. Throws BRANCH_NOT_FOUND or BRANCH_INACTIVE.
    */
   async assertActiveBranch(tenantId: string, id: string): Promise<Branch> {

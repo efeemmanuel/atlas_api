@@ -12,10 +12,10 @@ export class StopDto {
 export class PlanRouteDto {
   @ApiProperty() @IsDay() day: string;
   @ApiProperty({ example: '08:00', description: "In the business's own time" }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Enter a time like 08:00.' }) time: string;
-  @ApiProperty({ description: 'The warehouse it leaves from' }) @IsUUID() startLocationId: string;
+  @ApiProperty({ description: 'The office it leaves from' }) @IsUUID() branchId: string;
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() comesBack?: boolean;
   @ApiPropertyOptional({ default: 15 }) @IsOptional() @IsInt() @Min(0) @Max(240) stopMinutes?: number;
-  @ApiProperty({ type: [String] }) @IsArray() @ArrayMinSize(1, { message: 'Choose at least one shipment.' }) @ArrayMaxSize(40, { message: 'At most 40 shipments on one route.' }) @ArrayUnique() @IsUUID(undefined, { each: true }) shipmentIds: string[];
+  @ApiProperty({ type: [String] }) @IsArray() @ArrayMinSize(1, { message: 'Choose at least one delivery.' }) @ArrayMaxSize(40, { message: 'At most 40 deliveries on one route.' }) @ArrayUnique() @IsUUID(undefined, { each: true }) shipmentIds: string[];
   @ApiPropertyOptional({ type: [StopDto], description: 'Your own order. Left out: the order that takes the least time' }) @IsOptional() @IsArray() @ArrayMaxSize(80) @ValidateNested({ each: true }) @Type(() => StopDto) order?: StopDto[];
 }
 export class PreviewRouteDto extends PlanRouteDto {
@@ -31,7 +31,7 @@ export class SaveRouteDto extends PlanRouteDto {
 export class SuggestRoutesDto {
   @ApiProperty() @IsDay() day: string;
   @ApiProperty({ example: '08:00' }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Enter a time like 08:00.' }) time: string;
-  @ApiProperty({ description: 'The warehouse the routes leave from' }) @IsUUID() startLocationId: string;
+  @ApiProperty({ description: 'The office the routes leave from' }) @IsUUID() branchId: string;
   @ApiPropertyOptional({ default: 15 }) @IsOptional() @IsInt() @Min(0) @Max(240) stopMinutes?: number;
   @ApiPropertyOptional({ default: 8, description: 'The longest a vehicle may be out' }) @IsOptional() @IsInt() @Min(1) @Max(14) hours?: number;
 }

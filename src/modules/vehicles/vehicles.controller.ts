@@ -33,7 +33,6 @@ import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import {
   AssignableVehiclesQuery,
   CreateDocumentDto,
@@ -52,7 +51,6 @@ import {
 } from './dto/vehicle.dto';
 import { MaintenanceService } from './maintenance.service';
 import { withAssigned } from './assigned';
-import { withGiven } from './given-out';
 import { withNow } from './on-the-road';
 import { VehiclesService } from './vehicles.service';
 
@@ -68,7 +66,6 @@ class BranchSummaryQuery {
 @ApiTags('Vehicles')
 @ApiBearerAuth()
 @ApiForbiddenResponse({ description: 'PERMISSION_DENIED or MODULE_DISABLED' })
-@RequireModule('fleet')
 @Controller()
 export class VehiclesController {
   constructor(
@@ -81,7 +78,7 @@ export class VehiclesController {
   /** With the driver it is assigned to and whoever it is given out to, as far as this person may see. */
   private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
     const may = await this.access.getAccess(user.tenantId, user.userId);
-    return withGiven(this.db, user.tenantId, await withAssigned(this.db, user.tenantId, 'vehicle', rows, may), may);
+    return withAssigned(this.db, user.tenantId, 'vehicle', rows, may);
   }
 
   /** And with who is out right now. */

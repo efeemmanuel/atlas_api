@@ -2,8 +2,8 @@
  * Routes for the people who run Atlas (all under /api/v1/platform). Signing in is public; the rest needs a platform session.
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
- *   GET  /overview, /activity, /activity/summary, /activity/export, /countries, /features      POST /preview
- *   GET /packs   PATCH /packs/:id   GET /models   PATCH /models/:key     GET, POST /plans   PATCH, DELETE /plans/:id   PUT /plans/order
+ *   GET  /overview, /activity, /activity/summary, /activity/export, /countries
+ *   GET, POST /plans   PATCH, DELETE /plans/:id   PUT /plans/order
  *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
  *   GET  /tenants/:id/people   POST /tenants/:id/people/:personId/reset-password, /unlock
@@ -17,7 +17,7 @@ import { Platform, PlatformCan } from '../../common/decorators/platform.decorato
 import { Public } from '../../common/decorators/public.decorator';
 import {
   ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
-  UpdateKindDto, UpdatePackDto, UpdatePlanDto,
+  UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
@@ -90,39 +90,11 @@ export class PlatformController {
     return download(await this.activityLog.export(user, q));
   }
 
-  // ---------------------------------------------------------- packs and plans
+  // ---------------------------------------------------------- plans, countries
 
   @PlatformCan() @Get('countries')
   countries() {
     return COUNTRIES;
-  }
-  @PlatformCan('businesses.view', 'packs.view', 'plans.view') @Get('features')
-  features() {
-    return this.catalog.features();
-  }
-  @PlatformCan('businesses.view', 'packs.view') @Get('models')
-  @ApiOperation({ summary: 'The kinds of business inside a pack, and the features each can tick' })
-  models() {
-    return this.catalog.models();
-  }
-  @PlatformCan('packs.manage') @Patch('models/:key')
-  @ApiOperation({ summary: 'The name and words of a kind of business, and what is ticked when a business is one' })
-  updateKind(@CurrentUser() user: AuthUser, @Param('key') key: string, @Body() dto: UpdateKindDto) {
-    return this.catalog.updateKind(user, key, dto);
-  }
-  @PlatformCan('businesses.setup', 'businesses.create') @Post('preview') @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'The features a choice of packs, plan and changes would give, before saving' })
-  preview(@Body() dto: SetupDto) {
-    return this.catalog.preview(dto);
-  }
-
-  @PlatformCan('packs.view', 'businesses.view') @Get('packs')
-  packs() {
-    return this.catalog.listPacks();
-  }
-  @PlatformCan('packs.manage') @Patch('packs/:id')
-  updatePack(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: UpdatePackDto) {
-    return this.catalog.updatePack(user, id, dto);
   }
   @PlatformCan('plans.view', 'businesses.view') @Get('plans')
   plans() {
@@ -161,12 +133,12 @@ export class PlatformController {
     return this.tenants.get(id);
   }
   @PlatformCan('businesses.analytics') @Get('tenants/:id/insights')
-  @ApiOperation({ summary: 'How it is doing: figures over time against the period before, health, features in use, branches and people' })
+  @ApiOperation({ summary: 'How it is doing: figures over time against the period before, health, branches and people' })
   insightsOf(@Id() id: string, @Query() q: InsightsQuery) {
     return this.insights.get(id, q);
   }
   @PlatformCan('businesses.setup') @Put('tenants/:id/setup')
-  @ApiOperation({ summary: 'Its packs, plan, own features and own limits (the whole set)' })
+  @ApiOperation({ summary: 'Its plan and own limits (the whole set)' })
   changeSetup(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SetupDto) {
     return this.tenants.changeSetup(user, id, dto);
   }

@@ -16,6 +16,8 @@ export enum IntegrationKind {
   WHATSAPP = 'whatsapp',
   STORAGE = 'storage',
   AI = 'ai',
+  /** Speech to text. */
+  SPEECH = 'speech',
 }
 
 @Entity('integrations')
@@ -25,7 +27,7 @@ export class Integration extends TenantBaseEntity {
   @Column({ type: 'enum', enum: IntegrationKind })
   kind: IntegrationKind;
 
-  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary, anthropic, openai, gemini */
+  /** zeptomail, sendgrid, brevo, termii, africastalking, whatsapp_cloud, cloudinary, and the AI and speech services in providers.ts */
   @Column({ length: 30 })
   provider: string;
 

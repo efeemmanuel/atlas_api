@@ -9,9 +9,9 @@
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
-import { quantity } from '../inventory/entities/stock.entity';
+import { quantity } from '../../common/numbers';
 import type { FeeFrom } from '../cash/cash.entity';
-import type { AddressCopy } from '../orders/order.entity';
+import type { AddressCopy } from '../../common/numbers';
 
 export enum ShipmentStatus {
   DRAFT = 'draft',
@@ -25,13 +25,6 @@ export enum ShipmentStatus {
   CANCELLED = 'cancelled',
 }
 
-export enum ShipmentSource {
-  ORDER = 'order',
-  TRANSFER = 'transfer',
-  /** A delivery on its own: no order, no stock. Goods are described in words. */
-  DIRECT = 'direct',
-}
-
 export enum Provision {
   INTERNAL = 'internal', // own driver + vehicle
   EXTERNAL = 'external', // a transport provider
@@ -42,6 +35,10 @@ export enum ReasonKind {
   FAILURE = 'failure',
 }
 
+/** Will somebody be there? `leave_with`: the gate or a neighbour, in the note. */
+export const CUSTOMER_ANSWERS = ['yes', 'someone_else', 'leave_with', 'before', 'another_day', 'wrong_address'] as const;
+export type CustomerAnswer = (typeof CUSTOMER_ANSWERS)[number];
+
 @Entity('shipments')
 @Index(['tenantId', 'number'], { unique: true })
 export class Shipment extends TenantBaseEntity {
@@ -49,23 +46,11 @@ export class Shipment extends TenantBaseEntity {
   @Column({ length: 20 })
   number: string;
 
-  /** From the origin location; used for scope. */
   @Index()
   @Column({ name: 'branch_id', type: 'uuid' })
   branchId: string;
 
-  @Column({ name: 'source_type', type: 'enum', enum: ShipmentSource })
-  sourceType: ShipmentSource;
-
-  @Index()
-  @Column({ name: 'order_id', type: 'uuid', nullable: true })
-  orderId: string | null;
-
-  @Index()
-  @Column({ name: 'transfer_id', type: 'uuid', nullable: true })
-  transferId: string | null;
-
-  /** Direct deliveries: who asked for it, and where the goods are picked up. */
+  /** Who asked for it, and where the goods are picked up. */
   @Index()
   @Column({ name: 'customer_partner_id', type: 'uuid', nullable: true })
   customerPartnerId: string | null;
@@ -73,17 +58,8 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'pickup_address', type: 'jsonb', nullable: true })
   pickupAddress: AddressCopy | null;
 
-  /** Where the goods leave from. Null for direct deliveries, and orders placed while Inventory was off. */
-  @Column({ name: 'origin_location_id', type: 'uuid', nullable: true })
-  originLocationId: string | null;
-
-  /** Orders: copied from the order. */
   @Column({ name: 'destination_address', type: 'jsonb', nullable: true })
   destinationAddress: AddressCopy | null;
-
-  /** Transfers: the receiving location. */
-  @Column({ name: 'destination_location_id', type: 'uuid', nullable: true })
-  destinationLocationId: string | null;
 
   @Column({ name: 'receiver_name', type: 'varchar', length: 150, nullable: true })
   receiverName: string | null;
@@ -112,10 +88,6 @@ export class Shipment extends TenantBaseEntity {
 
   @Column({ name: 'route_stop', type: 'int', nullable: true })
   routeStop: number | null;
-
-  /** The delivery whose vehicle takes this one along on its way back (modules/trips). */
-  @Column({ name: 'return_of', type: 'uuid', nullable: true })
-  returnOf: string | null;
 
   @Column({ name: 'provider_name', type: 'varchar', length: 150, nullable: true })
   providerName: string | null;
@@ -182,16 +154,23 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'failure_note', type: 'varchar', length: 500, nullable: true })
   failureNote: string | null;
 
-  /** Returns: where the goods went back into stock (null = written off). */
-  @Column({ name: 'return_location_id', type: 'uuid', nullable: true })
-  returnLocationId: string | null;
-
   /** What the customer said when asked if somebody can receive it (delivery-updates), and the day or address they gave. */
   @Column({ name: 'customer_answer', type: 'varchar', length: 14, nullable: true })
-  customerAnswer: 'yes' | 'another_day' | 'wrong_address' | null;
+  customerAnswer: CustomerAnswer | null;
 
   @Column({ name: 'customer_day', type: 'date', nullable: true })
   customerDay: string | null;
+
+  /** Somebody else who receives it, and how to reach them. */
+  @Column({ name: 'customer_person', type: 'varchar', length: 150, nullable: true })
+  customerPerson: string | null;
+
+  @Column({ name: 'customer_person_phone', type: 'varchar', length: 20, nullable: true })
+  customerPersonPhone: string | null;
+
+  /** They leave at this time: it has to be there before. */
+  @Column({ name: 'customer_before', type: 'timestamptz', nullable: true })
+  customerBefore: Date | null;
 
   @Column({ name: 'customer_note', type: 'varchar', length: 300, nullable: true })
   customerNote: string | null;
@@ -229,16 +208,6 @@ export class ShipmentLine extends TenantBaseEntity {
   @Column({ name: 'line_number', type: 'int' })
   lineNumber: number;
 
-  @Column({ name: 'order_line_id', type: 'uuid', nullable: true })
-  orderLineId: string | null;
-
-  @Column({ name: 'transfer_line_id', type: 'uuid', nullable: true })
-  transferLineId: string | null;
-
-  /** Null on direct deliveries, which have a description instead. */
-  @Column({ name: 'product_id', type: 'uuid', nullable: true })
-  productId: string | null;
-
   @Column({ type: 'varchar', length: 150, nullable: true })
   description: string | null;
 
@@ -247,10 +216,6 @@ export class ShipmentLine extends TenantBaseEntity {
 
   @Column({ name: 'quantity_loaded', type: 'numeric', precision: 14, scale: 3, nullable: true, transformer: quantity })
   quantityLoaded: number | null;
-
-  /** Which batches were loaded (orders: from the order's reservation). */
-  @Column({ type: 'jsonb', default: () => "'[]'" })
-  batches: { batchId: string | null; quantity: number }[];
 
   @Column({ name: 'quantity_delivered', type: 'numeric', precision: 14, scale: 3, nullable: true, transformer: quantity })
   quantityDelivered: number | null;
@@ -293,6 +258,31 @@ export class ShipmentEvent {
 
   @CreateDateColumn({ name: 'occurred_at', type: 'timestamptz' })
   occurredAt: Date;
+}
+
+/** A visit without a delivery: what the rider said, where they stood, and what the receiver says about it. Never changed, only answered. */
+@Entity('failed_visits')
+@Index(['tenantId', 'shipmentId'])
+export class FailedVisit {
+  @PrimaryGeneratedColumn('uuid') id: string;
+  @Column({ name: 'tenant_id', type: 'uuid' }) tenantId: string;
+  @Column({ name: 'shipment_id', type: 'uuid' }) shipmentId: string;
+  @Column({ name: 'driver_id', type: 'uuid', nullable: true }) driverId: string | null;
+  @Column({ length: 80 }) reason: string;
+  @Column({ type: 'varchar', length: 500, nullable: true }) note: string | null;
+  /** Said on the rider's own link, not by the office. */
+  @Column({ name: 'by_rider', default: false }) byRider: boolean;
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity }) latitude: number | null;
+  @Column({ type: 'numeric', precision: 9, scale: 6, nullable: true, transformer: quantity }) longitude: number | null;
+  /** Metres from the address, when both places are known. */
+  @Column({ type: 'int', nullable: true }) metres: number | null;
+  @Column({ type: 'text', nullable: true, select: false }) photo: string | null;
+  @CreateDateColumn({ name: 'at', type: 'timestamptz' }) at: Date;
+  /** The phone's own number for it: the same answer sent twice is kept once. */
+  @Index({ unique: true }) @Column({ type: 'uuid', nullable: true }) ref: string | null;
+  /** "Did the rider come?", answered on the receiver's page. */
+  @Column({ type: 'boolean', nullable: true }) came: boolean | null;
+  @Column({ name: 'answered_at', type: 'timestamptz', nullable: true }) answeredAt: Date | null;
 }
 
 /** Per-business lists of delay and failure reasons (defaults created the first time). */

@@ -1,5 +1,5 @@
 /**
- * Private details: phones, emails, licence and tax numbers, prices, servicing costs.
+ * Private details: phones, emails, licence and tax numbers, prices, what servicing costs.
  *
  * Whoever lacks the permission gets dots (or nothing, for money) in every answer of the API, whatever screen asks.
  * It works on field names, so a new route is covered without anything to remember: a new private field gets a line in FIELDS.
@@ -8,8 +8,8 @@
 import { StreamableFile } from '@nestjs/common';
 import type { BranchScope } from './access.service';
 
-export type Secret = 'customers' | 'staff' | 'numbers' | 'prices' | 'costs' | 'servicing';
-export const SECRETS: Secret[] = ['customers', 'staff', 'numbers', 'prices', 'costs', 'servicing'];
+export type Secret = 'customers' | 'staff' | 'numbers' | 'prices' | 'servicing';
+export const SECRETS: Secret[] = ['customers', 'staff', 'numbers', 'prices', 'servicing'];
 export const secretPermission = (s: Secret) => `private.${s}`;
 /** Where the person may see each kind; a kind that is missing is hidden everywhere. */
 export type Sees = Map<Secret, BranchScope>;
@@ -26,20 +26,17 @@ export function maskText(v: string) {
 /** "contact" is whoever the record is about: a member of staff or a customer. Names as sent, without underscores, in small letters. */
 const FIELDS: Record<string, Secret | 'contact'> = {
   phone: 'contact', email: 'contact',
-  receiverphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
+  receiverphone: 'customers', customerpersonphone: 'customers', receiveremail: 'customers', deliverycontactphone: 'customers', contactphone: 'contact', contactemail: 'contact', providercontact: 'customers',
   sentto: 'customers', emergencycontactphone: 'staff', driverphone: 'staff', truckdriverphone: 'staff', truckdriveremail: 'staff',
   licencenumber: 'numbers', taxid: 'numbers', documentnumber: 'numbers',
-  kinphone: 'customers', fare: 'prices', takings: 'prices',
-  oldphone: 'customers', newphone: 'customers',
-  unitcost: 'costs', costprice: 'costs',
-  unitprice: 'prices', listprice: 'prices', price: 'prices', discountamount: 'prices', linetotal: 'prices', subtotal: 'prices', openvalue: 'prices', ordervalue: 'prices', charge: 'prices', declaredvalue: 'prices', waitingcharge: 'prices', collectgoods: 'prices', collectatdoor: 'prices',
+  unitprice: 'prices', price: 'prices', linetotal: 'prices', subtotal: 'prices', charge: 'prices', declaredvalue: 'prices', collectgoods: 'prices', collectatdoor: 'prices',
 };
 const plain = (k: string) => k.replace(/_/g, '').toLowerCase();
 
 /** Routes that only ever show people their own business, or Atlas itself: nothing to hide. */
 /** Following: the driver of a truck somebody was asked to go along with. */
 const OPEN = ['following', 'auth', 'settings', 'branches', 'billing', 'support', 'notifications', 'platform', 'integrations'];
-const STAFF_ROUTES = ['drivers', 'employees', 'invitations', 'locations', 'staff', 'tasks'];
+const STAFF_ROUTES = ['drivers', 'employees', 'invitations'];
 const STAFF_PARENT = /driver|rider|employee|people|person|user|assignee/i;
 
 const routeOf = (path: string) => path.replace(/^\/?(api\/v1\/)?/, '').split(/[/?]/)[0];
@@ -48,7 +45,6 @@ function secretOf(key: string, parent: Record<string, unknown>, staff: boolean):
   const f = FIELDS[plain(key)];
   if (f) return f === 'contact' ? (staff ? 'staff' : 'customers') : f;
   if (key === 'total' && 'subtotal' in parent) return 'prices';
-  if (key === 'value' && 'orders' in parent && 'branchId' in parent) return 'prices';
   if (key === 'cost' && 'workDone' in parent) return 'servicing';
   return null;
 }
@@ -70,7 +66,7 @@ export function hidePrivate(data: unknown, path: string, sees: Sees, userId: str
         const where = s && sees.get(s);
         if (s && !(where === 'all' || (where && (!at || where.includes(at))))) {
           // The list's own `total` is a count and never gets here; money goes away instead of showing as 0.
-          return [k, s === 'prices' || s === 'costs' || s === 'servicing' ? null : maskText(String(x))];
+          return [k, s === 'prices' || s === 'servicing' ? null : maskText(String(x))];
         }
         return [k, typeof x === 'object' ? walk(x, staff || STAFF_PARENT.test(k), at) : x];
       }),

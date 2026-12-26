@@ -2,9 +2,7 @@
  * Routes (all signed in, under /api/v1):
  *   GET   /settings/organisation        settings.view    business profile
  *   PATCH /settings/organisation        settings.manage
- *   GET   /settings/modules             settings.view    every feature, on or off
- *   GET   /settings/plan                settings.view    packs, plan and limits (set by the platform admin)
- *   GET   /settings/appearance/offers  appearance.manage  what looks outside the plan cost
+ *   GET   /settings/plan                settings.view    plan and limits (set by the platform admin)
  *   GET   /countries                    supported countries and their defaults
  */
 import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
@@ -17,22 +15,18 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { COUNTRIES } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS } from './entities/organisation-settings.entity';
-import { changedRules, SettingsService } from './settings.service';
+import { SettingsService } from './settings.service';
 
 @ApiTags('Settings')
 @ApiBearerAuth()
 @Controller()
 export class SettingsController {
-  constructor(
-    private readonly settings: SettingsService,
-    private readonly jobs: JobsService,
-  ) {}
+  constructor(private readonly settings: SettingsService) {}
 
   @Get('settings/organisation')
   @RequirePermission('settings.view')
@@ -47,15 +41,15 @@ export class SettingsController {
   @Public()
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Get('sign-in-look/:slug')
-  @ApiOperation({ summary: "Public: a business's look for its sign-in pages, if it switched that on (name, theme, colour; nothing private)" })
+  @ApiOperation({ summary: "Public: a business's look for its sign-in pages, if it switched that on (name, logo, colour; nothing private)" })
   signInLook(@Param('slug') slug: string) {
     return this.settings.signInLook({ slug: slug.slice(0, 80).toLowerCase() });
   }
 
   @Get('settings/branding')
-  @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone, modules on and steps that need a checker (null colour/logo = Atlas default)' })
+  @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone and steps that need a checker (null colour/logo = Atlas default)' })
   async branding(@CurrentUser() user: AuthUser) {
-    const [o, rules, modules, themes, scenePacks, plan] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId), this.settings.listModules(user.tenantId), this.settings.themesFor(user.tenantId), this.settings.scenePacksFor(user.tenantId), this.settings.getPlan(user.tenantId)]);
+    const [o, rules] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId)]);
     return {
       name: o.tradingName ?? o.legalName,
       brandColor: o.brandColor,
@@ -63,26 +57,13 @@ export class SettingsController {
       country: o.country,
       currency: o.currency,
       timezone: o.timezone,
-      theme: this.settings.shown(o.theme, themes),
-      /** Themes its plan allows. */
-      themes,
-      scenePack: this.settings.shown(o.scenePack, scenePacks),
-      /** 3D packs its plan allows. */
-      scenePacks,
-      show3d: o.show3d,
-      animations: o.animations,
       themedSignIn: o.themedSignIn,
       /** For the business's own sign-in link. */
       slug: await this.settings.slugOf(user.tenantId),
-      /** Keys of the modules switched on, so the app can hide the rest. */
-      modules: modules.filter((m) => m.enabled).map((m) => m.key),
-      /** Its sector packs and kinds of business, by key: the menu and the work follow them. */
-      packs: plan.packKeys,
-      kinds: plan.kinds,
       /** Who usually pays for a delivery, for the form. */
       feeFrom: rules.feeFrom,
-      /** Theft protection, so the app offers a discount request or a code instead of the direct step. */
-      protection: { prices: !!rules.fixedPrices, code: !!rules.codeToCustomer },
+      /** A delivery is only closed with the receiver's code. */
+      deliveryCode: rules.deliveryCode,
       /** When a second person has to agree: none, important or all. */
       approvals: await this.settings.approvals(user.tenantId),
     };
@@ -93,39 +74,20 @@ export class SettingsController {
   @ApiOperation({ summary: 'Update the business profile. Send only the fields to change.' })
   @ApiBadRequestResponse({ description: 'INVALID_PHONE, INVALID_CURRENCY, INVALID_TIMEZONE or validation errors' })
   @ApiForbiddenResponse({ description: 'PERMISSION_DENIED' })
-  async updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
-    const before = await this.settings.getOperational(user.tenantId);
-    const saved = await this.settings.updateOrganisation(user, dto);
-    // Theft protection tells the owners when a rule is made less strict.
-    const rules = changedRules(before, await this.settings.getOperational(user.tenantId));
-    if (Object.keys(rules).length) await this.jobs.add('protection.rules_changed', { tenantId: user.tenantId, by: user.userId, rules }, { tenantId: user.tenantId });
-    return saved;
+  updateOrganisation(@CurrentUser() user: AuthUser, @Body() dto: UpdateOrganisationDto) {
+    return this.settings.updateOrganisation(user, dto);
   }
 
   @Patch('settings/appearance')
   @RequirePermission('appearance.manage')
-  @ApiOperation({ summary: 'Theme, brand colour, logo, 3D pack, 3D and animations' })
+  @ApiOperation({ summary: 'Brand colour, logo and the sign-in page' })
   updateAppearance(@CurrentUser() user: AuthUser, @Body() dto: UpdateAppearanceDto) {
     return this.settings.updateOrganisation(user, dto);
   }
 
-  @Get('settings/appearance/offers')
-  @RequirePermission('appearance.manage')
-  @ApiOperation({ summary: 'What themes and 3D packs outside the plan cost, if Atlas offers them' })
-  offers(@CurrentUser() user: AuthUser) {
-    return this.settings.offers(user.tenantId);
-  }
-
-  @Get('settings/modules')
-  @RequirePermission('settings.view')
-  @ApiOperation({ summary: 'Every module: on/off, what it needs, and what needs it' })
-  listModules(@CurrentUser() user: AuthUser) {
-    return this.settings.listModules(user.tenantId);
-  }
-
   @Get('settings/plan')
   @RequirePermission('settings.view')
-  @ApiOperation({ summary: 'The packs, plan and limits this business has, and how much is used. Only the platform admin changes them.' })
+  @ApiOperation({ summary: 'The plan and limits this business has, and how much is used. Only the platform admin changes them.' })
   plan(@CurrentUser() user: AuthUser) {
     return this.settings.getPlan(user.tenantId);
   }

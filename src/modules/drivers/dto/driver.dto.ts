@@ -56,7 +56,7 @@ export class CreateDriverDto {
 export class UpdateDriverDto extends PartialType(CreateDriverDto) {}
 
 export class SetAvailabilityDto {
-  @ApiProperty({ enum: [DriverAvailability.AVAILABLE, DriverAvailability.OFF_DUTY], description: '"on_trip" is set by shipments' })
+  @ApiProperty({ enum: [DriverAvailability.AVAILABLE, DriverAvailability.OFF_DUTY], description: '"on_trip" is set by deliveries' })
   @IsEnum(DriverAvailability)
   availability: DriverAvailability;
 }
@@ -99,7 +99,7 @@ export class ListDriversQuery {
   @ApiPropertyOptional({ description: 'Several branches, e.g. id,id' }) @IsOptional() @Transform(list) @IsUUID('all', { each: true }) @ArrayMaxSize(50)
   branchIds?: string[];
 
-  @ApiPropertyOptional({ description: 'available, on_trip, off_duty (active drivers), suspended, inactive' }) @IsOptional() @Transform(list) @IsIn(STATES, { each: true })
+  @ApiPropertyOptional({ description: 'available, on_trip, off_duty (active riders), suspended, inactive' }) @IsOptional() @Transform(list) @IsIn(STATES, { each: true })
   states?: string[];
 
   @ApiPropertyOptional({ enum: EmploymentType, isArray: true }) @IsOptional() @Transform(list) @IsEnum(EmploymentType, { each: true })
@@ -130,7 +130,7 @@ export class ListDriversQuery {
   @ApiPropertyOptional({ description: 'At most this many deliveries in the last 30 days' }) @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10000)
   maxTrips?: number;
 
-  @ApiPropertyOptional({ description: 'On time less than this share (%) of deliveries in the last 30 days; drivers with none are left out' })
+  @ApiPropertyOptional({ description: 'On time less than this share (%) of deliveries in the last 30 days; riders with none are left out' })
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
   onTimeBelow?: number;
 

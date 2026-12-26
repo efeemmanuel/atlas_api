@@ -29,12 +29,10 @@ import { FileFormatParam as FileFormat, MAX_UPLOAD_BYTES, download } from '../..
 import { AuthUser, CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AccessService } from '../../access/access.service';
 import { RequirePermission } from '../../access/require-permission.decorator';
-import { RequireModule } from '../../settings/require-module.decorator';
 import { BulkDriversService } from './bulk-drivers.service';
 
 @ApiTags('Drivers: bulk import')
 @ApiBearerAuth()
-@RequireModule('fleet')
 @RequirePermission('drivers.import')
 @Controller('drivers/bulk')
 export class BulkDriversController {

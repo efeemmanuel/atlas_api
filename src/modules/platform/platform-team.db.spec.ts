@@ -51,7 +51,7 @@ describe('Platform team and roles', () => {
     const audit = new AuditService(db.getRepository(AuditLog));
     auth = new PlatformAuthService(db.getRepository(PlatformAdmin), db.getRepository(PlatformSession), new JwtService({ secret: 'secret-for-tests' }), config, audit);
     team = new PlatformTeamService(db, auth, audit);
-    access = new AccessService(null as any, db.getRepository(RoleAssignment), null as any, null as any, null as any, null as any, audit, db.getRepository(PlatformAdmin));
+    access = new AccessService(null as any, db.getRepository(RoleAssignment), null as any, null as any, null as any, audit, db.getRepository(PlatformAdmin));
     // Someone who ran Atlas before there were roles.
     const old = await db.getRepository(PlatformAdmin).save({ email: 'ada@atlas.example.com', fullName: 'Ada Okafor', passwordHash: 'x' });
     await team.onModuleInit();
@@ -148,22 +148,19 @@ describe('Platform team and roles', () => {
     expect(await keys(ada)).toEqual(PERMISSION_KEYS);
     expect(await keys(await join('Finance'))).toEqual([]);
     const looks = await keys(await join('Support'));
-    expect(looks).toContain('orders.view');
+    expect(looks).toContain('shipments.view');
     expect(looks.filter((k) => !k.endsWith('.view'))).toEqual([]);
     const works = await keys(await join('Onboarding'));
-    expect(works).toContain('orders.create');
+    expect(works).toContain('partners.create');
     expect(works.filter((k) => k.startsWith('support.'))).toEqual([]); // can't speak for Atlas
     // Private details and files are never part of "make changes": each is given on its own.
     expect([...looks, ...works].filter((k) => k.startsWith('private.') || k.endsWith('.export'))).toEqual([]);
-    expect([...looks, ...works]).not.toContain('analytics.view');
   });
 
-  it('analytics is a permission of its own: seeing or entering a business does not give it', async () => {
+  it("a business's figures are a permission of their own: seeing or entering it does not give them", async () => {
     for (const r of STARTER_ROLES) expect(r.permissions).not.toContain('businesses.analytics');
     const role = await team.createRole(ada, { name: 'Analyst', permissions: ['businesses.analytics', 'businesses.enter'] });
     expect(role.permissions).toEqual(['businesses.view', 'businesses.analytics', 'businesses.enter']);
-    const made = await db.getRepository(PlatformAdmin).save({ email: 'zainab.musa@atlas.example.com', fullName: 'Zainab Musa', passwordHash: 'x', roleIds: [role.id] });
-    expect([...(await access.getAccess(TENANT, made.id)).keys()]).toContain('analytics.view');
     // A role from before it was split off does not get it by itself.
     const old = await db.getRepository(PlatformRole).save({ name: 'Old lookers', permissions: ['businesses.view'], permissionsVersion: 1 });
     await team.onModuleInit();

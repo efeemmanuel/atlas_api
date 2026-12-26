@@ -22,7 +22,6 @@ import {
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { RequireModule } from '../settings/require-module.decorator';
 import { BranchesService } from './branches.service';
 import { CreateBranchDto, ListBranchesQuery, UpdateBranchDto } from './dto/branch.dto';
 
@@ -48,7 +47,6 @@ export class BranchesController {
   }
 
   @Post()
-  @RequireModule('branches')
   @RequirePermission('branches.manage')
   @ApiOperation({ summary: 'Create a branch (needs branches.manage for all branches, and Branch management on)' })
   @ApiConflictResponse({ description: 'BRANCH_CODE_TAKEN' })

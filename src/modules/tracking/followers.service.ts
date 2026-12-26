@@ -14,7 +14,6 @@ import { BranchScope } from '../access/access.service';
 import { ownersOf } from '../access/holders';
 import { assertAgreed } from '../consent/consent';
 import { NoticesService } from '../notices/notices.service';
-import { SettingsService } from '../settings/settings.service';
 import { Shipment } from '../shipments/shipment.entity';
 import { officeOf } from './office';
 import { ShipmentWatch, VehiclePosition } from './position.entity';
@@ -32,7 +31,6 @@ export class FollowersService {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly tracking: TrackingService,
-    private readonly settings: SettingsService,
     private readonly notices: NoticesService,
   ) {}
 
@@ -45,11 +43,10 @@ export class FollowersService {
     const data = await this.db.query(
       `SELECT s.id, s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.receiver_name AS receiver, s.provider_name AS provider,
               coalesce(v.registration_number, s.truck_plate) AS plate, coalesce(d.full_name, s.truck_driver) AS driver, coalesce(d.phone, s.truck_driver_phone) AS "driverPhone",
-              coalesce(l.name, nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '')) AS destination, w.seen_at AS "seenAt"
+              nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination, w.seen_at AS "seenAt"
          FROM shipments s
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
          LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1
-         LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = $1
          LEFT JOIN shipment_watch w ON w.shipment_id = s.id AND w.user_id = $2
         WHERE s.tenant_id = $1 AND s.followed_by = $2 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed')
         ORDER BY s.dispatched_at NULLS LAST, s.created_at LIMIT 50`,
@@ -80,14 +77,13 @@ export class FollowersService {
   async where(tenantId: string, id: string, scope: BranchScope) {
     const [x] = await this.db.query(
       `SELECT s.branch_id AS "branchId", s.status, s.dispatched_at AS "dispatchedAt", s.followed_by AS "followedBy", coalesce(v.type::text, s.truck_type) AS type,
-              coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat", coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
+              (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
               p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.source,
               u.full_name AS follower, w.latitude::float AS "wLat", w.longitude::float AS "wLng", w.seen_at AS "wSeenAt",
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source AS "arrivalSource",
               EXISTS (SELECT 1 FROM delivery_links k WHERE k.tenant_id = $1 AND k.shipment_id = s.id AND k.role = 'driver' AND k.used_at IS NULL AND k.expires_at > now()) AS "driverLink"
          FROM shipments s
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
-         LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = $1
          LEFT JOIN users u ON u.id = s.followed_by AND u.tenant_id = $1
          LEFT JOIN shipment_watch w ON w.shipment_id = s.id AND w.user_id = s.followed_by AND w.seen_at >= s.dispatched_at
          LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
@@ -95,7 +91,7 @@ export class FollowersService {
         WHERE s.tenant_id = $1 AND s.id = $2`,
       [tenantId, id],
     );
-    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (!x || (scope !== 'all' && !scope.includes(x.branchId))) throw new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' });
     const onRoad = ON_ROAD.includes(x.status);
     const last = Math.max(...[x.seenAt, x.wSeenAt].filter(Boolean).map((d) => new Date(d).getTime()), 0);
     const live = Date.now() - last <= SILENT_MINUTES * 60_000;
@@ -136,7 +132,7 @@ export class FollowersService {
       [OLD_DAYS],
     );
     let told = 0;
-    for (const x of await this.allowed(rows)) {
+    for (const x of (rows)) {
       // Taking the row first: two servers never tell it twice.
       const taken = await this.db.query(
         `INSERT INTO shipment_watch (shipment_id, tenant_id, silent_told_at) VALUES ($1, $2, now())
@@ -146,7 +142,7 @@ export class FollowersService {
       if (!taken.length) continue;
       const hours = Math.max(1, Math.floor((Date.now() - new Date(x.last).getTime()) / 3600_000));
       const long = hours === 1 ? 'an hour' : `${hours} hours`;
-      const detail = `${x.heard ? `The last position came ${long} ago.` : `It left ${long} ago and nobody has shared a position yet.`} Often the page was only closed. Call ${x.truck ?? 'the driver'} and ask.`;
+      const detail = `${x.heard ? `The last position came ${long} ago.` : `It left ${long} ago and nobody has shared a position yet.`} Often the page was only closed. Call ${x.truck ?? 'the rider'} and ask.`;
       await this.notices.tell(x.tenantId, await officeOf(this.db, x.tenantId, x.id, x.followedBy), { title: `No signal from ${x.number}`, detail, href: `/shipments/${x.id}` });
       if (x.followedBy) await this.notices.tell(x.tenantId, [x.followedBy], { title: `Where is ${x.number}?`, detail: 'The office has not seen it for a while. Open this page to share your position.', href: '/following' });
       told++;
@@ -165,7 +161,7 @@ export class FollowersService {
         WHERE s.status IN ('dispatched','in_transit') LIMIT 500`,
     );
     let told = 0;
-    for (const x of await this.allowed(rows)) {
+    for (const x of (rows)) {
       const km = apartKm({ lat: x.lat, lng: x.lng, at: x.at }, { lat: x.wLat, lng: x.wLng, at: x.wAt });
       if (km === null) continue;
       if (km < APART_KM) {
@@ -177,17 +173,11 @@ export class FollowersService {
         const taken = await this.db.createQueryBuilder().update(ShipmentWatch).set({ apartToldAt: new Date() }).where('shipment_id = :id AND apart_told_at IS NULL', { id: x.id }).execute();
         if (!taken.affected) continue;
         const who = [...(await officeOf(this.db, x.tenantId, x.id, x.followedBy)), ...(await ownersOf(this.db, x.tenantId))];
-        await this.notices.tell(x.tenantId, who, { title: `${x.number}: the truck and ${x.follower} are ${Math.round(km)} km apart`, detail: 'Both phones were heard just now, from different places. Call them both.', href: `/shipments/${x.id}` });
+        await this.notices.tell(x.tenantId, who, { title: `${x.number}: the vehicle and ${x.follower} are ${Math.round(km)} km apart`, detail: 'Both phones were heard just now, from different places. Call them both.', href: `/shipments/${x.id}` });
         told++;
       }
     }
     return told;
-  }
-
-  private async allowed<T extends { tenantId: string }>(rows: T[]): Promise<T[]> {
-    const on = new Map<string, boolean>();
-    for (const { tenantId } of rows) if (!on.has(tenantId)) on.set(tenantId, await this.settings.isModuleEnabled(tenantId, 'shipments'));
-    return rows.filter((r) => on.get(r.tenantId));
   }
 }
 

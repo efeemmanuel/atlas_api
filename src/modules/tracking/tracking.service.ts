@@ -18,6 +18,7 @@
  * The arrival time comes from ArrivalsService when the traffic service answered lately. Otherwise it is a rough guess:
  * straight-line distance, plus a third for the road, at ROAD_KMH.
  */
+import { kmBetween } from '../../common/numbers';
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager, LessThan } from 'typeorm';
 import { BranchScope } from '../access/access.service';
@@ -37,7 +38,7 @@ const TRAIL_MINUTES = 5;
 export const TRAIL_DAYS = 30;
 const ROAD_KMH = 40;
 const ROAD_FACTOR = 1.33;
-/** The goods are on the vehicle and away from the warehouse. */
+/** The goods are on the vehicle and away from the sender. */
 export const ON_ROAD = [ShipmentStatus.DISPATCHED, ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED];
 
 export type MapState = 'sos' | 'problem' | 'failed' | 'late' | 'stopped' | 'silent' | 'on_road' | 'loading' | 'free' | 'off';
@@ -121,8 +122,8 @@ export class TrackingService {
               -- The road already driven on this delivery, from the trail (on the road, once snapped).
               (SELECT json_agg(json_build_array(t.latitude::float, t.longitude::float) ORDER BY t.seen_at)
                  FROM vehicle_trail t WHERE t.tenant_id = $1 AND t.shipment_id = s.id AND t.seen_at >= coalesce(s.dispatched_at, s.created_at)) AS driven,
-              coalesce((SELECT json_agg(json_build_object('name', coalesce(p.name, l.description), 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float, 'unit', p.unit_code) ORDER BY l.line_number)
-                          FROM shipment_lines l LEFT JOIN products p ON p.id = l.product_id AND p.tenant_id = $1 WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
+              coalesce((SELECT json_agg(json_build_object('name', l.description, 'quantity', coalesce(l.quantity_loaded, l.quantity_planned)::float) ORDER BY l.line_number)
+                          FROM shipment_lines l WHERE l.shipment_id = s.id AND l.tenant_id = $1), '[]') AS goods
          FROM shipments s LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
         WHERE s.tenant_id = $1 AND s.id = $2 AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3))`,
       [tenantId, shipmentId, branches(scope)],
@@ -147,9 +148,9 @@ export class TrackingService {
        SELECT c.home AS "branchId", v.id AS "vehicleId", v.registration_number AS registration, v.type, v.status AS "vehicleStatus", v.availability,
               s.id AS "shipmentId", s.number, s.status, s.branch_id AS "shipmentBranchId", s.provider_name AS provider, s.truck_plate AS "truckPlate", s.truck_type AS "truckType", s.truck_driver AS "truckDriver", s.truck_driver_phone AS "truckDriverPhone", s.receiver_name AS receiver,
               s.expected_delivery_to::text AS "dueBy", (s.expected_delivery_to < $5::date) AS late,
-              coalesce(l.name, nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '')) AS destination,
-              coalesce(l.latitude, (s.destination_address->>'latitude')::numeric)::float AS "toLat",
-              coalesce(l.longitude, (s.destination_address->>'longitude')::numeric)::float AS "toLng",
+              nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination,
+              (s.destination_address->>'latitude')::float AS "toLat",
+              (s.destination_address->>'longitude')::float AS "toLng",
               d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
               p.latitude::float AS latitude, p.longitude::float AS longitude, p.accuracy_m AS "accuracyM", p.heading, p.seen_at AS "seenAt", p.rest_since AS "restSince",
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes",
@@ -159,7 +160,6 @@ export class TrackingService {
          FROM carried c
          LEFT JOIN vehicles v ON v.id = c.vehicle_id
          LEFT JOIN shipments s ON s.id = c.shipment_id
-         LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = $1
          LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1
          LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.source = 'traffic' AND a.checked_at > now() - interval '20 minutes'
          LEFT JOIN LATERAL (
@@ -201,7 +201,7 @@ function toItem(r: any, access: MapAccess) {
           /** A rented truck: whose name and number to call. */
           truck: r.truckPlate || r.truckDriver ? { plate: r.truckPlate, type: r.truckType, driver: r.truckDriver, truckDriverPhone: r.truckDriverPhone } : null,
           receiver: r.receiver,
-          /** The zone, warehouse or customer it is at right now. */
+          /** The zone, office or customer it is at right now. */
           isAt: r.isAt,
           dueBy: r.dueBy,
           late: !!r.late,
@@ -247,9 +247,4 @@ export function bearing(lat1: number, lng1: number, lat2: number, lng2: number) 
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-/** Straight line over the earth's surface. */
-export function kmBetween(lat1: number, lng1: number, lat2: number, lng2: number) {
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
+export { kmBetween };

@@ -1,15 +1,12 @@
 /**
- * Unit tests for BranchesService and the module switch on branch creation,
+ * Unit tests for BranchesService,
  * using a small in-memory repository instead of Postgres.
  */
-import { ExecutionContext, HttpException } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { HttpException } from '@nestjs/common';
 import { FindOperator } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { ModuleGuard } from '../settings/module.guard';
 import { SettingsService } from '../settings/settings.service';
-import { BranchesController } from './branches.controller';
 import { BranchesService } from './branches.service';
 import { BranchStatus } from './entities/branch.entity';
 
@@ -45,8 +42,8 @@ class FakeRepo {
   async update(where: any, changes: object) { this.rows.filter((r) => matches(r, where)).forEach((r) => Object.assign(r, changes)); }
 }
 
-const owner: AuthUser = { userId: 'u-owner', tenantId: 't-1', email: 'ada@chifoods.com' };
-const staff: AuthUser = { userId: 'u-staff', tenantId: 't-1', email: 'obi@chifoods.com' };
+const owner: AuthUser = { userId: 'u-owner', tenantId: 't-1', email: 'ada@horizondispatch.com' };
+const staff: AuthUser = { userId: 'u-staff', tenantId: 't-1', email: 'obi@horizondispatch.com' };
 const otherOwner: AuthUser = { userId: 'u-kofi', tenantId: 't-2', email: 'kofi@haulage.com.gh' };
 const page = { page: 1, limit: 20 };
 
@@ -150,29 +147,5 @@ describe('BranchesService', () => {
     expect((await service.list('t-1', { ...page, search: 'lag' })).data.map((b) => b.code)).toEqual(['LAG']);
     expect((await service.list('t-1', { ...page, search: 'abuja' })).data.map((b) => b.code)).toEqual(['ABJ']);
     expect((await service.list('t-1', { ...page, status: BranchStatus.INACTIVE })).data.map((b) => b.code)).toEqual(['ABJ']);
-  });
-});
-
-describe('Creating a branch needs Branch management switched on', () => {
-  const contextFor = (enabled: boolean) => {
-    const settings = { isModuleEnabled: jest.fn().mockResolvedValue(enabled) };
-    const guard = new ModuleGuard(new Reflector(), settings as any);
-    const context = {
-      getHandler: () => BranchesController.prototype.create,
-      getClass: () => BranchesController,
-      switchToHttp: () => ({ getRequest: () => ({ user: owner }) }),
-    } as unknown as ExecutionContext;
-    return { guard, context, settings };
-  };
-
-  it('refuses with MODULE_DISABLED when it is off', async () => {
-    const { guard, context, settings } = contextFor(false);
-    await expectError(guard.canActivate(context), 'MODULE_DISABLED');
-    expect(settings.isModuleEnabled).toHaveBeenCalledWith('t-1', 'branches');
-  });
-
-  it('allows it when it is on', async () => {
-    const { guard, context } = contextFor(true);
-    await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 });

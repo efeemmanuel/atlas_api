@@ -12,6 +12,11 @@
  *   POST /delivery-links/:token/position          driver only, while the goods are on the road
  *   POST /delivery-links/:token/send-code
  *   POST /delivery-links/:token/receive
+ *   POST /delivery-links/:token/failed            driver only: nobody there, refused, ...
+ *
+ * A rider's own page, with everything they carry (each delivery opens as /delivery-links/<page token>.<delivery id>):
+ *   POST /rider-pages/:driverId                   pod.record      its address;  /renew makes another one
+ *   GET  /rider-page/:token                       no login;  /agree and /position are for all of it at once
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -21,14 +26,13 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { AgreeDto } from '../consent/consent.dto';
-import { RequireModule } from '../settings/require-module.decorator';
-import { ConfirmLoadingDto, CorrectionDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
+import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { PodService } from './pod.service';
+import { RiderPageService } from './rider-page.service';
 
 @ApiTags('Proof of delivery')
 @ApiBearerAuth()
-@RequireModule('shipments')
 @Controller('shipments/:id')
 export class PodStaffController {
   constructor(
@@ -60,7 +64,7 @@ export class PodStaffController {
 
 @ApiTags('Delivery links (no login)')
 @Public()
-@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
 @Controller('delivery-links/:token')
 export class DeliveryLinksController {
   constructor(private readonly pod: PodService) {}
@@ -112,9 +116,16 @@ export class DeliveryLinksController {
   @Post('send-code')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @ApiOperation({ summary: "Send the receiver a 6-digit code (15 minutes)" })
+  @ApiOperation({ summary: "Send the receiver their 4-digit code by SMS" })
   sendCode(@Param('token') token: string) {
     return this.pod.sendCode(token);
+  }
+
+  @Post('failed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "The driver was there but couldn't deliver: why, from where, and a photo" })
+  failed(@Param('token') token: string, @Body() dto: CouldNotDeliverDto) {
+    return this.pod.failed(token, dto);
   }
 
   @Post('receive')
@@ -122,5 +133,57 @@ export class DeliveryLinksController {
   @ApiOperation({ summary: 'Receiver confirms quantities with proof; the shipment is delivered' })
   receive(@Param('token') token: string, @Body() dto: ReceiveDto) {
     return this.pod.receive(token, dto);
+  }
+}
+
+@ApiTags('Rider pages')
+@ApiBearerAuth()
+@Controller('rider-pages/:driverId')
+export class RiderPagesController {
+  constructor(private readonly pages: RiderPageService, private readonly access: AccessService) {}
+
+  @Post()
+  @RequirePermission('pod.record', 'drivers.view')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "The address of a rider's own page" })
+  async link(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string) {
+    return this.pages.link(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+
+  @Post('renew')
+  @RequirePermission('pod.record', 'drivers.view')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Another address; the old one stops working' })
+  async renew(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string) {
+    return this.pages.renew(user, id, await this.access.requireScope(user, 'pod.record'));
+  }
+}
+
+@ApiTags('Rider page (no login)')
+@Public()
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('rider-page/:token')
+export class RiderPageController {
+  constructor(private readonly pages: RiderPageService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Everything this rider carries, and the cash they hold' })
+  page(@Param('token') token: string) {
+    return this.pages.page(token);
+  }
+
+  @Post('agree')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'The rider agrees to share their position' })
+  agree(@Param('token') token: string, @Body() dto: AgreeDto) {
+    return this.pages.agree(token, dto.version);
+  }
+
+  @Post('position')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
+  @ApiOperation({ summary: "Where the rider's phone is, for every delivery they have on the road" })
+  position(@Param('token') token: string, @Body() dto: PositionDto) {
+    return this.pages.position(token, dto);
   }
 }

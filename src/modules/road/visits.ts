@@ -1,5 +1,5 @@
 /**
- * Which places a load is at: the business's zones, its warehouses, and the customer it goes to. Called with every position, so a visit
+ * Which places a load is at: the business's zones and offices, and the customer it goes to. Called with every position, so a visit
  * has the minute it began and ended. A plain function: tracking calls it inside its own transaction.
  */
 import { EntityManager } from 'typeorm';
@@ -10,7 +10,7 @@ export const NEAR_M = 300;
 /** Leaving takes a bit more than arriving, so a phone that wanders at the edge doesn't come and go. */
 const AWAY = 1.2;
 export interface At { latitude: number; longitude: number }
-interface Place { id: string; kind: 'zone' | 'warehouse' | 'customer'; name: string; danger: boolean; tell: string; lat: number; lng: number; radius: number }
+interface Place { id: string; kind: 'zone' | 'office' | 'customer'; name: string; danger: boolean; tell: string; lat: number; lng: number; radius: number }
 
 /** Metres from a place to the straight line between two positions. Flat is good enough over a few kilometres. */
 export function metresToWay(p: { lat: number; lng: number }, a: At, b: At) {
@@ -34,10 +34,10 @@ export async function noteVisits(m: EntityManager, s: Pick<Shipment, 'id' | 'ten
     `SELECT * FROM (
        SELECT id, 'zone' AS kind, name, danger, tell, latitude::float AS lat, longitude::float AS lng, radius_m AS radius FROM map_zones WHERE tenant_id = $1 AND (branch_id IS NULL OR branch_id = $2)
        UNION ALL
-       SELECT id, 'warehouse', name, false, CASE WHEN id = (SELECT destination_location_id FROM shipments WHERE id = $3) THEN 'enter' ELSE 'none' END, latitude::float, longitude::float, ${NEAR_M} FROM locations WHERE tenant_id = $1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+       SELECT id, 'office', name, false, 'none', (address->>'latitude')::float, (address->>'longitude')::float, ${NEAR_M} FROM branches WHERE tenant_id = $1 AND address->>'latitude' IS NOT NULL AND address->>'longitude' IS NOT NULL
        UNION ALL
        SELECT id, 'customer', coalesce(receiver_name, destination_address->>'line1', 'The customer'), false, 'enter', (destination_address->>'latitude')::float, (destination_address->>'longitude')::float, ${NEAR_M}
-         FROM shipments WHERE id = $3 AND tenant_id = $1 AND destination_location_id IS NULL AND destination_address->>'latitude' IS NOT NULL AND destination_address->>'longitude' IS NOT NULL
+         FROM shipments WHERE id = $3 AND tenant_id = $1 AND destination_address->>'latitude' IS NOT NULL AND destination_address->>'longitude' IS NOT NULL
      ) p WHERE p.lat BETWEEN $4 AND $5 AND p.lng BETWEEN $6 AND $7`,
     [s.tenantId, s.branchId, s.id, ...box],
   );

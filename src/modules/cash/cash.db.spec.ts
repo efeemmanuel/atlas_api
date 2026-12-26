@@ -1,7 +1,7 @@
 /** Money collected at the door, from the delivery to the client, against a real Postgres database (atlas_test_cash). */
-import { WAYBILL_ENTITIES } from '../waybills/waybill.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { randomUUID } from 'crypto';
+import { KnownPlace } from '../shipments/known-place.entity';
 import { DataSource } from 'typeorm';
 import { SequencesService, TenantSequence } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
@@ -9,17 +9,16 @@ import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';
 import { User } from '../auth/entities/user.entity';
 import { todayIn } from '../billing/days';
+import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { Branch } from '../branches/entities/branch.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Partner } from '../partners/entities/partner.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
-import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { ROAD_ENTITIES } from '../road/road.entity';
 import { Shipment, ShipmentEvent, ShipmentLine, ShipmentReason } from '../shipments/shipment.entity';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { Vehicle } from '../vehicles/entities/vehicle.entity';
-import { RULES } from '../warnings/rules';
 import { CASH_ENTITIES } from './cash.entity';
 import { CashService } from './cash.service';
 import { share, toCollect } from './collect';
@@ -46,17 +45,17 @@ describe('Cash on delivery (real database)', () => {
   const repo = (e: any) => db.getRepository<any>(e);
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_cash', [...WAYBILL_ENTITIES, SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantModule, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
+    db = await openTestDb('atlas_test_cash', [KnownPlace, ...RIDER_PAY_ENTITIES, SalesInvoice, SalesInvoiceLine, ...CASH_ENTITIES, ...ROAD_ENTITIES, Shipment, ShipmentLine, ShipmentEvent, ShipmentReason, Driver, Vehicle, Partner, Branch, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin]);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Horizon Dispatch', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY', settings: { approvals: 'all' } as any });
     [IKEJA, LEKKI] = (await repo(Branch).save([{ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' }, { tenantId: T, code: 'LEK', name: 'Lekki', status: 'active' }])).map((b: any) => b.id);
     const d = async (fullName: string) => (await repo(Driver).save({ tenantId: T, branchId: IKEJA, code: `D${++n}`, fullName, phone: '0803', licenceNumber: `L${n}`, licenceExpiresAt: '2032-01-01', employmentType: 'employee' })).id;
     const v = async (registrationNumber: string) => (await repo(Vehicle).save({ tenantId: T, branchId: IKEJA, code: `V${++n}`, registrationNumber, type: 'motorbike', ownership: 'owned' })).id;
-    const c = async (name: string) => (await repo(Partner).save({ tenantId: T, code: `C${++n}`, name, isCustomer: true, status: 'active' })).id;
+    const c = async (name: string) => (await repo(Partner).save({ tenantId: T, code: `C${++n}`, name, status: 'active' })).id;
     musa = await d('Musa Bello'); emeka = await d('Emeka Obi'); bike = await v('KJA-1'); van = await v('KJA-2'); tolu = await c('Mama Tolu Cakes'); shop = await c('Ade Shoes');
-    const audit: any = { record: async () => undefined }, sequences = new SequencesService(db), modules: any = { isModuleEnabled: async (t: string, k: string) => !!(await repo(TenantModule).findOneBy({ tenantId: t, moduleKey: k, enabled: true })) };
+    const audit: any = { record: async () => undefined }, sequences = new SequencesService(db);
     const crew: any = { get: async (_t: string, id: string) => ({ id, fullName: 'x', registrationNumber: 'x' }), assertAssignable: async () => undefined, markOnTrip: async () => undefined, markAvailable: async () => undefined };
-    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), {} as any, crew, crew, {} as any, {} as any,
-      { ...modules, getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }) } as any, sequences, audit, ...([] as unknown as [any]));
+    shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), crew, crew,
+      { getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }) } as any, sequences, audit, ...([] as unknown as [any]));
     // Two at one door would be a different story; here only money matters.
     Object.assign(shipments, { assertFree: async () => undefined, freeCrew: async () => undefined, tellFollower: async () => undefined });
     cash = new CashService(db, { getAccess: async (_t: string, u: string) => held.get(u) } as any, sequences, { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) } as any, audit);
@@ -71,9 +70,8 @@ describe('Cash on delivery (real database)', () => {
   });
   afterAll(() => db?.destroy());
   beforeEach(async () => {
-    await db.query('TRUNCATE cash_collections, cash_handovers, cash_payouts, shipments, shipment_lines, shipment_events, tenant_modules');
+    await db.query('TRUNCATE cash_collections, cash_handovers, cash_payouts, shipments, shipment_lines, shipment_events');
     await db.query(`UPDATE users SET status = 'active'`);
-    await repo(TenantModule).save({ tenantId: T, moduleKey: 'cash', enabled: true });
     told.length = 0;
   });
 
@@ -96,8 +94,6 @@ describe('Cash on delivery (real database)', () => {
     await expect(make({ feeFrom: 'goods', collectGoods: undefined })).rejects.toMatchObject(code('CASH_GOODS_NEEDED'));
     await expect(make({ charge: undefined })).rejects.toMatchObject(code('CASH_FEE_NEEDED'));
     expect(await make({ customerId: undefined, collectGoods: undefined })).toMatchObject({ charge: 3000, feeFrom: 'receiver', collectGoods: null });
-    await repo(TenantModule).update({ tenantId: T }, { enabled: false });
-    await expect(make()).rejects.toMatchObject(code('CASH_OFF'));
     expect(await make({ feeFrom: 'client', collectGoods: undefined })).toMatchObject({ charge: 3000, feeFrom: 'client' });
   });
 
@@ -236,15 +232,5 @@ describe('Cash on delivery (real database)', () => {
     await expect(cash.handover(kemi, h.id, [IKEJA])).rejects.toMatchObject(code('CASH_HANDOVER_NOT_FOUND'));
     await expect(cash.handover({ ...kemi, tenantId: OTHER }, h.id, 'all')).rejects.toMatchObject(code('CASH_HANDOVER_NOT_FOUND'));
     expect((await cash.collections(T, { ...P, customerPartnerId: shop, search: 'emeka' }, 'all')).total).toBe(1);
-  });
-
-  it('warns when cash stays with a driver, or a client’s money in the office', async () => {
-    const run = async () => (await Promise.all(RULES.filter((r) => r.module === 'cash').map(async (r) => (await db.query(r.sql, [T, today, 'NGN'])).map((x: any) => r.hit(x, { cash: (v: number) => `N${v}` } as any))))).flat() as any[];
-    const h = await give([await bring()], 23000);
-    await cash.confirm(kemi, h.id, 23000, 'all');
-    await bring();
-    expect(await run()).toEqual([]);
-    await db.query(`UPDATE cash_collections SET created_at = now() - interval '9 days'`);
-    expect((await run()).map((x) => [x.key, x.title])).toEqual([['cash-held', 'N23000 collected at the door is not given in yet.'], ['cash-clients', 'N20000 that belongs to a client is still in the office.']]);
   });
 });

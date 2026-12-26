@@ -24,6 +24,8 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
 
+  // A signature or a photo from the door comes as text inside the answer.
+  app.useBodyParser('json', { limit: '1mb' });
   app.setGlobalPrefix('api/v1');
   app.disable('x-powered-by');
   // Browsers only ever talk to the web app, which talks to us. No other site may read answers in somebody's browser.
@@ -54,7 +56,7 @@ async function bootstrap() {
   if (!live) {
     const doc = new DocumentBuilder()
       .setTitle('Project Atlas API')
-      .setDescription('Logistics and supply chain management API.')
+      .setDescription('deliveries management API.')
       .setVersion('0.1.0')
       .addBearerAuth()
       .build();

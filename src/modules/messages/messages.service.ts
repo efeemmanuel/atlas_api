@@ -51,7 +51,7 @@ export class MessagesService {
   /** Customers of these branches, and those of no branch. */
   customers(tenantId: string, scope: BranchScope, q = '', limit = 30) {
     return this.db.query(
-      `SELECT id, name, updates_by = 'none' IS TRUE AS refused FROM partners WHERE tenant_id = $1 AND is_customer AND status = 'active' AND ($4::uuid[] IS NULL OR branch_id IS NULL OR branch_id = ANY($4)) AND (name ILIKE $2 OR phone ILIKE $2) ORDER BY name LIMIT $3`,
+      `SELECT id, name, updates_by = 'none' IS TRUE AS refused FROM partners WHERE tenant_id = $1 AND status = 'active' AND ($4::uuid[] IS NULL OR branch_id IS NULL OR branch_id = ANY($4)) AND (name ILIKE $2 OR phone ILIKE $2) ORDER BY name LIMIT $3`,
       [tenantId, like(q), limit, scope === 'all' ? null : scope],
     );
   }
@@ -76,8 +76,8 @@ export class MessagesService {
       customer: customer ? { id: customer.id, name: customer.name, refused } : trip ? { id: null, name: trip.receiver ?? 'The receiver', refused: false } : null,
       preferred: customer && !refused ? customer.updatesBy : null, ways, ready: filled, trip: trip && this.card(trip),
       deliveries: id ? await this.db.query(
-        `SELECT s.id, s.number, s.status FROM shipments s LEFT JOIN orders o ON o.id = s.order_id AND o.tenant_id = $1
-          WHERE s.tenant_id = $1 AND coalesce(o.customer_partner_id, s.customer_partner_id) = $2 AND s.status NOT IN ('delivered','returned','cancelled') AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3)) ORDER BY s.dispatched_at DESC NULLS LAST, s.created_at DESC LIMIT 30`,
+        `SELECT s.id, s.number, s.status FROM shipments s
+          WHERE s.tenant_id = $1 AND s.customer_partner_id = $2 AND s.status NOT IN ('delivered','returned','cancelled') AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3)) ORDER BY s.dispatched_at DESC NULLS LAST, s.created_at DESC LIMIT 30`,
         [user.tenantId, id, scope === 'all' ? null : scope]) : [],
     };
   }
@@ -120,7 +120,7 @@ export class MessagesService {
     if (channel === 'whatsapp' && !trip) throw MessageErrors.whatsappNeedsDelivery();
     const { phone, email } = this.reach(customer, trip);
     const to = channel === 'email' ? email : phone;
-    if (!to) throw MessageErrors.notSent(channel === 'email' ? 'There is no email address for this customer.' : 'There is no phone number for this customer.');
+    if (!to) throw MessageErrors.notSent(channel === 'email' ? 'There is no email address for this person.' : 'There is no phone number for this person.');
     // Without a customer record the delivery stands in for the person.
     const personId = customer?.id ?? trip!.id;
     await this.notTwice(user.tenantId, personId, text);
@@ -231,7 +231,7 @@ export class MessagesService {
   private reach = (c: Customer | null, t: Trip | null) => ({ phone: t?.receiverPhone ?? c?.phone ?? null, email: t?.receiverEmail ?? c?.email ?? null });
 
   private async customer(tenantId: string, id: string, scope: BranchScope, trip: Trip | null): Promise<Customer> {
-    const [c] = await this.db.query(`SELECT id, name, phone, email, updates_by AS "updatesBy", branch_id AS "branchId" FROM partners WHERE tenant_id = $1 AND id = $2 AND is_customer`, [tenantId, id]);
+    const [c] = await this.db.query(`SELECT id, name, phone, email, updates_by AS "updatesBy", branch_id AS "branchId" FROM partners WHERE tenant_id = $1 AND id = $2`, [tenantId, id]);
     // Whoever may see the delivery may write to its customer, whichever branch looks after them.
     if (!c || (c.branchId && !inScope(scope, c.branchId) && trip?.customerId !== c.id)) throw MessageErrors.customer();
     return c;
@@ -239,15 +239,15 @@ export class MessagesService {
 
   private async trip(tenantId: string, id: string, scope: BranchScope): Promise<Trip> {
     const [t] = await this.db.query(
-      `SELECT s.id, s.branch_id AS "branchId", s.number, s.status, coalesce(v.registration_number, s.truck_plate) AS vehicle, coalesce(d.full_name, s.truck_driver) AS driver, coalesce(r.customer_partner_id, s.customer_partner_id) AS "customerId", c.name AS customer,
+      `SELECT s.id, s.branch_id AS "branchId", s.number, s.status, coalesce(v.registration_number, s.truck_plate) AS vehicle, coalesce(d.full_name, s.truck_driver) AS driver, s.customer_partner_id AS "customerId", c.name AS customer,
               s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail", s.expected_delivery_to::text AS "dueBy",
-              coalesce(l.name, nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '')) AS destination, a.arrives_at AS "arrivesAt",
-              coalesce((SELECT json_agg(coalesce(p.name, x.description) ORDER BY x.line_number) FROM shipment_lines x LEFT JOIN products p ON p.id = x.product_id AND p.tenant_id = $1 WHERE x.shipment_id = s.id AND x.tenant_id = $1), '[]') AS goods,
+              nullif(concat_ws(', ', s.destination_address->>'line1', s.destination_address->>'city'), '') AS destination, a.arrives_at AS "arrivesAt",
+              coalesce((SELECT json_agg(x.description ORDER BY x.line_number) FROM shipment_lines x WHERE x.shipment_id = s.id AND x.tenant_id = $1), '[]') AS goods,
               (SELECT json_build_object('latitude', q.latitude::float, 'longitude', q.longitude::float, 'seenAt', q.seen_at) FROM vehicle_positions q WHERE q.tenant_id = $1 AND (q.shipment_id = s.id OR q.vehicle_id = s.vehicle_id) AND q.seen_at >= s.dispatched_at ORDER BY q.seen_at DESC LIMIT 1) AS position,
               o.trading_name AS business, o.contact_phone AS "businessPhone", o.timezone
          FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
-         LEFT JOIN orders r ON r.id = s.order_id AND r.tenant_id = $1 LEFT JOIN partners c ON c.id = coalesce(r.customer_partner_id, s.customer_partner_id) AND c.tenant_id = $1
-         LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 LEFT JOIN locations l ON l.id = s.destination_location_id AND l.tenant_id = $1
+         LEFT JOIN partners c ON c.id = s.customer_partner_id AND c.tenant_id = $1
+         LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1
          LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
         WHERE s.tenant_id = $1 AND s.id = $2`,
       [tenantId, id],

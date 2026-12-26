@@ -11,15 +11,15 @@ describe('permission list', () => {
     }
   });
 
-  it('roles made before the list was split keep what they could do, but analytics must be given', () => {
+  it('roles made before the list was split keep what they could do', () => {
     const now = upgradePermissions(['shipments.view', 'shipments.manage', 'reports.view', 'ai.use', 'counts.approve'], 0);
     expect(now).toEqual(expect.arrayContaining(['shipments.assign', 'shipments.dispatch', 'shipments.deliver', 'shipments.cancel', 'dashboard.view', 'reports.export']));
-    for (const k of ['ai.use', 'counts.approve', 'analytics.view', 'orders.view', 'employees.import']) expect(now).not.toContain(k);
+    for (const k of ['ai.use', 'counts.approve', 'partners.view', 'employees.import']) expect(now).not.toContain(k);
   });
 
   it('hiding private details takes nothing from a role that could see them, and saving to files must be given', () => {
-    const now = upgradePermissions(['shipments.view', 'analytics.view'], 2);
-    expect(now).toEqual(expect.arrayContaining(['private.customers', 'private.staff', 'private.prices', 'analytics.sales', 'analytics.deliveries', 'analytics.costs']));
+    const now = upgradePermissions(['shipments.view', 'dashboard.view'], 2);
+    expect(now).toEqual(expect.arrayContaining(['private.customers', 'private.staff', 'private.prices']));
     expect(now.filter((k) => k.endsWith('.export') || k === 'private.numbers' || k === 'private.servicing')).toEqual([]);
   });
 
@@ -41,14 +41,12 @@ describe('permission list', () => {
       }
     });
 
-    it('keep amounts from whoever counts, and changes from whoever controls', () => {
+    it('keep a second cash count from whoever took it first, and changes from whoever controls', () => {
       const of = (name: string) => STARTER_ROLES.find((r) => r.name === name)!.permissions;
-      for (const k of ['inventory.view', 'orders.view', 'alerts.view', 'chain.view', 'dashboard.view', 'processes.approve', 'processes.start']) expect(of('Storekeeper')).not.toContain(k);
+      expect(of('Dispatcher')).toContain('cash.receive');
+      for (const k of ['cash.confirm', 'cash.payout', 'payments.record']) expect(of('Dispatcher')).not.toContain(k);
+      expect(of('Accounts')).not.toContain('cash.receive');
       expect(of('Internal control').filter((k) => levelOf(k) !== 'see')).toEqual(['support.use']);
-      expect(of('Internal control')).toEqual(expect.arrayContaining(['processes.view', 'chain.view', 'inventory.view']));
-      // Whoever writes a process neither opens nor approves it.
-      for (const k of ['processes.open', 'processes.approve', 'processes.count']) expect(of('Office')).not.toContain(k);
-      expect(of('Supervisor')).not.toContain('processes.count');
     });
   });
 });

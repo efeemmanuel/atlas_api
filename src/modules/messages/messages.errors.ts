@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 
 export const MessageErrors = {
   notFound: () => new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'This message was not found, or it was not sent to you.' }),
-  shipment: () => new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' }),
+  shipment: () => new NotFoundException({ code: 'SHIPMENT_NOT_FOUND', message: 'Delivery not found.' }),
   customer: () => new NotFoundException({ code: 'CUSTOMER_NOT_FOUND', message: 'Customer not found.' }),
   notTheirs: () => new ConflictException({ code: 'NOT_THEIR_DELIVERY', message: "This delivery is not for this customer, so they can't be told about it." }),
   refused: (name: string) => new ConflictException({ code: 'CUSTOMER_REFUSED', message: `${name} chose not to get messages. Call them instead.` }),

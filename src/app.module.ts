@@ -16,51 +16,33 @@ import { AccessModule } from './modules/access/access.module';
 import { PermissionGuard } from './modules/access/permission.guard';
 import { PlatformModule } from './modules/platform/platform.module';
 import { AuthModule } from './modules/auth/auth.module';
-import { ProductsModule } from './modules/products/products.module';
 import { PartnersModule } from './modules/partners/partners.module';
-import { LocationsModule } from './modules/locations/locations.module';
 import { DriversModule } from './modules/drivers/drivers.module';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
-import { InventoryModule } from './modules/inventory/inventory.module';
-import { ProductionModule } from './modules/production/production.module';
-import { TransfersModule } from './modules/transfers/transfers.module';
-import { OrdersModule } from './modules/orders/orders.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
+import { ClientLinksModule } from './modules/client-links/client-links.module';
+import { AssistantModule } from './modules/assistant/assistant.module';
+import { DayModule } from './modules/day/day.module';
 import { PodModule } from './modules/pod/pod.module';
-import { TripsModule } from './modules/trips/trips.module';
-import { WaybillsModule } from './modules/waybills/waybills.module';
-import { PassengersModule } from './modules/passengers/passengers.module';
-import { CostsModule } from './modules/costs/costs.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { RoutesModule } from './modules/routes/routes.module';
+import { RiderPayModule } from './modules/rider-pay/rider-pay.module';
 import { CashModule } from './modules/cash/cash.module';
-import { HiresModule } from './modules/hires/hires.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { SupportModule } from './modules/support/support.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
-import { ProtectionModule } from './modules/protection/protection.module';
 import { CustodyModule } from './modules/custody/custody.module';
 import { ExportsModule } from './modules/exports/exports.module';
-import { AnalyticsModule } from './modules/analytics/analytics.module';
-import { AssistantModule } from './modules/assistant/assistant.module';
-import { FigureAlertsModule } from './modules/watch/figure-alerts.module';
-import { SchedulesModule } from './modules/schedules/schedules.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SearchModule } from './modules/search/search.module';
-import { ProcessesModule } from './modules/processes/processes.module';
 import { ConsentModule } from './modules/consent/consent.module';
 import { TemplatesModule } from './modules/templates/templates.module';
 import { NoticesModule } from './modules/notices/notices.module';
-import { MatchingModule } from './modules/matching/matching.module';
-import { StaffModule } from './modules/staff/staff.module';
-import { TasksModule } from './modules/tasks/tasks.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
-import { ModuleGuard } from './modules/settings/module.guard';
 import { SettingsModule } from './modules/settings/settings.module';
 import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
-import { FactsModule } from './modules/facts/facts.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { RoadModule } from './modules/road/road.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
@@ -99,57 +81,39 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     BranchesModule,
     EmployeesModule,
     AccessModule,
-    ProductsModule,
     PartnersModule,
-    LocationsModule,
     DriversModule,
     VehiclesModule,
-    InventoryModule,
-    ProductionModule,
     CashModule,
-    HiresModule,
+    RiderPayModule,
     InvoicesModule,
     RoutesModule,
-    TransfersModule,
-    OrdersModule,
     ShipmentsModule,
     PodModule,
-    TripsModule,
-    WaybillsModule,
-    PassengersModule,
     TrackingModule,
     DeliveryUpdatesModule,
     RoadModule,
     MessagesModule,
-    CostsModule,
+    ClientLinksModule,
+    DayModule,
+    AssistantModule,
     AlertsModule,
     CustodyModule,
-    ProtectionModule,
-    AnalyticsModule,
-    AssistantModule,
-    FigureAlertsModule,
-    SchedulesModule,
     DashboardModule,
     SearchModule,
-    TasksModule,
     NoticesModule,
     TemplatesModule,
     ConsentModule,
-    StaffModule,
-    MatchingModule,
-    ProcessesModule,
     SupportModule,
     BillingModule,
     PlatformModule,
     ExportsModule,
-    FactsModule,
   ],
   controllers: [HealthController],
   providers: [
-    // Order matters: rate limit, then a valid JWT, then (for @RequireModule routes) the module must be on...
+    // Order matters: rate limit, then a valid JWT...
     { provide: APP_GUARD, useClass: FairThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_GUARD, useExisting: ModuleGuard },
     // ...and finally, for @RequirePermission routes, the person must have that permission.
     { provide: APP_GUARD, useExisting: PermissionGuard },
   ],

@@ -1,13 +1,11 @@
 /**
  * Unit tests for SettingsService, with small in-memory repositories instead of Postgres.
  */
-import { SAFETY_ITEMS, BORDER_PAPERS } from './entities/organisation-settings.entity';
 import { HttpException } from '@nestjs/common';
 import { readdirSync, readFileSync } from 'fs';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { OrganisationSettings } from './entities/organisation-settings.entity';
-import { TenantModule } from './entities/tenant-module.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OrganisationSettings } from './entities/organisation-settings.entity';
 import { IN_CURRENCY, SettingsService } from './settings.service';
 
 // ------------------------------------------------------------ in-memory repositories
@@ -42,11 +40,8 @@ async function expectError(promise: Promise<unknown>, code: string) {
   expect((err as HttpException).getResponse()).toMatchObject({ code });
 }
 
-const TRIP_DEFAULTS = { safetyCheck: false, safetyItems: SAFETY_ITEMS, sealTrucks: false, countTwice: false, borderPapers: BORDER_PAPERS, freeWaitMinutes: 60, waitPrice: 0, fuelExtraPercent: 25, returnKm: 50, eveningSummary: false, eveningAt: 19 };
-
 describe('SettingsService', () => {
   let org: FakeRepo;
-  let modules: FakeRepo;
   let audit: { record: jest.Mock };
   let service: SettingsService;
   /** Currencies of what the business recorded. */
@@ -54,21 +49,18 @@ describe('SettingsService', () => {
 
   beforeEach(async () => {
     org = new FakeRepo(['tenantId']);
-    modules = new FakeRepo(['tenantId', 'moduleKey']);
     const tenants = new FakeRepo(['id']);
     tenants.rows.push({ id: 't-1', name: 'Chi Foods Ltd', country: 'NG' });
     audit = { record: jest.fn() };
 
-    const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org], [TenantModule, modules]]);
+    const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org]]);
     const manager = { getRepository: (cls: unknown) => byEntity.get(cls) };
     const dataSource = { transaction: (work: any) => work(manager), query: async () => recorded.map((currency) => ({ currency })) };
     recorded = [];
 
-    service = new SettingsService(org as any, modules as any, tenants as any, dataSource as any, audit as unknown as AuditService);
+    service = new SettingsService(org as any, tenants as any, dataSource as any, audit as unknown as AuditService);
     await service.createDefaults(manager as any, 't-1', 'NG', 'Chi Foods Ltd');
   });
-
-  const enable = (...keys: string[]) => Promise.all(keys.map((k) => modules.save({ tenantId: 't-1', moduleKey: k, enabled: true })));
 
   // ---------------------------------------------------------- organisation
   describe('organisation', () => {
@@ -123,16 +115,8 @@ describe('SettingsService', () => {
     });
 
     it('merges nested settings instead of wiping them', async () => {
-      const s = await service.updateOrganisation(owner, { settings: { allowBackorders: true, allowNegativeStock: undefined } });
-      expect(s.settings).toEqual({ allowNegativeStock: false, allowBackorders: true, proofOfDeliveryRequired: true, proofMethod: 'signature', deliveryLinkHours: 48, lostSignalHours: 2, stopMinutes: 30, offRouteKm: 2, askDriverMinutes: 10, tellArrivals: true, deliveriesUntil: 18, ...TRIP_DEFAULTS, feeFrom: 'client', teamSize: null, approvals: 'auto', cashSecondCountFrom: 0, fixedPrices: false, codeToCustomer: false, customerUpdates: false, customerUpdatesBy: ['email'], customerUpdatesWhen: ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'], customerUpdatesEvery: 0 });
+      const s = await service.updateOrganisation(owner, { settings: { tellArrivals: false, stopMinutes: undefined } });
+      expect(s.settings).toEqual({ ...DEFAULT_OPERATIONAL_SETTINGS, proofMethod: 'signature', tellArrivals: false });
     });
-  });
-
-  // --------------------------------------------------------------- modules
-  it('setModules switches on exactly the given features and keeps the rows of the rest', async () => {
-    await enable('suppliers');
-    await service.setModules({ getRepository: () => modules } as any, 't-1', ['fleet', 'shipments'], 'p-1');
-    expect((await service.listModules('t-1')).filter((m) => m.enabled).map((m) => m.key)).toEqual(['fleet', 'shipments']);
-    expect(modules.rows.find((r) => r.moduleKey === 'suppliers')).toMatchObject({ enabled: false });
   });
 });
