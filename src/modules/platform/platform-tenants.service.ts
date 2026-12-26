@@ -15,7 +15,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { Unit } from '../products/entities/product.entity';
-import { allowedIn, findModel, findModule, modelNames, PACKS } from '../settings/catalog';
+import { allowedIn, BusinessModel, findModule, modelNames, PACKS } from '../settings/catalog';
 import { STARTER_UNITS } from '../products/units.catalog';
 import { ADMIN_ROLE_NAME } from '../access/permissions.catalog';
 import { AuthService } from '../auth/auth.service';
@@ -26,6 +26,7 @@ import { EmployeeErrors } from '../employees/employees.errors';
 import { EmployeesService } from '../employees/employees.service';
 import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { extraName, extrasOf } from '../settings/extras';
+import { kindsNow } from '../settings/kinds';
 import { SettingsService } from '../settings/settings.service';
 import { CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
@@ -103,12 +104,13 @@ export class PlatformTenantsService {
     if (q.q) add((p) => `(name ILIKE ${p} OR EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = t.id AND (u.email ILIKE ${p} OR u.full_name ILIKE ${p})))`, like(q.q));
     if (q.status) add((p) => `state = ${p}`, q.status);
     if (q.packId) add((p) => `${p}::uuid = ANY("packIds")`, q.packId);
+    if (q.kind) add((p) => `${p} = ANY(models)`, q.kind);
     if (q.planId) add((p) => `"planId" = ${p}::uuid`, q.planId);
     const from = `FROM (${TENANTS}) t ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
     const order = { newest: '"createdAt" DESC', name: 'lower(name)', activity: '"lastActive" DESC NULLS LAST' }[q.sort];
     const data = await this.db.query(`SELECT * ${from} ORDER BY ${order}, id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
     const [{ total }] = await this.db.query(`SELECT count(*)::int AS total ${from}`, params);
-    return { data: data.map(named), total, page: q.page, limit: q.limit };
+    return { data: data.map(named(await kindsNow(this.db))), total, page: q.page, limit: q.limit };
   }
 
   async get(id: string) {
@@ -119,7 +121,7 @@ export class PlatformTenantsService {
     const { packs: _names, plan: _plan, ...use } = await this.settings.getPlan(id);
     const features = resolveFeatures(await this.catalog.choice(this.db.manager, setup));
     const { prices: extraPrices = {}, ...limits } = setup.limits;
-    return { ...named(row), owner: owner ?? null, setup: { packIds: setup.packIds, models: setup.models, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
+    return { ...named(await kindsNow(this.db))(row), owner: owner ?? null, setup: { packIds: setup.packIds, models: setup.models, planId: setup.planId, features: setup.features, limits }, extraPrices, features, use };
   }
 
   // ================================================================== create
@@ -288,7 +290,7 @@ export class PlatformTenantsService {
     if (packs.length !== dto.packIds.length) throw PlatformErrors.packNotFound();
     // An add-on: by itself it would have nothing to look at.
     if (packs.length && packs.every((p) => p.key === 'analytics')) throw PlatformErrors.analyticsAlone();
-    const models = (dto.models ?? []).flatMap((k) => findModel(k) ?? []);
+    const models = dto.models?.length ? (await kindsNow(this.db)).filter((k) => dto.models!.includes(k.key)) : [];
     for (const model of models) {
       const pack = PACKS.find((p) => p.key === model.pack)!.name;
       if (!packs.some((p) => p.key === model.pack)) throw PlatformErrors.modelNeedsPack(model.name, pack);
@@ -308,7 +310,7 @@ export class PlatformTenantsService {
     if (dto.planId && !plan) throw PlatformErrors.planNotFound();
     const had = before && before.planId === (dto.planId ?? null) ? (before.limits.extras ?? []) : [];
     const unpriced = dto.limits?.extras?.find((k) => plan?.addOns[k] === undefined && !had.includes(k));
-    if (unpriced) throw PlatformErrors.extraNotOffered(extraName(unpriced));
+    if (unpriced) throw PlatformErrors.extraNotOffered(extraName(unpriced, await kindsNow(this.db)));
     if (!plan) return;
     if (plan.status === CatalogStatus.RETIRED && before?.planId !== plan.id) throw PlatformErrors.retired(plan.name);
   }
@@ -320,7 +322,7 @@ export class PlatformTenantsService {
 
 const sent = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 /** Its kind of business as people call it. */
-const named = <T extends { models: string[] }>(row: T) => ({ ...row, modelNames: modelNames(row.models) });
+const named = (kinds: BusinessModel[]) => <T extends { models: string[] }>(row: T) => ({ ...row, modelNames: modelNames(row.models, kinds) });
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const setupFrom = (dto: SetupDto) => ({ packIds: dto.packIds, models: dto.models ?? [], planId: dto.planId ?? null, features: dto.features ?? {}, limits: sent({ ...dto.limits }) });
 /** The platform admin, acting inside this business. */

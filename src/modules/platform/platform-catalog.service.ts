@@ -10,11 +10,12 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, EntityTarget, ILike, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
-import { allowedIn, findModel, findModule, modelFeatures, MODELS, MODULES, PackKey, PACKS } from '../settings/catalog';
+import { allowedIn, findModel, findModule, modelFeatures, MODULES, PackKey, PACKS } from '../settings/catalog';
 import { TenantModule } from '../settings/entities/tenant-module.entity';
 import { extrasOf } from '../settings/extras';
+import { kindsNow } from '../settings/kinds';
 import { SettingsService } from '../settings/settings.service';
-import { CreatePlanDto, SetupDto, UpdatePackDto, UpdatePlanDto } from './dto/platform.dto';
+import { CreatePlanDto, SetupDto, UpdateKindDto, UpdatePackDto, UpdatePlanDto } from './dto/platform.dto';
 import { Plan } from './entities/plan.entity';
 import { CatalogStatus, SectorPack } from './entities/sector-pack.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
@@ -41,8 +42,32 @@ export class PlatformCatalogService implements OnModuleInit {
   }
 
   /** The kinds of business, with what each can tick. For the setup form. */
-  models() {
-    return MODELS;
+  async models() {
+    const kinds = await kindsNow(this.db);
+    const used = await this.usedBy('unnest(models)');
+    return kinds.map((m) => ({ ...m, /** Ticked in the catalog, to go back to. */ usual: findModel(m.key)!.features.filter((f) => f.on).map((f) => f.key), tenants: used.get(m.key) ?? 0 }));
+  }
+
+  /** What a kind of business is called, and what a business starts with when it is one. Ticks somebody set for one business stay. */
+  async updateKind(user: AuthUser, key: string, { applyTo, features, name, description }: UpdateKindDto) {
+    const kinds = await kindsNow(this.db);
+    const kind = kinds.find((m) => m.key === key);
+    if (!kind) throw PlatformErrors.kindNotFound();
+    if (name && kinds.some((m) => m.key !== key && m.name.toLowerCase() === name.toLowerCase())) throw PlatformErrors.nameTaken(name);
+    const foreign = features?.find((k) => !kind.always.includes(k) && !kind.features.some((f) => f.key === k));
+    if (foreign) throw PlatformErrors.notForKind(findModule(foreign)?.name ?? foreign, kind.name);
+    const changed = [...(name && name !== kind.name ? ['name'] : []), ...(description && description !== kind.description ? ['description'] : []), ...(features && kind.features.some((f) => f.on !== features.includes(f.key)) ? ['features'] : [])];
+    await this.db.transaction(async (m) => {
+      const pack = await m.findOne(SectorPack, { where: { key: kind.pack }, lock: { mode: 'pessimistic_write' } });
+      if (!pack) throw PlatformErrors.packNotFound();
+      const usual = findModel(key)!, before = pack.kinds[key] ?? {};
+      const ticks = features ? Object.fromEntries(usual.features.filter((f) => f.on !== features.includes(f.key)).map((f) => [f.key, !f.on])) : before.features;
+      const next = sent({ name: name ?? before.name, description: description ?? before.description, features: ticks });
+      const users = changed.includes('features') ? await m.createQueryBuilder(TenantSetup, 's').where(':key = ANY(s.models)', { key }).setLock('pessimistic_write').getMany() : [];
+      await this.carryOver(m, users, applyTo, user.userId, () => m.update(SectorPack, pack.id, { kinds: { ...pack.kinds, [key]: next } }).then(() => undefined));
+    });
+    if (changed.length) await this.record(user, 'platform.kind_changed', undefined, { name: name ?? kind.name, changed, applyTo });
+    return (await this.models()).find((m) => m.key === key);
   }
 
   /** What a business would end up with, before anything is saved. */
@@ -54,11 +79,12 @@ export class PlatformCatalogService implements OnModuleInit {
     const packs = packIds.length ? await m.find(SectorPack, { where: { id: In(packIds) } }) : [];
     const plan = planId ? await m.findOneBy(Plan, { id: planId }) : null;
     const paid = extrasOf(limits.extras, 'pack'), paidKinds = extrasOf(limits.extras, 'kind');
+    const chosen = models.length ? (await kindsNow(m)).filter((k) => models.includes(k.key)) : [];
     const featuresOf = (p: SectorPack) => {
-      const kinds = models.map(findModel).filter((x) => x?.pack === p.key);
-      return kinds.length ? [...new Set(kinds.flatMap((x) => modelFeatures(x!)))] : p.features;
+      const kinds = chosen.filter((k) => k.pack === p.key);
+      return kinds.length ? [...new Set(kinds.flatMap(modelFeatures))] : p.features;
     };
-    const kinds = models.filter((k) => paidKinds.includes(k) && packs.some((p) => p.key === findModel(k)?.pack)).map((k) => modelFeatures(findModel(k)!));
+    const kinds = chosen.filter((k) => paidKinds.includes(k.key) && packs.some((p) => p.key === k.pack)).map(modelFeatures);
     return { packs: packs.map(featuresOf), paid: [...packs.filter((p) => p.key && paid.includes(p.key)).map(featuresOf), ...kinds], plan: plan?.features ?? null, own, extras: extrasOf(limits.extras, 'feature') };
   }
 
@@ -73,7 +99,10 @@ export class PlatformCatalogService implements OnModuleInit {
   async listPacks() {
     const packs = await this.packs.find({ order: { position: 'ASC', name: 'ASC' } });
     const used = await this.usedBy('unnest(pack_ids)');
-    return packs.map((p) => ({ ...p, tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features, allowed: [...allowedIn([p.key])] }));
+    const setups: Pick<TenantSetup, 'packIds' | 'models'>[] = await this.db.getRepository(TenantSetup).find({ select: { tenantId: true, packIds: true, models: true } });
+    /** Businesses with this pack that are none of its kinds: they get the pack's own list. */
+    const without = (p: SectorPack) => setups.filter((s) => s.packIds.includes(p.id) && !s.models.some((k) => findModel(k)?.pack === p.key)).length;
+    return packs.map(({ kinds: _, ...p }) => ({ ...p, withoutKind: without(p as SectorPack), tenants: used.get(p.id) ?? 0, standard: PACKS.find((x) => x.key === p.key)?.features ?? p.features, allowed: [...allowedIn([p.key])] }));
   }
 
   async updatePack(user: AuthUser, id: string, { applyTo, ...dto }: UpdatePackDto) {
@@ -170,7 +199,7 @@ export class PlatformCatalogService implements OnModuleInit {
     }
   }
 
-  private async usedBy(column: 'unnest(pack_ids)' | 'plan_id'): Promise<Map<string, number>> {
+  private async usedBy(column: 'unnest(pack_ids)' | 'unnest(models)' | 'plan_id'): Promise<Map<string, number>> {
     const rows: { id: string; n: number }[] = await this.db.query(`SELECT id, count(*)::int AS n FROM (SELECT ${column} AS id FROM tenant_setups) x GROUP BY id`);
     return new Map(rows.map((r) => [r.id, r.n]));
   }

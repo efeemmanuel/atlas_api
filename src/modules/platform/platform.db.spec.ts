@@ -310,8 +310,8 @@ describe('Platform admin', () => {
       const start = ['alerts', 'cash', 'customers', 'fleet', 'hires', 'invoices', 'reports', 'shipments', 'warnings'];
       const t = await bringIn({ setup: { packIds: [logistics], models: ['dispatch'] } });
       expect(await on(t.id)).toEqual(start);
-      expect(await tenants.get(t.id)).toMatchObject({ models: ['dispatch'], modelNames: ['Dispatch'], setup: { models: ['dispatch'] } });
-      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Dispatch'], packs: ['Logistics'] });
+      expect(await tenants.get(t.id)).toMatchObject({ models: ['dispatch'], modelNames: ['Dispatch company'], setup: { models: ['dispatch'] } });
+      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Dispatch company'], packs: ['Logistics'] });
 
       await tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['dispatch'], features: { staff: true, invoices: false } });
       expect(await on(t.id)).toEqual([...start.filter((k) => k !== 'invoices'), 'staff'].sort());
@@ -320,7 +320,7 @@ describe('Platform admin', () => {
       expect(await on(t.id)).toEqual([...new Set([...start, ...PACKS[1].features])].sort());
       await tenants.changeSetup(efe, t.id, { packIds: [logistics] });
       expect(await on(t.id)).toEqual([...PACKS[0].features].sort());
-      expect((await activity.list({ page: 1, limit: 1, tenantId: t.id })).data[0]).toMatchObject({ changes: expect.arrayContaining([{ label: 'Kind of business', added: [], removed: ['Dispatch'] }]) });
+      expect((await activity.list({ page: 1, limit: 1, tenantId: t.id })).data[0]).toMatchObject({ changes: expect.arrayContaining([{ label: 'Kind of business', added: [], removed: ['Dispatch company'] }]) });
 
       expect(await code(bringIn({ setup: { packIds: [supply], models: ['dispatch'] } }))).toBe('MODEL_NEEDS_PACK');
       expect(await code(bringIn({ setup: { packIds: [logistics], models: ['dispatch'], features: { shipments: false } } }))).toBe('MODEL_NEEDS');
@@ -328,17 +328,17 @@ describe('Platform admin', () => {
 
     it('kinds of business side by side, in two packs or in one; each works without the other', async () => {
       const [logistics, supply] = [(await pack('Logistics')).id, (await pack('Supply chain')).id];
-      const seller = ['alerts', 'customers', 'invoices', 'reports', 'shipments', 'warnings'], shop = ['alerts', 'customers', 'inventory', 'invoices', 'locations', 'orders', 'products', 'reports', 'warnings'];
-      expect(await on((await bringIn({ setup: { packIds: [supply], models: ['own_logistics'] } })).id)).toEqual(seller); // no vehicles or drivers
+      const seller = ['alerts', 'customers', 'fleet', 'invoices', 'reports', 'shipments', 'warnings'], shop = ['alerts', 'customers', 'inventory', 'invoices', 'locations', 'orders', 'products', 'reports', 'warnings'];
+      expect(await on((await bringIn({ setup: { packIds: [supply], models: ['own_logistics'] } })).id)).toEqual(seller); 
       const t = await bringIn({ setup: { packIds: [supply], models: ['small_business'] } });
       expect(await on(t.id)).toEqual(shop);
       await tenants.changeSetup(efe, t.id, { packIds: [supply], models: ['small_business', 'own_logistics'] });
       expect(await on(t.id)).toEqual([...new Set([...shop, ...seller])].sort());
-      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Small business owner', 'Own logistics'], packKeys: ['supply_chain'] });
+      expect(await settings.getPlan(t.id)).toMatchObject({ models: ['Small business owner', 'Business with its own delivery'], packKeys: ['supply_chain'] });
       // Two in the same pack: the features of both, and what the second one always needs can't be unticked.
       await tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['haulage', 'dispatch'] });
       const both = await on(t.id);
-      expect(both).toEqual(expect.arrayContaining([...seller, 'fleet', 'hires', 'cash', 'waybills', 'costs']));
+      expect(both).toEqual(expect.arrayContaining([...seller, 'hires', 'cash', 'waybills', 'costs']));
       expect(both).not.toContain('orders');
       expect(await code(tenants.changeSetup(efe, t.id, { packIds: [logistics], models: ['haulage', 'dispatch'], features: { fleet: false } }))).toBe('MODEL_NEEDS');
     });
@@ -359,6 +359,36 @@ describe('Platform admin', () => {
       expect(await on(b.id)).toEqual(expect.arrayContaining(['staff', 'cash']));
       expect(await on(b.id)).not.toEqual(expect.arrayContaining(['orders']));
       expect((await db.query(`SELECT details FROM audit_logs WHERE tenant_id = $1 AND action = 'platform.packs_apart'`, [a.id]))[0].details.off).toEqual(expect.arrayContaining(['Products', 'Warehouses', 'Inventory']));
+    });
+
+    it('a kind of business gets its name, words and ticks from the Atlas team', async () => {
+      const logistics = (await pack('Logistics')).id;
+      const [t, own] = [await bringIn({ setup: { packIds: [logistics], models: ['dispatch'] } }), await bringIn({ setup: { packIds: [logistics], models: ['dispatch'], features: { cash: true, staff: false } } })];
+      const kind = async () => (await catalog.models()).find((m) => m.key === 'dispatch')!;
+      const [before, first] = [await on(t.id), await kind()];
+      const ticked = first.usual.filter((k) => k !== 'cash').concat('staff');
+      expect(first.tenants).toBeGreaterThanOrEqual(2);
+      expect(await code(catalog.updateKind(efe, 'dispatch', { features: ticked }))).toBe('CHOOSE_WHO');
+      expect(await code(catalog.updateKind(efe, 'dispatch', { features: [...ticked, 'waybills'] }))).toBe('NOT_FOR_KIND');
+      expect(await code(catalog.updateKind(efe, 'dispatch', { name: 'haulage company' }))).toBe('NAME_TAKEN');
+      expect(await code(catalog.updateKind(efe, 'shop', { name: 'Shop' }))).toBe('KIND_NOT_FOUND');
+
+      // Only new ones: these two stay as they are.
+      await catalog.updateKind(efe, 'dispatch', { name: 'Courier', features: ticked, applyTo: 'new' });
+      expect(await on(t.id)).toEqual(before);
+      expect(await on((await bringIn({ setup: { packIds: [logistics], models: ['dispatch'] } })).id)).toEqual([...before.filter((k) => k !== 'cash'), 'staff'].sort());
+      expect((await tenants.get(t.id)).modelNames).toEqual(['Courier']);
+      expect((await settings.getPlan(t.id)).models).toEqual(['Courier']);
+      expect((await tenants.list({ page: 1, limit: 100, sort: 'name', kind: 'haulage' } as any)).data.map((x: any) => x.id)).not.toContain(t.id);
+
+      // The words alone ask nobody. Back to the usual ticks for everybody, and what was ticked for one business by hand stays.
+      await catalog.updateKind(efe, 'dispatch', { name: first.name, description: 'Brings parcels from door to door.' });
+      expect(await kind()).toMatchObject({ name: first.name, description: 'Brings parcels from door to door.' });
+      await catalog.updateKind(efe, 'dispatch', { features: first.usual.filter((k) => k !== 'cash'), applyTo: 'all' });
+      expect(await on(own.id)).toContain('cash');
+      await catalog.updateKind(efe, 'dispatch', { description: first.description, features: first.usual, applyTo: 'all' });
+      expect((await kind()).features).toEqual(first.features);
+      expect((await catalog.listPacks()).find((p) => p.id === logistics)).toHaveProperty('withoutKind');
     });
 
     it('a business with one kind, from before there could be more, keeps it', async () => {
@@ -384,7 +414,7 @@ describe('Platform admin', () => {
       expect(await code(requests.ask(amaka, { pack: 'supply_chain' }))).toBe('HAS_ALREADY');
       expect(await code(requests.ask(amaka, { pack: 'logistics', model: 'small_business' }))).toBe('MODEL_NEEDS_PACK');
       const [r] = (await requests.ask(amaka, { pack: 'logistics', model: 'haulage', note: 'We bought a truck' })).data;
-      expect(r).toMatchObject({ status: 'waiting', packName: 'Logistics', modelName: 'Haulage', listed: 3000 });
+      expect(r).toMatchObject({ status: 'waiting', packName: 'Logistics', modelName: 'Haulage company', listed: 3000 });
       expect(await code(requests.ask(amaka, { pack: 'logistics', model: 'dispatch' }))).toBe('REQUEST_WAITING');
       expect(told.at(-1)).toMatchObject({ tenantId: ATLAS, href: `/platform/tenants/${t.id}` });
       expect(await on(t.id)).toEqual(before); // nothing before the yes

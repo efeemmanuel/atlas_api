@@ -3,7 +3,7 @@
  *
  *   POST /login, /set-up, /refresh, /logout   GET /me
  *   GET  /overview, /activity, /activity/summary, /activity/export, /countries, /features      POST /preview
- *   GET /packs   PATCH /packs/:id     GET, POST /plans   PATCH, DELETE /plans/:id   PUT /plans/order
+ *   GET /packs   PATCH /packs/:id   GET /models   PATCH /models/:key     GET, POST /plans   PATCH, DELETE /plans/:id   PUT /plans/order
  *   GET, POST /tenants   GET /tenants/:id, /tenants/:id/insights   PUT /tenants/:id/setup
  *   POST /tenants/:id/enter, /suspend, /reactivate, /admins
  *   GET  /tenants/:id/people   POST /tenants/:id/people/:personId/reset-password, /unlock
@@ -17,7 +17,7 @@ import { Platform, PlatformCan } from '../../common/decorators/platform.decorato
 import { Public } from '../../common/decorators/public.decorator';
 import {
   ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
-  UpdatePackDto, UpdatePlanDto,
+  UpdateKindDto, UpdatePackDto, UpdatePlanDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
@@ -104,6 +104,11 @@ export class PlatformController {
   @ApiOperation({ summary: 'The kinds of business inside a pack, and the features each can tick' })
   models() {
     return this.catalog.models();
+  }
+  @PlatformCan('packs.manage') @Patch('models/:key')
+  @ApiOperation({ summary: 'The name and words of a kind of business, and what is ticked when a business is one' })
+  updateKind(@CurrentUser() user: AuthUser, @Param('key') key: string, @Body() dto: UpdateKindDto) {
+    return this.catalog.updateKind(user, key, dto);
   }
   @PlatformCan('businesses.setup', 'businesses.create') @Post('preview') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'The features a choice of packs, plan and changes would give, before saving' })

@@ -19,12 +19,15 @@ import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, MODULES, MODULE_KEYS, dependentsOf, findCountry, modelNames } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
 import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
+import { kindsNow } from './kinds';
 import { extrasOf, SCENE_PACKS, THEMES } from './extras';
 import { TenantModule } from './entities/tenant-module.entity';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
+/** Every record of a business that says in which currency its amount is. A new one gets its table here (a test looks). */
+export const IN_CURRENCY = ['orders', 'sales_invoices', 'sales_payments', 'delivery_costs', 'trip_money', 'vehicle_hires', 'vehicle_service_records', 'cash_collections', 'cash_handovers', 'cash_payouts'];
 const TIMEZONES = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC']);
 
 
@@ -62,12 +65,19 @@ export class SettingsService {
     return this.orgSettings.save(this.orgSettings.create(this.defaultsFor(tenantId, tenant.country, tenant.name)));
   }
 
+  /** Amounts are added up everywhere, so all of a business's money is in one currency: it stays what it is once something was recorded in it. */
+  private async assertOneCurrency(tenantId: string, wanted: string) {
+    const [other] = await this.dataSource.query(`SELECT x.currency FROM (${IN_CURRENCY.map((t) => `(SELECT currency FROM ${t} WHERE tenant_id = $1 AND currency <> $2 LIMIT 1)`).join(' UNION ALL ')}) x LIMIT 1`, [tenantId, wanted]);
+    if (other) throw SettingsErrors.currencyInUse(other.currency, wanted);
+  }
+
   async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
     const current = await this.getOrganisation(user.tenantId);
 
     if (dto.theme && dto.theme !== current.theme && !(await this.themesFor(user.tenantId)).includes(dto.theme)) throw SettingsErrors.themeNotInPlan();
     if (dto.scenePack && dto.scenePack !== current.scenePack && !(await this.scenePacksFor(user.tenantId)).includes(dto.scenePack)) throw SettingsErrors.scenePackNotInPlan();
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
+    if (dto.currency && dto.currency !== current.currency) await this.assertOneCurrency(user.tenantId, dto.currency);
     if (dto.timezone && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
 
     // Drop fields that weren't sent (they can arrive as undefined), so they don't wipe saved values.
@@ -140,7 +150,7 @@ export class SettingsService {
     const extras: string[] = row?.extras ?? [];
     // jsonb null (no limit) and an extra on top of a list.
     const plus = (list: string[] | null | undefined, kind: 'theme' | 'scene') => (list ? [...new Set([...list, ...extrasOf(extras, kind)])] : null);
-    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { packs: (row?.packs ?? []) as string[], packKeys: (row?.packKeys ?? []) as string[], kinds: (row?.models ?? []) as string[], models: modelNames(row?.models, await kindsNow(this.dataSource)), plan: (row?.plan ?? null) as string | null, themes: plus(row?.themes, 'theme'), scenePacks: plus(row?.scenePacks, 'scene'), extras, maxUsers: row?.maxUsers ?? null, maxBranches: row?.maxBranches ?? null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** The themes this business can choose from. */
