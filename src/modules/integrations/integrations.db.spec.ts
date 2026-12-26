@@ -10,11 +10,12 @@ import { AuditLog } from '../../common/audit/audit-log.entity';
 import { User } from '../auth/entities/user.entity';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { PlatformRole } from '../platform/entities/platform-role.entity';
+import { Consent, ConsentText } from '../consent/consent.entity';
 import { Integration, IntegrationCheck, IntegrationKind, StoredFile } from './integration.entity';
 import { ProviderBusy } from './integrations.errors';
 import { call } from './provider-call';
 import { IntegrationsService } from './integrations.service';
-import { FilesService, MessagingService } from './senders.service';
+import { AiService, FilesService, MessagingService } from './senders.service';
 
 const T = '00000000-0000-4000-8000-0000000000aa';
 const OTHER = '00000000-0000-4000-8000-0000000000bb';
@@ -37,7 +38,7 @@ describe('Integrations (real database, providers faked)', () => {
   };
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, StoredFile, AuditLog, User, PlatformAdmin, PlatformRole]);
+    db = await openTestDb('atlas_test_integrations', [Integration, IntegrationCheck, Consent, ConsentText, StoredFile, AuditLog, User, PlatformAdmin, PlatformRole]);
     env = { NODE_ENV: 'test', INTEGRATIONS_KEY: 'a-long-random-master-key-for-tests' };
     const config = { get: (k: string) => env[k] } as unknown as ConfigService;
     const real = new AuditService(db.getRepository(AuditLog));
@@ -210,5 +211,56 @@ describe('Integrations (real database, providers faked)', () => {
     expect(after.changes.map((c: { action: string }) => c.action)).toEqual(['integration.removed', 'integration.switched_off', 'integration.switched_on', 'integration.changed', 'integration.connected']);
     await expectError(integrations.remove(ada, 'zeptomail'), 'NOT_CONNECTED');
     await expectError(integrations.off({ ...ada, tenantId: OTHER }, 'termii'), 'NOT_CONNECTED'); // another business's
+  });
+
+  describe('AI', () => {
+    const KEY = 'sk-a-secret-key-1234';
+    /** What each service answers, and where the question went. */
+    const SERVICES: [string, string, object, (r: ReturnType<typeof lastRequest>) => unknown][] = [
+      ['openai', 'https://api.openai.com/v1/chat/completions', { choices: [{ message: { content: 'Hello' } }] }, (r) => r.headers.Authorization === `Bearer ${KEY}` && JSON.parse(r.body).max_completion_tokens],
+      ['openrouter', 'https://openrouter.ai/api/v1/chat/completions', { choices: [{ message: { content: 'Hello' } }] }, (r) => r.headers.Authorization === `Bearer ${KEY}` && JSON.parse(r.body).max_tokens],
+      ['groq', 'https://api.groq.com/openai/v1/chat/completions', { choices: [{ message: { content: 'Hello' } }] }, (r) => r.headers.Authorization === `Bearer ${KEY}` && JSON.parse(r.body).max_completion_tokens],
+      ['deepseek', 'https://api.deepseek.com/chat/completions', { choices: [{ message: { content: 'Hello' } }] }, (r) => r.headers.Authorization === `Bearer ${KEY}` && JSON.parse(r.body).max_tokens],
+      ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models/some-model:generateContent', { candidates: [{ content: { parts: [{ text: 'thinking', thought: true }, { text: 'Hello' }] } }] }, (r) => r.headers['x-goog-api-key'] === KEY && JSON.parse(r.body).generationConfig.maxOutputTokens],
+      ['anthropic', 'https://api.anthropic.com/v1/messages', { content: [{ type: 'text', text: 'Hello' }] }, (r) => r.headers['x-api-key'] === KEY && JSON.parse(r.body).max_tokens],
+    ];
+    const B = '00000000-0000-4000-8000-0000000000cc', bola = { ...ada, tenantId: B };
+    let ai: AiService;
+    beforeAll(() => { ai = new AiService(integrations); });
+
+    it('asks somebody to agree before a key is saved, and keeps the key hidden', async () => {
+      const dto = { settings: { model: 'some-model' }, secrets: { apiKey: KEY } };
+      await expectError(integrations.save(bola, 'openai', dto), 'CONSENT_NEEDED');
+      const { consent } = await integrations.get(B, 'openai');
+      expect(consent).toMatchObject({ kind: 'ai' });
+      reply({ choices: [] });
+      const saved = await integrations.save(bola, 'openai', { ...dto, agreed: consent!.version });
+      expect(JSON.stringify(saved)).not.toContain(KEY);
+      expect((await integrations.get(B, 'gemini')).consent).toBeNull();
+    });
+
+    it.each(SERVICES)('%s gets the question the way it wants it, with the model that was typed', async (provider, url, answer, ok) => {
+      reply({});
+      await integrations.save(bola, provider, { settings: { model: 'some-model' }, secrets: { apiKey: KEY } });
+      await integrations.use(bola, provider); // checked a moment ago, so not again
+      reply(answer);
+      expect(await ai.ask(B, 'Who has my cash?', { system: 'Be short.', maxTokens: 50 })).toEqual({ text: 'Hello', provider, model: 'some-model' });
+      const r = lastRequest();
+      expect(r.url).toBe(url);
+      expect(ok(r)).toBe(50);
+      expect(r.body).toContain('Be short.');
+    });
+
+    it("uses Atlas's own AI while a business has none, only when it is set up whole", async () => {
+      expect(await integrations.resolve(OTHER, IntegrationKind.AI)).toBeNull();
+      Object.assign(env, { AI_PROVIDER: 'groq', AI_MODEL: 'some-model' });
+      expect(await integrations.resolve(OTHER, IntegrationKind.AI)).toBeNull();
+      env.AI_API_KEY = KEY;
+      expect(await integrations.resolve(OTHER, IntegrationKind.AI)).toMatchObject({ provider: 'groq', source: 'platform' });
+      env.AI_PROVIDER = 'zeptomail';
+      expect(await integrations.resolve(OTHER, IntegrationKind.AI)).toBeNull();
+      for (const k of ['AI_PROVIDER', 'AI_MODEL', 'AI_API_KEY']) delete env[k];
+      await expectError(ai.ask(OTHER, 'Hello'), 'NOT_CONFIGURED');
+    });
   });
 });

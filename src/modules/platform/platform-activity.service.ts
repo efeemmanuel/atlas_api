@@ -152,7 +152,7 @@ const subjectOf = (d: Json | null) => SUBJECTS.map((k) => d?.[k]).find((v) => ty
 
 const FIELDS: Record<string, string> = {
   dueOn: 'Due date', nextInvoiceOn: 'Next invoice', neverSuspend: 'Never suspend', extras: 'Extra lines', email: 'Billing email', bankName: 'Bank', taxRate: 'Tax rate',
-  maxUsers: 'People limit', maxBranches: 'Branch limit', price: 'Price', settings: 'Preferences', logoUrl: 'Logo', brandColor: 'Brand colour',
+  maxUsers: 'People limit', maxBranches: 'Branch limit', maxQuestions: 'AI questions a month', price: 'Price', settings: 'Preferences', logoUrl: 'Logo', brandColor: 'Brand colour',
 };
 /** 'accountNumber' = 'Account number' */
 const label = (key: string) => FIELDS[key] ?? key.replace(/[._]/g, ' ').replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
@@ -187,7 +187,7 @@ function setupChanges(before: Json, after: Json, names: Map<string, string>): Ch
   const own = (s: Json, k: string) => (!(k in (s.limits ?? {})) ? 'As its plan' : s.limits[k] === null ? 'No limit' : show(s.limits[k]));
   return [
     ...(same(before.planId, after.planId) ? [] : [{ label: 'Plan', from: plan(before), to: plan(after) }]),
-    ...['maxUsers', 'maxBranches', 'price'].filter((k) => own(before, k) !== own(after, k)).map((k) => ({ label: label(k), from: own(before, k), to: own(after, k) })),
+    ...['maxUsers', 'maxBranches', 'maxQuestions', 'price'].filter((k) => own(before, k) !== own(after, k)).map((k) => ({ label: label(k), from: own(before, k), to: own(after, k) })),
   ];
 }
 

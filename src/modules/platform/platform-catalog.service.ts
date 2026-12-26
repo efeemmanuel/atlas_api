@@ -15,7 +15,7 @@ import { Plan } from './entities/plan.entity';
 import { TenantSetup } from './entities/tenant-setup.entity';
 import { PlatformErrors } from './platform.errors';
 
-const OWN = ['price', 'maxUsers', 'maxBranches'] as const;
+const OWN = ['price', 'maxUsers', 'maxBranches', 'maxQuestions'] as const;
 
 @Injectable()
 export class PlatformCatalogService {

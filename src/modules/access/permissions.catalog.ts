@@ -22,7 +22,7 @@ export interface PermissionDef {
 }
 
 /** Roles remember the version they were last brought up to. */
-export const PERMISSIONS_VERSION = 25;
+export const PERMISSIONS_VERSION = 26;
 
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'settings.view', area: 'Settings', name: 'View business settings', description: 'See the business profile, regional settings and plan.' },
@@ -36,7 +36,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'templates.send', area: 'Message templates', name: 'Send own messages', description: 'Send a message somebody wrote to clients or colleagues, now or on a chosen day. Each one is recorded.', from: ['settings.manage'], since: 16, needs: ['templates.view'] },
 
   { key: 'integrations.view', area: 'Integrations', name: 'View integrations', description: 'See which outside services are connected and whether they are working. Keys are never shown.', from: ['integrations.manage'] },
-  { key: 'integrations.manage', area: 'Integrations', name: 'Manage integrations', description: 'Connect, test, switch off and remove email, SMS and file storage services.' },
+  { key: 'integrations.manage', area: 'Integrations', name: 'Manage integrations', description: 'Connect, test, switch off and remove email, SMS, file storage and AI services.' },
 
   { key: 'branches.view', area: 'Branches', name: 'View branches', description: 'See the list of branches and their details.' },
   { key: 'branches.manage', area: 'Branches', name: 'Add and edit branches', description: 'Create branches and change their details.' },
@@ -118,6 +118,7 @@ export const PERMISSIONS: PermissionDef[] = [
 
   { key: 'dashboard.view', area: 'Dashboard and reports', name: 'View the dashboard', description: "See the home screen with today's numbers.", from: ['reports.view'] },
   { key: 'reports.view', area: 'Dashboard and reports', name: 'View reports', description: 'Open the report tables.' },
+  { key: 'ai.ask', area: 'Dashboard and reports', name: 'Ask Atlas', description: 'Ask questions about the business in plain words. Answers hold only what this role may see anyway. The question and the figures behind the answer go to the AI service that is connected.', since: 26 },
   { key: 'reports.export', area: 'Dashboard and reports', name: 'Download reports', description: 'Save reports as CSV or Excel files.', from: ['reports.view'] },
 
   { key: 'alerts.view', area: 'Notifications', name: 'View notifications', description: 'See what needs attention, on the bell and the Notifications page.' },

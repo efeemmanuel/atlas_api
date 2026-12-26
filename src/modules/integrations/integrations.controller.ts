@@ -1,5 +1,5 @@
 /**
- * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary.
+ * Integration routes (signed in, under /api/v1). :provider is e.g. zeptomail, termii, cloudinary, openai.
  *
  *   GET    /integrations                    integrations.view   every service and its connection (keys as "…a4f2")
  *   GET    /integrations/:provider          integrations.view   one, with health history and changes
@@ -26,7 +26,7 @@ import { SaveIntegrationDto, TestIntegrationDto } from './dto/integration.dto';
 import { IntegrationKind } from './integration.entity';
 import { IntegrationErrors } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { FilesService, MessagingService, UPLOAD_MAX_BYTES, UploadInput } from './senders.service';
+import { AiService, FilesService, MessagingService, UPLOAD_MAX_BYTES, UploadInput } from './senders.service';
 
 /** A 1x1 PNG for the storage test. */
 const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -39,6 +39,7 @@ export class IntegrationsController {
     private readonly integrations: IntegrationsService,
     private readonly messaging: MessagingService,
     private readonly files: FilesService,
+    private readonly ai: AiService,
     private readonly settings: SettingsService,
     private readonly access: AccessService,
     private readonly config: ConfigService,
@@ -102,7 +103,7 @@ export class IntegrationsController {
 
   @Post('integrations/:provider/test')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image.' })
+  @ApiOperation({ summary: 'Email: sends to you. SMS: sends to "to". Storage: uploads a tiny image. AI: asks for "OK"' })
   async test(@CurrentUser() user: AuthUser, @Param('provider') provider: string, @Body() dto: TestIntegrationDto) {
     const kind = await this.mayChange(user, provider);
     if ((kind === IntegrationKind.SMS || kind === IntegrationKind.WHATSAPP) && !dto.to) throw IntegrationErrors.testTargetRequired();
@@ -140,8 +141,13 @@ export class IntegrationsController {
         await this.files.upload(user, { buffer: TEST_PNG, originalname: 'atlas-test.png', mimetype: 'image/png', size: TEST_PNG.length }, using);
         return { detail: 'Test picture uploaded.' };
       }
+      case IntegrationKind.AI: {
+        const r = await this.ai.ask(user.tenantId, 'Reply with the single word OK.', { maxTokens: 500, using });
+        return { detail: `${r.model} answered.` };
+      }
     }
   }
+
 
   @Post('files')
   @RequirePermission('files.upload')

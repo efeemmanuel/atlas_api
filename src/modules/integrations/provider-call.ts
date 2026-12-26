@@ -1,6 +1,8 @@
 /** One request to a provider (plain fetch, no SDKs), and a harmless one that only proves the key works. */
 import { IntegrationErrors, ProviderBusy } from './integrations.errors';
+import { IntegrationKind } from './integration.entity';
 import type { ResolvedIntegration } from './integrations.service';
+import { PROVIDERS } from './providers';
 
 /** It never reached the provider, so asking again can't send or charge anything twice. */
 const NOT_SENT = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'];
@@ -47,9 +49,27 @@ async function once(provider: string, url: string, init: RequestInit): Promise<a
 
 export const WHATSAPP_URL = 'https://graph.facebook.com/v23.0';
 
+export interface Prompt { prompt: string; system?: string; maxTokens: number }
+/** One question to whichever AI is connected, text back. */
+export async function askAi({ provider, settings: { model }, secrets: k }: Connection, { prompt, system, maxTokens }: Prompt): Promise<string> {
+  const { label, chat } = PROVIDERS[provider];
+  const post = (url: string, headers: Record<string, string>, body: object) => call(label, url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (chat) {
+    const r = await post(chat.url, { Authorization: `Bearer ${k.apiKey}` }, { model, [chat.most]: maxTokens, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] });
+    return r?.choices?.[0]?.message?.content ?? '';
+  }
+  if (provider === 'gemini') {
+    const r = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': k.apiKey },
+      { contents: [{ role: 'user', parts: [{ text: prompt }] }], ...(system && { systemInstruction: { parts: [{ text: system }] } }), generationConfig: { maxOutputTokens: maxTokens } });
+    return (r?.candidates?.[0]?.content?.parts ?? []).filter((x: any) => !x.thought).map((x: any) => x.text ?? '').join('');
+  }
+  const r = await post('https://api.anthropic.com/v1/messages', { 'x-api-key': k.apiKey, 'anthropic-version': '2023-06-01' }, { model, max_tokens: maxTokens, ...(system && { system }), messages: [{ role: 'user', content: prompt }] });
+  return (r?.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
+}
+
 type Connection = Pick<ResolvedIntegration, 'provider' | 'settings' | 'secrets'>;
 
-/** Reads something small with the saved key: nothing is sent or stored. Providers without such a request are missing here. */
+/** Reads something small with the saved key: nothing is sent or stored. An AI gets a tiny question, because a model can be listed and still be closed to the key. Some think before they answer, so there is room for that. Providers without such a request are missing here. */
 const CHECKS: Record<string, (c: Connection) => Promise<string>> = {
   sendgrid: async ({ secrets: k }) => {
     await call('SendGrid', 'https://api.sendgrid.com/v3/scopes', { headers: { Authorization: `Bearer ${k.apiKey}` } });
@@ -79,5 +99,10 @@ const CHECKS: Record<string, (c: Connection) => Promise<string>> = {
   },
 };
 
-export const canCheck = (provider: string) => provider in CHECKS;
-export const checkConnection = (c: Connection) => CHECKS[c.provider](c);
+const isAi = (provider: string) => PROVIDERS[provider]?.kind === IntegrationKind.AI;
+export const canCheck = (provider: string) => provider in CHECKS || isAi(provider);
+export async function checkConnection(c: Connection): Promise<string> {
+  if (!isAi(c.provider)) return CHECKS[c.provider](c);
+  await askAi(c, { prompt: 'Reply with OK.', maxTokens: 500 });
+  return `${c.settings.model} answered a tiny test question.`;
+}

@@ -33,6 +33,10 @@ export class Plan extends BaseEntity {
   @Column({ name: 'max_branches', type: 'int', nullable: true })
   maxBranches: number | null;
 
+  /** Questions to Ask Atlas in a month that use the AI. */
+  @Column({ name: 'max_questions', type: 'int', nullable: true })
+  maxQuestions: number | null;
+
   @Column({ type: 'int', default: 0 })
   position: number;
 

@@ -3,7 +3,7 @@
  */
 import { levelOf, PERMISSIONS } from './permissions.catalog';
 
-const NOT_FOR_CONTROL = ['support.all', 'billing.view', 'integrations.view'];
+const NOT_FOR_CONTROL = ['support.all', 'billing.view', 'integrations.view', 'ai.ask'];
 
 export const STARTER_ROLES: { name: string; description: string; permissions: string[] }[] = [
   {

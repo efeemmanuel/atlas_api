@@ -4,6 +4,7 @@
  *   MessagingService.email / .sms   the business's provider (or the platform's). With none set
  *                                   up, development logs the message; production reports sent:false.
  *   FilesService.upload / get       Cloudinary signed upload; every file recorded in stored_files.
+ *   AiService.ask                   one prompt in, text out, with the business's own model and key.
  */
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -15,7 +16,7 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { IntegrationKind, StoredFile } from './integration.entity';
 import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import { IntegrationsService, ResolvedIntegration } from './integrations.service';
-import { call, WHATSAPP_URL } from './provider-call';
+import { askAi, call, WHATSAPP_URL } from './provider-call';
 
 interface SendOptions {
   throwOnFail?: boolean;
@@ -240,5 +241,30 @@ export class FilesService {
     const f = await this.files.findOne({ where: { id, tenantId } });
     if (!f) throw IntegrationErrors.fileNotFound();
     return f;
+  }
+}
+
+export interface AskOptions {
+  system?: string;
+  maxTokens?: number;
+  /** Ask with this connection instead of the live one (to test it before using it). */
+  using?: ResolvedIntegration;
+}
+
+@Injectable()
+export class AiService {
+  constructor(private readonly integrations: IntegrationsService) {}
+
+  async ask(tenantId: string, prompt: string, opts: AskOptions = {}): Promise<{ text: string; provider: string; model: string }> {
+    const p = opts.using ?? (await this.integrations.resolve(tenantId, IntegrationKind.AI));
+    if (!p) throw IntegrationErrors.notConfigured('AI');
+    try {
+      const text = await askAi(p, { prompt, system: opts.system, maxTokens: opts.maxTokens ?? 1024 });
+      if (!opts.using) await this.integrations.noteUse(p, null);
+      return { text, provider: p.provider, model: p.settings.model };
+    } catch (e) {
+      if (!opts.using) await this.integrations.noteUse(p, e as Error);
+      throw e;
+    }
   }
 }

@@ -66,6 +66,9 @@ export class CreatePlanDto {
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxBranches?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Questions a month that use the AI' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
+  maxQuestions?: number | null;
 }
 /** applyTo: 'all' = businesses that have it get the change too; 'new' = they keep their price and limits. */
 class PlanFields extends PartialType(CreatePlanDto) {}
@@ -90,6 +93,9 @@ export class OwnLimitsDto {
 
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
   maxBranches?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Questions a month that use the AI' }) @IsOptional() @IsInt() @Min(1) @Max(1_000_000)
+  maxQuestions?: number | null;
 
   @ApiPropertyOptional() @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(999_999_999_999)
   price?: number;

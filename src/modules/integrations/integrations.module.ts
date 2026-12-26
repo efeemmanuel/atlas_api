@@ -1,5 +1,5 @@
 /**
- * IntegrationsModule (Module 20). Global, because email, SMS and files are used all over the app
+ * IntegrationsModule (Module 20). Global, because email, SMS, files and AI are used all over the app
  * (invites, password resets, delivery codes).
  */
 import { Global, Module, OnModuleInit } from '@nestjs/common';
@@ -10,14 +10,14 @@ import { SettingsModule } from '../settings/settings.module';
 import { Integration, IntegrationCheck, StoredFile } from './integration.entity';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
-import { EMAIL_JOB, FilesService, MessagingService } from './senders.service';
+import { AiService, EMAIL_JOB, FilesService, MessagingService } from './senders.service';
 
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([Integration, IntegrationCheck, StoredFile]), SettingsModule, AccessModule],
   controllers: [IntegrationsController],
-  providers: [IntegrationsService, MessagingService, FilesService],
-  exports: [IntegrationsService, MessagingService, FilesService],
+  providers: [IntegrationsService, MessagingService, FilesService, AiService],
+  exports: [IntegrationsService, MessagingService, FilesService, AiService],
 })
 export class IntegrationsModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly integrations: IntegrationsService, private readonly messaging: MessagingService) {}

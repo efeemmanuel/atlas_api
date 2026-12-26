@@ -111,6 +111,7 @@ export class SettingsService {
       `SELECT l.name AS plan,
               CASE WHEN s.limits ? 'maxUsers' THEN (s.limits->>'maxUsers')::int ELSE l.max_users END AS "maxUsers",
               CASE WHEN s.limits ? 'maxBranches' THEN (s.limits->>'maxBranches')::int ELSE l.max_branches END AS "maxBranches",
+              CASE WHEN s.limits ? 'maxQuestions' THEN (s.limits->>'maxQuestions')::int ELSE l.max_questions END AS "maxQuestions",
               (SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.status <> 'deactivated')::int
                 + (SELECT count(*) FROM invitations i WHERE i.tenant_id = t.id AND i.status = 'pending' AND i.expires_at > now())::int AS users,
               (SELECT count(*) FROM branches b WHERE b.tenant_id = t.id AND b.status = 'active')::int AS branches
@@ -118,7 +119,7 @@ export class SettingsService {
         WHERE t.id = $1`,
       [tenantId],
     );
-    return { plan: (row?.plan ?? null) as string | null, maxUsers: (row?.maxUsers ?? null) as number | null, maxBranches: (row?.maxBranches ?? null) as number | null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
+    return { plan: (row?.plan ?? null) as string | null, maxUsers: (row?.maxUsers ?? null) as number | null, maxBranches: (row?.maxBranches ?? null) as number | null, maxQuestions: (row?.maxQuestions ?? null) as number | null, users: row?.users ?? 0, branches: row?.branches ?? 0 };
   }
 
   /** Refuses one more person (an open invitation holds a place) or one more active branch than the business may have. */

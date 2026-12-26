@@ -33,4 +33,16 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
       'It is sent only while this page is open and sharing is on. You can turn it off at any time.',
     ].join('\n\n'),
   },
+  ai: {
+    name: 'Sending data to an AI service',
+    when: 'Whoever connects an AI for a business, before the first key is saved, or before the first question when Atlas provides the AI.',
+    asked: true,
+    title: 'What goes to the AI service',
+    body: [
+      'When somebody asks Atlas a question, these go to the AI service: the question as it was typed, the last few questions and answers of that conversation, and the figures needed to answer it. Those can hold names of clients, receivers and riders, delivery numbers, towns and amounts of money.',
+      'Atlas never adds phone numbers, email addresses, street addresses or delivery codes. What somebody types into a question goes as it is.',
+      'The AI service handles this under its own terms.',
+      'Nothing goes to it unless somebody asks a question. Besides that, Atlas may send it a tiny question without any data, to see that it works. It can be switched off at any time.',
+    ].join('\n\n'),
+  },
 };

@@ -3,7 +3,7 @@
 Project Atlas: software for dispatch companies in Nigeria (about 5 to 50 riders), many businesses in one system. "Know who has your goods and who has
 your money, even when the network is bad." NestJS 11, TypeORM 0.3, Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-frontend`.
 
-Atlas does one thing: deliveries for other people. No stock, orders, production, haulage, passengers, AI or sector packs: they were taken out on purpose
+Atlas does one thing: deliveries for other people. No stock, orders, production, haulage, passengers or sector packs: they were taken out on purpose
 (the full version is kept on `feature/bus-driver-link`). Don't bring them back without asking the owner.
 
 Words: the **client** (seller) sends goods and pays us; the **receiver** gets them; the **rider** is the driver of any vehicle. In code a client is a `partner`, a delivery a `shipment`.
@@ -27,7 +27,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - `modules/platform` is for the people who run Atlas: own table, sign-in and tokens (`@Platform()` routes). Only they create businesses, set plans and limits, and suspend.
   Every platform route names what it needs with `@PlatformCan('plans.manage')`. Inside a business (x-atlas-tenant header) their roles let them only look, or change things too.
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
-- A plan is a price and two limits (people, branches); one business can differ (`tenant_setups.limits`).
+- A plan is a price and three limits (people, branches, AI questions a month); one business can differ (`tenant_setups.limits`).
 - `modules/billing` is what businesses pay Atlas; `modules/invoices` is what clients owe the business. Sums are done in kobo (`billing/days.ts`). An invoice is only cancelled, a payment only reversed, never deleted.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.
 - Work outside a request goes through `common/jobs` (Postgres, no other server): `jobs.add(kind, payload, { manager })` for something to do once, with retries, and `jobs.every(name, ms, fn)` for what repeats.
@@ -63,10 +63,17 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - `shipments/holder.ts` says who has the goods and the money of a delivery now, worked out, never stored.
 - A vehicle is given to one rider, and a rider has one vehicle (`vehicles.assigned_driver_id`). That is the standing arrangement; a trip can still go to anybody. `vehicles/on-the-road.ts` says who is out now, never stored.
 
+## AI
+- `modules/integrations` holds the AI service like any other: the business picks one from `providers.ts` and types the model and key; `.env` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`) is the fallback for all.
+  Never hard-code a service or a model in a feature: ask with `AiService.ask`. One that speaks "chat completions" is one line in `providers.ts`.
+- `modules/assistant` (Ask Atlas): the AI chooses from `lookups.service.ts`, Atlas counts with the asker's rights and branches, the AI words it, and `numbers.ts` throws away words with a figure that isn't in the tables. It changes nothing, and accuses nobody.
+  A lookup never holds a phone, email, street, code or free note. Without an AI the ready-made questions still answer. `assistant_use` counts a month's questions against the plan (`maxQuestions`).
+- `day/morning.service.ts` is the owners' morning message: counts, no AI. Ask Atlas shows the same lines.
+
 ## Words, messages and private details
 - `modules/templates`: the words of every email and SMS. Never write them in a service: a new message gets a line in `kinds.ts` and goes out with `mail(...)` or `text(...)` from `mail.ts`.
   Used: the business's template, else the Atlas team's (tenant `ATLAS`), else `kinds.ts`. HTML people write goes through `clean.ts`. When words to customers change, the owners hear it.
-- `modules/consent`: what people say yes to with a tick box (`terms`, `location`). A version is never changed, a new one is asked again. No position is taken (`assertAgreed`) before the yes.
+- `modules/consent`: what people say yes to with a tick box (`terms`, `location`, `ai`). A version is never changed, a new one is asked again. No position is taken (`assertAgreed`) before the yes.
   Anything new that sends or keeps somebody's data for a new purpose adds its kind to `consent.words.ts`, and those words must stay true to what the code does.
 - `modules/notices` tells one person something, in the app and (if asked) by email. `ownersOf` in `access/holders.ts` finds the owners.
 - Private details (phones, emails, licence numbers, prices) are hidden from whoever lacks `private.*` by field name in `access/private-details.ts`: a new private field gets a line in FIELDS, and a search must skip fields in `user.hidden`.

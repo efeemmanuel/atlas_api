@@ -5,6 +5,7 @@ import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 export interface OwnLimits {
   maxUsers?: number | null;
   maxBranches?: number | null;
+  maxQuestions?: number | null;
   price?: number;
 }
 
