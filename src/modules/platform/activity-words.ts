@@ -145,6 +145,7 @@ const DID: Record<string, string> = {
   'bus_trip.boarding': 'started boarding {it}',
   'bus_trip.departed': 'sent off {it}',
   'bus_trip.arrived': 'wrote down that {it} arrived',
+  'bus_trip.driver_link': 'made a link for the driver of {it}',
   'bus_trip.cancelled': 'cancelled the trip {it}',
   'bus_ticket.sold': 'sold seats on {it}',
   'bus_ticket.changed': 'changed a ticket of {it}',

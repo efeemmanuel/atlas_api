@@ -9,7 +9,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import type { RouteStop } from '../routes/route.entity';
-import { guessMinutes, kmBetween, SILENT_MINUTES } from './tracking.service';
+import { busMinutes, guessMinutes, kmBetween, SILENT_MINUTES, wayOf } from './tracking.service';
 import { Point, TrafficService } from './traffic.service';
 
 const FRESH = 5;
@@ -94,6 +94,27 @@ export class ArrivalsService {
       }
     }
     return told;
+  }
+
+  /** Buses with passengers, by the id of their trip. Asked by the passengers module, every minute. */
+  async refreshBuses() {
+    const trips: (Trip & { minutes: number; aLat: number | null; aLng: number | null })[] = await this.db.query(
+      `SELECT t.id, t.tenant_id AS "tenantId", t.departed_at AS "leftAt", v.type, t.minutes, b.latitude::float AS "toLat", b.longitude::float AS "toLng", o.latitude::float AS "aLat", o.longitude::float AS "aLng",
+              coalesce(p.latitude, o.latitude)::float AS "fromLat", coalesce(p.longitude, o.longitude)::float AS "fromLng"
+         FROM bus_trips t JOIN tenants n ON n.id = t.tenant_id AND n.status <> 'suspended' JOIN bus_lines l ON l.id = t.line_id JOIN terminals o ON o.id = l.from_id JOIN terminals b ON b.id = l.to_id LEFT JOIN vehicles v ON v.id = t.vehicle_id
+         LEFT JOIN vehicle_positions p ON p.shipment_id = t.id AND p.seen_at > now() - $1 * interval '1 minute' AND p.seen_at >= t.departed_at
+         LEFT JOIN shipment_arrivals a ON a.shipment_id = t.id
+        WHERE t.status = 'departed' AND b.latitude IS NOT NULL AND b.longitude IS NOT NULL AND (p.id IS NOT NULL OR (t.departed_at > now() - interval '10 minutes' AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL))
+          AND (a.shipment_id IS NULL OR a.checked_at < now() - (CASE WHEN a.arrives_at > now() + $4::int * interval '1 minute' THEN $3::int ELSE $2::int END) * interval '1 minute')
+        ORDER BY a.checked_at NULLS FIRST LIMIT 200`,
+      [SILENT_MINUTES, FRESH, FRESH_FAR, FAR_MINUTES],
+    );
+    for (const t of trips) {
+      const way = await this.traffic.along([[t.fromLat, t.fromLng], [t.toLat, t.toLng]], t.type);
+      const km = kmBetween(t.fromLat, t.fromLng, t.toLat, t.toLng);
+      await this.save(t, way ? { ...way.legs[0], route: way.path, source: 'traffic' } : { minutes: busMinutes(t.minutes, km, wayOf({ fromLat: t.aLat, fromLng: t.aLng, toLat: t.toLat, toLng: t.toLng })), km, trafficMinutes: 0, route: null, source: 'guess' });
+    }
+    return trips.length;
   }
 
   private async save(t: Pick<Trip, 'id' | 'tenantId' | 'leftAt'>, a: Answer) {

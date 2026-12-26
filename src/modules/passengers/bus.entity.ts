@@ -54,6 +54,10 @@ export class BusTrip extends TenantBaseEntity {
   @Index() @Column({ name: 'vehicle_id', type: 'uuid', nullable: true }) vehicleId: string | null;
   @Index() @Column({ name: 'driver_id', type: 'uuid', nullable: true }) driverId: string | null;
   @Column({ type: 'varchar', length: 10, default: 'scheduled' }) status: BusTripStatus;
+  /** The driver's link: only its hash is kept. A new link closes the one before, and so does another driver. */
+  @Index({ unique: true }) @Column({ name: 'driver_link', type: 'varchar', length: 64, nullable: true }) driverLink: string | null;
+  /** Names that link where the driver agreed to share a position. */
+  @Column({ name: 'driver_link_id', type: 'uuid', nullable: true }) driverLinkId: string | null;
   @Column({ name: 'departed_at', type: 'timestamptz', nullable: true }) departedAt: Date | null;
   @Column({ name: 'arrived_at', type: 'timestamptz', nullable: true }) arrivedAt: Date | null;
   @Column({ type: 'varchar', length: 500, nullable: true }) note: string | null;

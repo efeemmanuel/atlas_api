@@ -9,6 +9,7 @@
  *                 seal_broken, check_failed  the seal wasn't whole on arrival; the safety check before leaving failed (modules/trips)
  *                 not_ready    the customer was asked and can't receive it that day, or there (modules/delivery-updates)
  *                 sos and the REPORTS   what the driver told the office
+ * `shipment_id` is the id of a bus trip for what the driver of a bus reported: only an SOS and the REPORTS, handled on the trip.
  */
 import { Column, Entity, Index } from 'typeorm';
 import { TenantBaseEntity } from '../../common/entities/base.entity';

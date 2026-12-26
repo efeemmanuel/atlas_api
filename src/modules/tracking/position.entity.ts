@@ -1,5 +1,6 @@
 /**
  * vehicle_positions: the last place each shipment was seen, one row per shipment (updated in place).
+ * For a bus with passengers `shipment_id` holds the id of its trip (bus_trips): ids never clash, and the map and the replay go by vehicle anyway.
  * vehicle_trail: where vehicles have been, for the replay. A point is kept when the vehicle has moved, or every few
  * minutes when it hasn't, and for TRAIL_DAYS days only.
  * Both come from the driver's phone while the delivery link is open and sharing is on. Trackers can write here later.
@@ -65,6 +66,7 @@ export class VehiclePosition extends TenantBaseEntity {
 
 /**
  * shipment_arrivals: when each shipment on the road should get there, worked out every few minutes (see arrivals.service.ts).
+ * Of a bus trip too, by its own id. There a guess is the usual time of the bus route, for the part that is left.
  * traffic = from the traffic service, with the road it takes; guess = from the distance only.
  */
 @Entity('shipment_arrivals')

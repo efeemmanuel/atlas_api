@@ -33,6 +33,18 @@ export const CONSENTS: Record<ConsentKind, ConsentDef> = {
       'It is sent only while this page is open and sharing is on. You can turn it off at any time.',
     ].join('\n\n'),
   },
+  bus_location: {
+    name: "Sharing a bus driver's position",
+    when: 'The driver of a bus with passengers, for each link. Before the first position is sent.',
+    asked: true,
+    title: 'Before you share where you are',
+    body: [
+      'While you share, this phone sends its position to the business whose bus you drive.',
+      'The people there who follow the buses see it on a map. Everybody who is on this trip with a ticket, and whoever they pass their ticket on to, can see where the bus is and when it should arrive.',
+      'It is used to follow this trip: where the bus is, when it arrives, and whether it stands still for long. The places are kept for 30 days.',
+      'It is sent only while this page is open, sharing is on and the bus is on the way. You can turn it off at any time.',
+    ].join('\n\n'),
+  },
   ai: {
     name: 'Sending data to an AI service',
     when: 'Whoever connects an AI for a business, before the first key is saved.',

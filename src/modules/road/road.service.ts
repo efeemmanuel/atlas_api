@@ -17,7 +17,7 @@ import { NoticesService } from '../notices/notices.service';
 import { SettingsService } from '../settings/settings.service';
 import type { Shipment } from '../shipments/shipment.entity';
 import { officeOf } from '../tracking/office';
-import { SILENT_MINUTES } from '../tracking/tracking.service';
+import { type Moving, SILENT_MINUTES } from '../tracking/tracking.service';
 import { AnswerDto, ReportDto, ZoneDto } from './road.dto';
 import { MapZone, NOWHERE, Reason, RoadEvent, RoadKind } from './road.entity';
 import { RoadErrors } from './road.errors';
@@ -102,30 +102,47 @@ export class RoadService {
   /** The same thing told twice stays one, with the newest words. */
   async report(shipment: Shipment, dto: ReportDto) {
     if (ENDED.includes(shipment.status)) throw RoadErrors.notOnTheWay();
-    const { tenantId, id: shipmentId } = shipment;
+    const { tenantId, id } = shipment;
+    const [who] = await this.db.query(
+      `SELECT coalesce(v.registration_number, s.truck_plate) AS plate, coalesce(d.full_name, s.truck_driver) AS driver FROM shipments s LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 WHERE s.id = $2`,
+      [tenantId, id],
+    );
+    return this.reported(shipment, dto, {
+      plate: who?.plate, driver: who?.driver, href: `/shipments/${id}`, entity: 'shipment', office: () => officeOf(this.db, tenantId, id, null),
+      // An emergency is for everybody who can act on it, not only whoever sent the truck off.
+      help: () => holdersOf(this.db, tenantId, 'road.handle', shipment.branchId),
+    });
+  }
+
+  /** The same from the driver of a bus with passengers. Whoever runs the trip, at either end, hears it. */
+  async reportBus(trip: Moving & { number: string; toBranchId: string; plate: string | null; driver: string | null }, dto: ReportDto) {
+    const run = async (branchId: string) => holdersOf(this.db, trip.tenantId, 'passengers.run', branchId);
+    return this.reported(trip, dto, {
+      plate: trip.plate, driver: trip.driver, href: `/trips/${trip.id}`, entity: 'bus_trip', help: () => run(trip.toBranchId),
+      office: async () => { const ids = (await run(trip.branchId)).map((h) => h.id); return ids.length ? ids : ownersOf(this.db, trip.tenantId); },
+    });
+  }
+
+  private async reported(of: Moving & { number: string }, dto: ReportDto, by: { plate: string | null; driver: string | null; href: string; entity: string; office: () => Promise<string[]>; help: () => Promise<{ id: string }[]> }) {
+    const { tenantId, id: shipmentId } = of;
     const [last] = await this.db.query(`SELECT latitude::float AS lat, longitude::float AS lng FROM vehicle_positions WHERE tenant_id = $1 AND shipment_id = $2 AND seen_at > now() - interval '30 minutes'`, [tenantId, shipmentId]);
     const [lat, lng] = dto.latitude != null && dto.longitude != null ? [dto.latitude, dto.longitude] : [last?.lat ?? null, last?.lng ?? null];
     const rows: { id: string; fresh: boolean }[] = await this.db.query(
       `INSERT INTO road_events (tenant_id, shipment_id, vehicle_id, driver_id, kind, note, latitude, longitude, started_at, told_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
        ON CONFLICT (shipment_id, kind, place_id) WHERE ended_at IS NULL DO UPDATE SET note = coalesce(excluded.note, road_events.note), latitude = coalesce(excluded.latitude, road_events.latitude), longitude = coalesce(excluded.longitude, road_events.longitude), updated_at = now()
        RETURNING id, (xmax = 0) AS fresh`,
-      [tenantId, shipmentId, shipment.vehicleId, shipment.driverId, dto.kind, dto.note || null, lat, lng],
+      [tenantId, shipmentId, of.vehicleId, of.driverId, dto.kind, dto.note || null, lat, lng],
     );
     if (!rows[0].fresh) return { id: rows[0].id, sent: true };
     const sos = dto.kind === 'sos';
-    const who = await this.db.query(
-      `SELECT coalesce(v.registration_number, s.truck_plate) AS plate, coalesce(d.full_name, s.truck_driver) AS driver FROM shipments s LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1 LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = $1 WHERE s.id = $2`,
-      [tenantId, shipmentId],
-    );
-    const name = who[0]?.driver ?? 'The driver';
-    const title = sos ? `SOS from ${name}, ${who[0]?.plate ?? shipment.number}` : `${WORDS[dto.kind]}: ${who[0]?.plate ?? shipment.number}`;
-    const detail = [dto.note, sos ? 'Call the driver now.' : `Reported by ${name} on ${shipment.number}.`, lat == null ? 'The phone gave no position.' : ''].filter(Boolean).join(' ');
-    const to = await officeOf(this.db, tenantId, shipmentId, null);
-    // An emergency is for everybody who can act on it, not only whoever sent the truck off.
-    if (sos) to.push(...(await holdersOf(this.db, tenantId, 'road.handle', shipment.branchId)).map((h) => h.id));
+    const name = by.driver ?? 'The driver';
+    const title = sos ? `SOS from ${name}, ${by.plate ?? of.number}` : `${WORDS[dto.kind]}: ${by.plate ?? of.number}`;
+    const detail = [dto.note, sos ? 'Call the driver now.' : `Reported by ${name} on ${of.number}.`, lat == null ? 'The phone gave no position.' : ''].filter(Boolean).join(' ');
+    const to = await by.office();
+    if (sos) to.push(...(await by.help()).map((h) => h.id));
     if (sos || dto.kind === 'accident') to.push(...(await ownersOf(this.db, tenantId)));
-    await this.notices.tell(tenantId, to, { title, detail, href: `/shipments/${shipmentId}`, email: sos || dto.kind === 'accident' });
-    await this.audit.record({ tenantId, actorUserId: null, action: 'road.reported', entityType: 'shipment', entityId: shipmentId, details: { kind: dto.kind } });
+    await this.notices.tell(tenantId, to, { title, detail, href: by.href, email: sos || dto.kind === 'accident' });
+    await this.audit.record({ tenantId, actorUserId: null, action: 'road.reported', entityType: by.entity, entityId: shipmentId, details: { name: of.number, kind: dto.kind } });
     return { id: rows[0].id, sent: true };
   }
 
@@ -148,6 +165,26 @@ export class RoadService {
     if (e.kind === 'off_route') await this.db.query(`UPDATE shipment_arrivals SET planned_route = route, off_since = NULL WHERE shipment_id = $1`, [e.shipmentId]);
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'road.handled', entityType: 'shipment', entityId: e.shipmentId, details: { kind: e.kind, note } });
     return { handled: true };
+  }
+
+  /** What the driver of a bus reported, handled. The caller has checked that the trip is theirs. */
+  async handleBus(user: AuthUser, tripId: string, id: string, note: string) {
+    const rows = await this.db.query(
+      `UPDATE road_events SET handled_by = $4, handled_at = now(), handled_note = $5, updated_at = now(), ended_at = coalesce(ended_at, now()) WHERE id = $1 AND tenant_id = $2 AND shipment_id = $3 AND handled_at IS NULL RETURNING kind`,
+      [id, user.tenantId, tripId, user.userId, note],
+    );
+    if (!rows[0].length) throw RoadErrors.handled();
+    await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'road.handled', entityType: 'bus_trip', entityId: tripId, details: { kind: rows[0][0].kind, note } });
+    return { handled: true };
+  }
+
+  /** What still waits for somebody on one bus trip, worst first. */
+  async openOnBus(tenantId: string, tripId: string) {
+    const rows: { id: string; kind: RoadKind; note: string | null; latitude: number | null; longitude: number | null; at: Date }[] = await this.db.query(
+      `SELECT id, kind, note, latitude::float AS latitude, longitude::float AS longitude, started_at AS at FROM road_events WHERE tenant_id = $1 AND shipment_id = $2 AND ended_at IS NULL ORDER BY (kind = 'sos') DESC, (kind IN ('accident','breakdown')) DESC, started_at`,
+      [tenantId, tripId],
+    );
+    return rows.map((r) => ({ ...r, title: WORDS[r.kind] }));
   }
 
   // =============================================================== by itself

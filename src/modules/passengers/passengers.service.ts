@@ -1,6 +1,8 @@
 /**
  * PassengersService: buses that carry people. Plan a trip, sell its seats, board, leave, arrive.
  *
+ * The driver's own page is driver-link.service.ts: it uses the same boarding, leaving and arriving as the office.
+ *
  * Rules:
  *  - One person per seat; the database holds this, so two counters can sell at the same moment.
  *  - Nobody boards without having paid. Whoever has a seat and isn't on the bus when it leaves, missed it.
@@ -18,11 +20,15 @@ import { AccessService, BranchScope } from '../access/access.service';
 import { ownersOf } from '../access/holders';
 import { DriversService } from '../drivers/drivers.service';
 import { NoticesService } from '../notices/notices.service';
+import { RoadService } from '../road/road.service';
 import { SettingsService } from '../settings/settings.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { BusLine, BusTicket, BusTrip, BusTripStatus, Terminal } from './bus.entity';
 import { BusErrors } from './passengers.errors';
 import { ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PassengerDto, SellDto, TerminalDto, TicketMoneyQuery } from './passengers.dto';
+
+/** Who does it: somebody who signs in, or the driver from their link (no user). */
+export type By = { tenantId: string; userId: string | null };
 
 const PG_UNIQUE_VIOLATION = '23505';
 const DAY = 24 * 3_600_000;
@@ -57,6 +63,7 @@ export class PassengersService {
     private readonly sequences: SequencesService,
     private readonly notices: NoticesService,
     private readonly audit: AuditService,
+    private readonly road: RoadService,
   ) {}
 
   // ================================================== terminals and bus routes
@@ -175,12 +182,50 @@ export class PassengersService {
       takings: passengers.filter((p) => p.paidAt && !p.refunded).reduce((n, p) => n + Math.round(p.fare * 100), 0) / 100,
       /** Paid for a trip that doesn't go, or missed: money that may have to go back. */
       toRefund: t.status === 'cancelled' ? passengers.filter((p) => p.paidAt && p.status !== 'cancelled').length : 0,
+      where: await this.where(user.tenantId, id),
+      /** What the driver reported and nobody handled yet. */
+      problems: await this.road.openOnBus(user.tenantId, id),
       passengers: passengers.map((p) => ({ ...p, token: may('passengers.sell', t.branchId) ? (p as { token?: string }).token : null })),
       you: {
         change: open && may('passengers.plan', t.branchId), sell: open && may('passengers.sell', t.branchId), refund: may('passengers.refund', t.branchId),
         board: t.status === 'boarding' && run, startBoarding: t.status === 'scheduled' && run, depart: t.status === 'boarding' && run, arrive: t.status === 'departed' && may('passengers.run', t.branchId, t.toBranchId),
+        link: (open || t.status === 'departed') && !!t.driver && run, handle: may('passengers.run', t.branchId, t.toBranchId),
       },
     };
+  }
+
+  /**
+   * Where the bus is and when it should be there, while it is on the way. `by`: with the traffic right now, going by the part of the way that is left,
+   * or only by how long it usually takes. Nothing about who is on it.
+   */
+  async where(tenantId: string, id: string) {
+    const [r] = await this.db.query(
+      `SELECT t.departed_at + t.minutes * interval '1 minute' AS usual, b.latitude::float AS "toLat", b.longitude::float AS "toLng", p.latitude::float AS latitude, p.longitude::float AS longitude, p.heading, p.seen_at AS "seenAt",
+              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source, a.route, a.traffic_minutes AS "trafficMinutes"
+         FROM bus_trips t JOIN bus_lines l ON l.id = t.line_id JOIN terminals b ON b.id = l.to_id LEFT JOIN vehicle_positions p ON p.shipment_id = t.id AND p.seen_at >= t.departed_at
+         LEFT JOIN shipment_arrivals a ON a.shipment_id = t.id AND a.checked_at > now() - interval '20 minutes' WHERE t.tenant_id = $1 AND t.id = $2 AND t.status = 'departed'`, [tenantId, id]);
+    if (!r) return null;
+    return {
+      position: r.seenAt ? { latitude: r.latitude, longitude: r.longitude, heading: r.heading, seenAt: r.seenAt } : null,
+      destination: r.toLat != null && r.toLng != null ? { latitude: r.toLat, longitude: r.toLng } : null,
+      route: r.route as [number, number][] | null, arrivesAt: (r.arrivesAt ?? r.usual) as Date, by: r.source === 'traffic' ? 'traffic' : r.arrivesAt ? 'distance' : 'usual',
+      kmLeft: r.kmLeft == null ? null : Math.round(r.kmLeft), trafficMinutes: r.source === 'traffic' ? (r.trafficMinutes as number) : null,
+    };
+  }
+
+  /** The road it takes and the road behind it, for the map of the command center. */
+  async way(user: AuthUser, id: string, scope: BranchScope) {
+    const t = await this.db.getRepository(BusTrip).findOneBy({ id, tenantId: user.tenantId });
+    if (!t || !covers(scope, t.branchId, t.toBranchId)) throw BusErrors.tripNotFound();
+    const [{ driven }] = await this.db.query(`SELECT json_agg(json_build_array(latitude::float, longitude::float) ORDER BY seen_at) AS driven FROM vehicle_trail WHERE tenant_id = $1 AND shipment_id = $2`, [user.tenantId, id]);
+    const w = await this.where(user.tenantId, id);
+    return { goods: [], route: w?.route ?? null, trafficMinutes: w?.trafficMinutes ?? null, driven };
+  }
+
+  async handleProblem(user: AuthUser, id: string, event: string, note: string, scope: BranchScope) {
+    const t = await this.db.getRepository(BusTrip).findOneBy({ id, tenantId: user.tenantId });
+    if (!t || !covers(scope, t.branchId, t.toBranchId)) throw BusErrors.tripNotFound();
+    return this.road.handleBus(user, id, event, note);
   }
 
   async plan(user: AuthUser, dto: NewTripDto, scope: BranchScope) {
@@ -228,7 +273,7 @@ export class PassengersService {
     });
   }
 
-  async startBoarding(user: AuthUser, id: string, scope: BranchScope) {
+  async startBoarding(user: By, id: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
       const t = await this.lock(m, user.tenantId, id, scope);
       this.assertOpen(t);
@@ -240,7 +285,7 @@ export class PassengersService {
     });
   }
 
-  async depart(user: AuthUser, id: string, scope: BranchScope) {
+  async depart(user: By, id: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
       const t = await this.lock(m, user.tenantId, id, scope);
       this.assertOpen(t);
@@ -261,7 +306,7 @@ export class PassengersService {
     });
   }
 
-  async arrive(user: AuthUser, id: string, scope: BranchScope) {
+  async arrive(user: By, id: string, scope: BranchScope) {
     await this.db.transaction(async (m) => {
       const t = await this.lock(m, user.tenantId, id, scope, true);
       if (t.status !== 'departed') throw BusErrors.tripClosed(t.number, ENDED[t.status] ?? "hasn't left yet");
@@ -340,7 +385,7 @@ export class PassengersService {
     });
   }
 
-  async board(user: AuthUser, id: string, ticketId: string, boarded: boolean, scope: BranchScope) {
+  async board(user: By, id: string, ticketId: string, boarded: boolean, scope: BranchScope) {
     await this.onTicket(user, id, ticketId, scope, async (m, t, k) => {
       this.assertOpen(t);
       if (t.status !== 'boarding') throw BusErrors.notBoarding();
@@ -365,6 +410,20 @@ export class PassengersService {
     if (paid) await this.tellOwners(user, paid, reason, id);
   }
 
+  /** What the driver sees: who sits where and may get on. No phone numbers, no amounts, and no names once it has arrived. */
+  async forDriver(tenantId: string, id: string) {
+    const [t] = await this.db.query(`SELECT ${TRIP}, a.address AS "fromAddress", b.address AS "toAddress", b.latitude::float AS "toLat", b.longitude::float AS "toLng" ${FROM} WHERE t.tenant_id = $1 AND t.id = $2`, [tenantId, id]);
+    const over = ['arrived', 'cancelled'].includes(t.status);
+    const passengers: { id: string; seat: number; name: string; paid: boolean; boarded: boolean }[] = over ? [] : await this.db.query(
+      `SELECT id, seat, name, paid_at IS NOT NULL AS paid, status = 'boarded' AS boarded FROM bus_tickets WHERE tenant_id = $1 AND trip_id = $2 AND status IN ('booked', 'boarded') ORDER BY seat`, [tenantId, id]);
+    const where = await this.where(tenantId, id);
+    return {
+      number: t.number, status: t.status as BusTripStatus, late: t.late, departsAt: t.departsAt, departedAt: t.departedAt, arrivedAt: t.arrivedAt, arrivesAt: where?.arrivesAt ?? t.arrivesAt, seats: t.seats, sold: t.sold, boarded: t.boarded, note: t.note, cancelReason: t.cancelReason,
+      from: { name: t.from.name, city: t.from.city, address: t.fromAddress }, to: { name: t.to.name, city: t.to.city, address: t.toAddress, latitude: t.toLat, longitude: t.toLng },
+      vehicle: t.vehicle && { registration: t.vehicle.registration as string, type: t.vehicle.type as string }, driver: (t.driver?.name ?? null) as string | null, passengers,
+    };
+  }
+
   /** What a passenger sees of their own ticket. No other passenger, no phone numbers; of the driver only the first name. */
   async page(token: string) {
     const k = await this.db.getRepository(BusTicket).findOneBy({ token });
@@ -374,13 +433,16 @@ export class PassengersService {
     // Two days after the day it arrived there is nothing left to show.
     if (new Date(t.arrivedAt ?? t.arrivesAt).getTime() < Date.now() - 2 * DAY) throw BusErrors.ticketNotFound();
     const org = await this.settings.getOrganisation(k.tenantId);
+    // Only for who is on the bus.
+    const where = k.status === 'boarded' ? await this.where(k.tenantId, k.tripId) : null;
     return {
-      business: { name: org.tradingName, logoUrl: org.logoUrl ?? null, brandColor: org.brandColor ?? null, phone: org.contactPhone ?? null, currency: org.currency, timezone: org.timezone },
+      business: { name: org.tradingName, logoUrl: org.logoUrl ?? null, brandColor: org.brandColor ?? null, phone: org.contactPhone ?? null, currency: org.currency, timezone: org.timezone, country: org.country },
       ticket: { number: k.number, seat: k.seat, name: k.name, fare: k.fare, paid: !!k.paidAt, status: k.status, refunded: k.refunded },
       trip: {
         number: t.number, status: t.status, late: t.late, departsAt: t.departsAt, departedAt: t.departedAt, arrivedAt: t.arrivedAt,
-        /** From when it really left; a guess from how long the way usually takes. */
-        arrivesAt: t.departedAt ? new Date(new Date(t.departedAt).getTime() + t.minutes * 60_000) : t.arrivesAt,
+        where: where && { position: where.position, destination: where.destination, route: where.route, by: where.by },
+        /** From where it is now; else from when it really left and how long the way usually takes. */
+        arrivesAt: where ? where.arrivesAt : t.departedAt ? new Date(new Date(t.departedAt).getTime() + t.minutes * 60_000) : t.arrivesAt,
         from: { name: t.from.name, city: t.from.city, address: t.fromAddress }, to: { name: t.to.name, city: t.to.city, address: t.toAddress },
         vehicle: t.vehicle && { registration: t.vehicle.registration, type: t.vehicle.type }, driver: t.driverName || null, cancelReason: t.cancelReason,
       },
@@ -414,7 +476,7 @@ export class PassengersService {
     return t;
   }
 
-  private onTicket<R>(user: AuthUser, id: string, ticketId: string, scope: BranchScope, fn: (m: EntityManager, t: BusTrip, k: BusTicket) => Promise<R>): Promise<R> {
+  private onTicket<R>(user: By, id: string, ticketId: string, scope: BranchScope, fn: (m: EntityManager, t: BusTrip, k: BusTicket) => Promise<R>): Promise<R> {
     return this.db.transaction(async (m) => {
       const t = await this.lock(m, user.tenantId, id, scope);
       const k = await m.findOneBy(BusTicket, { id: ticketId, tripId: id, tenantId: user.tenantId });
@@ -435,6 +497,8 @@ export class PassengersService {
             AND departs_at < $5::timestamptz + $6 * interval '1 minute' AND departs_at + minutes * interval '1 minute' > $5::timestamptz LIMIT 1`, [t.tenantId, t.id ?? null, vehicleId, driverId, t.departsAt, t.minutes]);
       if (busy) throw BusErrors.crewBusy(busy.v === vehicleId ? vehicle!.registrationNumber : driver!.fullName, busy.number);
     }
+    // The link was for the one who drove before.
+    if (t.driverId !== driverId) Object.assign(t, { driverLink: null, driverLinkId: null });
     Object.assign(t, { vehicleId, driverId });
   }
 
@@ -442,8 +506,8 @@ export class PassengersService {
     await this.notices.tell(user.tenantId, (await ownersOf(this.db, user.tenantId)).filter((x) => x !== user.userId), { title, detail, href: `/trips/${tripId}` });
   }
 
-  private recordTrip(m: EntityManager, user: AuthUser, action: string, t: BusTrip, more: object = {}) {
-    return this.audit.record({ tenantId: t.tenantId, actorUserId: user.userId, action, entityType: 'bus_trip', entityId: t.id, details: { name: t.number, ...more } }, m);
+  private recordTrip(m: EntityManager, user: By, action: string, t: BusTrip, more: object = {}) {
+    return this.audit.record({ tenantId: t.tenantId, actorUserId: user.userId, action, entityType: 'bus_trip', entityId: t.id, details: { name: t.number, ...(!user.userId && { by: 'driver' }), ...more } }, m);
   }
 
   private record(user: AuthUser, action: string, entityId: string, details: Record<string, unknown>) {

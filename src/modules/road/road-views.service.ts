@@ -17,10 +17,13 @@ export interface Attention {
   id: string; kind: string; tone: Tone; title: string; why: string; at: Date | null;
   /** What to pick on the map. */
   itemId: string; shipmentId: string | null;
+  /** A bus with passengers: handled on its trip. */
+  tripId: string | null;
   /** Can be marked as handled. */
   eventId: string | null;
 }
 const RANK: Record<string, number> = { sos: 0, accident: 1, breakdown: 2, danger: 3, seal_broken: 3, count_diff: 4, failed: 4, check_failed: 4, not_ready: 6, police: 5, late_ahead: 6, late: 7, off_route: 8, stopped: 9, checkpoint: 10, bad_road: 11, other: 12, silent: 13 };
+const since = (d: Date) => span((Date.now() - new Date(d).getTime()) / 60_000);
 const only = (scope: BranchScope, branchId?: string): string[] | null => (branchId ? (scope === 'all' || scope.includes(branchId) ? [branchId] : []) : scope === 'all' ? null : scope);
 /** Faster than this is a GPS that jumped, not a truck. */
 const NO_TRUCK_KMH = 160;
@@ -30,7 +33,7 @@ export class RoadViewsService {
   constructor(@InjectDataSource() private readonly db: DataSource, private readonly tracking: TrackingService) {}
 
   async attention(tenantId: string, access: MapAccess, branchId?: string): Promise<Attention[]> {
-    const [{ items }, events] = await Promise.all([
+    const [{ items }, events, buses] = await Promise.all([
       this.tracking.map(tenantId, access, branchId),
       access.shipments === null
         ? []
@@ -41,20 +44,27 @@ export class RoadViewsService {
               WHERE e.tenant_id = $1 AND e.ended_at IS NULL AND e.handled_at IS NULL AND (e.kind <> 'visit' OR e.danger) AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) ORDER BY e.started_at LIMIT 300`,
             [tenantId, only(access.shipments, branchId)],
           ) as Promise<any[]>),
+      !access.trips
+        ? []
+        : (this.db.query(
+            `SELECT e.id, e.kind, e.note, e.started_at AS "startedAt", t.id AS "tripId", t.vehicle_id AS "vehicleId", coalesce(v.registration_number, t.number) AS truck FROM road_events e JOIN bus_trips t ON t.id = e.shipment_id AND t.tenant_id = $1 LEFT JOIN vehicles v ON v.id = t.vehicle_id AND v.tenant_id = $1
+              WHERE e.tenant_id = $1 AND e.ended_at IS NULL AND ($2::uuid[] IS NULL OR t.branch_id = ANY($2) OR t.to_branch_id = ANY($2)) ORDER BY e.started_at LIMIT 100`,
+            [tenantId, only(access.trips, branchId)],
+          ) as Promise<any[]>),
     ]);
-    const list: Attention[] = events.map((e) => {
+    const list: Attention[] = [...events, ...buses].map((e) => {
       const long = span((Date.now() - new Date(e.startedAt).getTime()) / 60_000);
       const clock = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: e.timezone }).format(new Date(d));
       const driver = e.answer ? `The driver said: ${REASON_WORDS[e.answer as Reason]}${e.answerNote ? `, "${e.answerNote}"` : ''}.` : e.askedAt ? 'The driver was asked why. No answer yet.' : "The driver's page isn't open, so nobody was asked yet.";
       const kind = e.kind === 'visit' ? 'danger' : (e.kind as RoadKind);
       const why = kind === 'danger' ? `In ${e.place} for ${long}.` : kind === 'late_ahead' ? `Arrives about ${clock(e.arrivesAt)}, deliveries are taken until ${clock(e.closing)}.` : ['stopped', 'off_route'].includes(kind) ? `For ${long}. ${driver}` : (e.note ?? (Date.now() - new Date(e.startedAt).getTime() < 60_000 ? 'Reported just now.' : `Reported ${long} ago.`));
-      return { id: e.id, kind, tone: ['sos', 'accident', 'breakdown', 'danger', 'seal_broken', 'check_failed', 'count_diff'].includes(kind) ? 'bad' : e.answer ? 'info' : 'warn', title: `${e.truck}: ${kind === 'danger' ? 'in a danger area' : kind === 'sos' ? 'SOS' : WORDS[kind].toLowerCase()}`, why, at: e.startedAt, itemId: e.vehicleId ?? e.shipmentId, shipmentId: e.shipmentId, eventId: kind === 'danger' ? null : e.id };
+      return { id: e.id, kind, tone: ['sos', 'accident', 'breakdown', 'danger', 'seal_broken', 'check_failed', 'count_diff'].includes(kind) ? 'bad' : e.answer ? 'info' : 'warn', title: `${e.truck}: ${kind === 'danger' ? 'in a danger area' : kind === 'sos' ? 'SOS' : WORDS[kind].toLowerCase()}`, why, at: e.startedAt, itemId: e.vehicleId ?? e.shipmentId ?? e.tripId, shipmentId: e.shipmentId ?? null, tripId: e.tripId ?? null, eventId: kind === 'danger' ? null : e.id };
     });
     for (const i of items) {
-      if (!['failed', 'late', 'silent'].includes(i.state)) continue;
+      if (!['failed', 'late', 'silent'].includes(i.state) && !(i.state === 'stopped' && i.trip)) continue;
       const truck = i.vehicle?.registrationNumber ?? i.shipment?.truck?.plate ?? i.shipment?.provider ?? 'Transport company';
-      const why = i.state === 'failed' ? 'The delivery failed and the goods are still on it.' : i.state === 'late' ? `It was due ${i.shipment?.dueBy ? new Date(i.shipment.dueBy).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : 'before today'}.` : i.position ? 'No position for a while. Often the page was only closed.' : 'Nobody shares a position yet.';
-      list.push({ id: `${i.state}:${i.id}`, kind: i.state, tone: i.state === 'failed' ? 'bad' : i.state === 'late' ? 'warn' : 'info', title: `${truck}: ${{ failed: 'delivery failed', late: 'late', silent: 'no signal' }[i.state as 'late']}`, why, at: i.state === 'silent' ? (i.position?.seenAt ?? null) : null, itemId: i.id, shipmentId: i.shipment?.id ?? null, eventId: null });
+      const why = i.state === 'failed' ? 'The delivery failed and the goods are still on it.' : i.state === 'stopped' ? `With ${i.trip!.passengers} ${i.trip!.passengers === 1 ? 'passenger' : 'passengers'}, for ${since(i.stoppedSince!)}. Call the driver and ask.` : i.state === 'late' && i.trip ? `It should have been at ${i.trip.destination.name} ${since(i.trip.dueAt)} ago.` : i.state === 'late' ? `It was due ${i.shipment?.dueBy ? new Date(i.shipment.dueBy).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : 'before today'}.` : i.position ? 'No position for a while. Often the page was only closed.' : 'Nobody shares a position yet.';
+      list.push({ id: `${i.state}:${i.id}`, kind: i.state, tone: i.state === 'failed' ? 'bad' : ['late', 'stopped'].includes(i.state) ? 'warn' : 'info', title: `${truck}: ${{ failed: 'delivery failed', late: 'late', stopped: 'standing still', silent: 'no signal' }[i.state as 'late']}`, why, at: i.state === 'silent' ? (i.position?.seenAt ?? null) : null, itemId: i.id, shipmentId: i.shipment?.id ?? null, tripId: i.trip?.id ?? null, eventId: null });
     }
     return list.sort((a, b) => RANK[a.kind] - RANK[b.kind] || new Date(a.at ?? 0).getTime() - new Date(b.at ?? 0).getTime());
   }

@@ -1,6 +1,6 @@
 /**
  * The road, for the command center (signed in, under /api/v1; "Shipments" on).
- *   GET  /road/attention?branchId=     vehicles.view    everything that needs somebody, worst first
+ *   GET  /road/attention?branchId=     vehicles.view    everything that needs somebody, worst first. Also with only "Trips and tickets" on
  *   GET  /road/ahead?branchId=         shipments.view   deliveries due by today, and whether they will make it
  *   GET  /road/trips/:id               shipments.view   one trip's story
  *   POST /road/events/:id/handle       road.handle      what was done about it
@@ -24,10 +24,10 @@ import { RoadService } from './road.service';
 export class RoadController {
   constructor(private readonly road: RoadService, private readonly views: RoadViewsService, private readonly access: AccessService, private readonly settings: SettingsService) {}
 
-  @Get('attention') @RequirePermission('vehicles.view') @ApiOperation({ summary: 'Everything that needs somebody, worst first' })
+  @Get('attention') @RequireModule('shipments', 'passengers') @RequirePermission('vehicles.view') @ApiOperation({ summary: 'Everything that needs somebody, worst first' })
   async attention(@CurrentUser() user: AuthUser, @Query() q: FleetMapQuery) {
-    const all = await this.access.getAccess(user.tenantId, user.userId);
-    return { data: await this.views.attention(user.tenantId, { vehicles: await this.access.requireScope(user, 'vehicles.view'), shipments: all.get('shipments.view') ?? null, drivers: null }, q.branchId) };
+    const [all, shipmentsOn, tripsOn] = await Promise.all([this.access.getAccess(user.tenantId, user.userId), this.settings.isModuleEnabled(user.tenantId, 'shipments'), this.settings.isModuleEnabled(user.tenantId, 'passengers')]);
+    return { data: await this.views.attention(user.tenantId, { vehicles: await this.access.requireScope(user, 'vehicles.view'), shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: null, trips: tripsOn ? (all.get('passengers.view') ?? null) : undefined }, q.branchId) };
   }
 
   @Get('ahead') @RequirePermission('shipments.view') @ApiOperation({ summary: 'Deliveries due by today: in time, tight, or late' })

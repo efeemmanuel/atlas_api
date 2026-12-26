@@ -8,6 +8,9 @@
  *   POST /bus-trips/:id/boarding, /depart, /arrive     passengers.run
  *   POST /bus-trips/:id/tickets, PATCH …/:ticket, POST …/:ticket/pay, /cancel (a paid one: passengers.refund)     passengers.sell
  *   POST /bus-trips/:id/tickets/:ticket/board          passengers.run
+ *   POST /bus-trips/:id/driver-link, /problems/:event/handled                         passengers.run
+ *   GET  /bus-trips/:id/way                            passengers.view     the road it takes, for the map
+ *   /bus-driver/:token                                 no sign-in: the driver's own page (GET, and POST agree, position, report, boarding, depart, arrive, tickets/:ticket/board)
  *   GET  /bus-ticket/:token                            no sign-in: the passenger's own ticket
  */
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
@@ -18,6 +21,10 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { RequireModule } from '../settings/require-module.decorator';
+import { AgreeDto } from '../consent/consent.dto';
+import { PositionDto } from '../pod/dto/pod.dto';
+import { HandleDto, ReportDto } from '../road/road.dto';
+import { DriverLinkService } from './driver-link.service';
 import { BoardDto, ChangeTicketDto, ChangeTripDto, LineDto, ListTripsQuery, NewTripDto, PayTicketDto, ReasonDto, SellDto, TerminalDto, TicketMoneyQuery } from './passengers.dto';
 import { PassengersService } from './passengers.service';
 
@@ -26,7 +33,7 @@ const Id = (name = 'id') => Param(name, ParseUUIDPipe);
 @ApiTags('Passenger transport') @ApiBearerAuth() @RequireModule('passengers')
 @Controller()
 export class PassengersController {
-  constructor(private readonly bus: PassengersService, private readonly access: AccessService) {}
+  constructor(private readonly bus: PassengersService, private readonly links: DriverLinkService, private readonly access: AccessService) {}
   private scope = (user: AuthUser, key: string) => this.access.requireScope(user, `passengers.${key}`);
   private seen = async (user: AuthUser, id: string) => this.bus.get(user, id, await this.scope(user, 'view'));
 
@@ -93,6 +100,15 @@ export class PassengersController {
     return this.seen(user, id);
   }
 
+  @Get('bus-trips/:id/way') @RequirePermission('passengers.view') @ApiOperation({ summary: 'The road it takes, and the road behind it' })
+  async way(@CurrentUser() user: AuthUser, @Id() id: string) { return this.bus.way(user, id, await this.scope(user, 'view')); }
+
+  @Post('bus-trips/:id/driver-link') @RequirePermission('passengers.run') @ApiOperation({ summary: "The driver's link, shown once. A new one closes the one before" })
+  async driverLink(@CurrentUser() user: AuthUser, @Id() id: string) { return this.links.make(user, id, await this.scope(user, 'run')); }
+
+  @Post('bus-trips/:id/problems/:event/handled') @HttpCode(HttpStatus.OK) @RequirePermission('passengers.run') @ApiOperation({ summary: 'What was done about an SOS or a problem' })
+  async handled(@CurrentUser() user: AuthUser, @Id() id: string, @Id('event') event: string, @Body() dto: HandleDto) { return this.bus.handleProblem(user, id, event, dto.note, await this.scope(user, 'run')); }
+
   @Post('bus-trips/:id/tickets') @RequirePermission('passengers.sell') @ApiOperation({ summary: 'Sell seats, up to 20 at once' })
   async sell(@CurrentUser() user: AuthUser, @Id() id: string, @Body() dto: SellDto) { return this.bus.sell(user, id, dto, await this.scope(user, 'sell')); }
 
@@ -128,4 +144,35 @@ export class BusTicketController {
 
   @Get(':token') @ApiOperation({ summary: "A passenger's own ticket and where the trip stands" })
   page(@Param('token') token: string) { return this.bus.page(token); }
+}
+
+@ApiTags('Passenger transport (no login)') @Public() @Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('bus-driver/:token')
+export class BusDriverController {
+  constructor(private readonly links: DriverLinkService) {}
+
+  @Get() @ApiOperation({ summary: "The driver's trip: who is on it, and what comes next" })
+  open(@Param('token') token: string) { return this.links.open(token); }
+
+  @Post('agree') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'The driver agrees to share their position' })
+  agree(@Param('token') token: string, @Body() dto: AgreeDto) { return this.links.agree(token, dto.version); }
+
+  /** Sent every half minute. The limit is per internet address, which many phones on one network share. */
+  @Post('position') @HttpCode(HttpStatus.OK) @Throttle({ default: { limit: 300, ttl: 60_000 } }) @ApiOperation({ summary: 'Where the bus is, while it is on the way' })
+  position(@Param('token') token: string, @Body() dto: PositionDto) { return this.links.position(token, dto); }
+
+  @Post('report') @HttpCode(HttpStatus.OK) @Throttle({ default: { limit: 30, ttl: 60_000 } }) @ApiOperation({ summary: 'SOS or a problem: the office hears at once' })
+  report(@Param('token') token: string, @Body() dto: ReportDto) { return this.links.report(token, dto); }
+
+  @Post('boarding') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'Passengers can get on' })
+  boarding(@Param('token') token: string) { return this.links.startBoarding(token); }
+
+  @Post('tickets/:ticket/board') @HttpCode(HttpStatus.OK) @Throttle({ default: { limit: 300, ttl: 60_000 } }) @ApiOperation({ summary: 'They are on the bus, or not after all' })
+  board(@Param('token') token: string, @Id('ticket') ticket: string, @Body() dto: BoardDto) { return this.links.board(token, ticket, dto.boarded); }
+
+  @Post('depart') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'It left' })
+  depart(@Param('token') token: string) { return this.links.depart(token); }
+
+  @Post('arrive') @HttpCode(HttpStatus.OK) @ApiOperation({ summary: 'It arrived' })
+  arrive(@Param('token') token: string) { return this.links.arrive(token); }
 }

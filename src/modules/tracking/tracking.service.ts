@@ -7,11 +7,11 @@
  *              sos       the driver pressed SOS and nobody handled it yet
  *              problem   the driver reported a breakdown or an accident, and nobody handled it yet
  *              failed    the delivery failed and the goods are still on the vehicle
- *              late      on the road and past its delivery date
+ *              late      on the road and past its delivery date (a bus: half an hour past when it should have been there)
  *              stopped   on the road, and in the same place for STOPPED_MINUTES
  *              silent    on the road, and no position for SILENT_MINUTES
  *              on_road   on the road and seen lately
- *              loading   given to a shipment that hasn't left
+ *              loading   given to a shipment that hasn't left, or a bus that is boarding
  *              free      nothing to carry
  *              off       in the workshop or marked unavailable
  *
@@ -47,13 +47,18 @@ export interface MapAccess {
   vehicles: BranchScope;
   shipments: BranchScope | null;
   drivers: BranchScope | null;
+  /** Trips with passengers. Left out: the business has none, so nothing is asked. */
+  trips?: BranchScope | null;
 }
+/** What moves: a shipment, or a bus trip with its own id. */
+export type Moving = Pick<Shipment, 'id' | 'tenantId' | 'vehicleId' | 'branchId' | 'driverId'>;
 
 @Injectable()
 export class TrackingService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async record(manager: EntityManager, shipment: Shipment, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver') {
+  /** `visits` false: zones and warehouses are not noted (a bus trip has no road story). */
+  async record(manager: EntityManager, shipment: Moving, at: { latitude: number; longitude: number; accuracy?: number; heading?: number }, source: VehiclePosition['source'] = 'driver', visits = true) {
     const now = new Date();
     const { tenantId, id: shipmentId, vehicleId } = shipment;
     // Close to the planned road: shown on it. The phone's own reading is kept beside it.
@@ -87,7 +92,7 @@ export class TrackingService {
       ['shipmentId'],
     );
     // A gap of minutes: nobody knows which way it went, so nothing in between is counted as passed.
-    await noteVisits(manager, shipment, before && now.getTime() - before.seenAt.getTime() < TRAIL_MINUTES * 60_000 ? before : null, { latitude, longitude });
+    if (visits) await noteVisits(manager, shipment, before && now.getTime() - before.seenAt.getTime() < TRAIL_MINUTES * 60_000 ? before : null, { latitude, longitude });
 
     const last = await manager.findOne(VehicleTrail, { where: { shipmentId }, order: { seenAt: 'DESC' } });
     if (last && now.getTime() - last.seenAt.getTime() < TRAIL_MINUTES * 60_000 && kmBetween(last.latitude, last.longitude, latitude, longitude) * 1000 < TRAIL_METRES) return;
@@ -169,11 +174,68 @@ export class TrackingService {
          ) p ON true`,
       [tenantId, branches(access.vehicles, branchId), access.shipments !== null, branches(access.shipments ?? [], branchId), new Date().toISOString().slice(0, 10)],
     );
-    return { silentAfterMinutes: SILENT_MINUTES, stoppedAfterMinutes: STOPPED_MINUTES, items: rows.map((r) => toItem(r, access)) };
+    const buses = access.trips === undefined ? null : await this.buses(tenantId);
+    return { silentAfterMinutes: SILENT_MINUTES, stoppedAfterMinutes: STOPPED_MINUTES, items: rows.map((r) => toItem(r, access, buses?.get(r.vehicleId))) };
+  }
+
+  /** Buses that are boarding or on the way, by vehicle. */
+  private async buses(tenantId: string): Promise<Map<string, BusNow>> {
+    const rows: BusNow[] = await this.dataSource.query(
+      `SELECT DISTINCT ON (t.vehicle_id) t.vehicle_id AS "vehicleId", t.id, t.number, t.status, t.branch_id AS "branchId", t.to_branch_id AS "toBranchId", t.minutes, b.name || ', ' || b.city AS destination, b.latitude::float AS "toLat", b.longitude::float AS "toLng",
+              a.latitude::float AS "fromLat", a.longitude::float AS "fromLng", t.departs_at + t.minutes * interval '1 minute' AS "dueAt", now() > t.departs_at + (t.minutes + ${BUS_LATE_MINUTES}) * interval '1 minute' AS late,
+              (SELECT count(*)::int FROM bus_tickets k WHERE k.trip_id = t.id AND k.status = 'boarded') AS passengers, d.id AS "driverId", d.full_name AS driver, d.phone AS "driverPhone", d.branch_id AS "driverBranchId",
+              x.arrives_at AS "arrivesAt", x.km_left AS "kmLeft", x.source,
+              EXISTS (SELECT 1 FROM road_events e WHERE e.tenant_id = $1 AND e.shipment_id = t.id AND e.kind = 'sos' AND e.ended_at IS NULL) AS sos,
+              EXISTS (SELECT 1 FROM road_events e WHERE e.tenant_id = $1 AND e.shipment_id = t.id AND e.kind IN ('breakdown','accident') AND e.ended_at IS NULL) AS problem
+         FROM bus_trips t JOIN bus_lines l ON l.id = t.line_id JOIN terminals a ON a.id = l.from_id JOIN terminals b ON b.id = l.to_id
+         LEFT JOIN drivers d ON d.id = t.driver_id AND d.tenant_id = $1 LEFT JOIN shipment_arrivals x ON x.shipment_id = t.id AND x.checked_at > now() - interval '20 minutes'
+        WHERE t.tenant_id = $1 AND t.vehicle_id IS NOT NULL AND t.status IN ('boarding','departed') ORDER BY t.vehicle_id, (t.status = 'departed') DESC, t.departs_at`,
+      [tenantId],
+    );
+    return new Map(rows.map((r) => [r.vehicleId, r]));
   }
 }
 
-function toItem(r: any, access: MapAccess) {
+interface BusNow {
+  vehicleId: string; id: string; number: string; status: 'boarding' | 'departed'; branchId: string; toBranchId: string; minutes: number; destination: string; toLat: number | null; toLng: number | null; fromLat: number | null; fromLng: number | null;
+  dueAt: Date; late: boolean; passengers: number; driverId: string | null; driver: string; driverPhone: string; driverBranchId: string; arrivesAt: Date | null; kmLeft: number | null; source: 'traffic' | 'guess' | null; sos: boolean; problem: boolean;
+}
+
+/** A bus on the way comes before a load it only waits for; one that is boarding comes after. */
+function toItem(r: any, access: MapAccess, bus?: BusNow) {
+  return bus && (bus.status === 'departed' || !r.shipmentId) ? busItem(r, bus, access) : loadItem(r, access);
+}
+
+function busItem(r: any, b: BusNow, access: MapAccess) {
+  const seen = r.seenAt ? new Date(r.seenAt) : null;
+  const minutes = seen ? (Date.now() - seen.getTime()) / 60_000 : null;
+  const away = b.status === 'departed';
+  const silent = minutes === null || minutes > SILENT_MINUTES;
+  const still = !silent && !!r.restSince && Date.now() - new Date(r.restSince).getTime() >= STOPPED_MINUTES * 60_000;
+  const state: MapState = r.sos || b.sos ? 'sos' : b.problem ? 'problem' : !away ? 'loading' : b.late ? 'late' : silent ? 'silent' : still ? 'stopped' : 'on_road';
+  const km = away && !silent && b.toLat != null && b.toLng != null ? kmBetween(r.latitude, r.longitude, b.toLat, b.toLng) : null;
+  const known = km !== null && b.arrivesAt ? Math.max(0, Math.round((new Date(b.arrivesAt).getTime() - Date.now()) / 60_000)) : null;
+  const minutesLeft = km === null ? null : (known ?? busMinutes(b.minutes, km, wayOf(b)));
+  return {
+    id: r.vehicleId as string,
+    branchId: r.branchId,
+    state,
+    vehicle: { id: r.vehicleId, registrationNumber: r.registration, type: r.type },
+    stoppedSince: state === 'stopped' ? new Date(r.restSince) : null,
+    position: seen ? { latitude: r.latitude, longitude: r.longitude, accuracyM: r.accuracyM, heading: r.heading, seenAt: seen } : null,
+    driver: b.driverId && covers(access.drivers, b.driverBranchId) ? { id: b.driverId, fullName: b.driver, phone: b.driverPhone } : null,
+    shipment: null,
+    /** Both ends of a trip may see it. */
+    trip: access.trips && (covers(access.trips, b.branchId) || covers(access.trips, b.toBranchId))
+      ? {
+          id: b.id, number: b.number, status: b.status, passengers: b.passengers, dueAt: b.dueAt, late: away && b.late, destination: { name: b.destination, latitude: b.toLat, longitude: b.toLng },
+          kmLeft: km === null ? null : Math.round((known !== null ? b.kmLeft! : km) * 10) / 10, minutesLeft, arrivesAt: minutesLeft === null ? null : new Date(Date.now() + minutesLeft * 60_000), traffic: known !== null && b.source === 'traffic',
+        }
+      : null,
+  };
+}
+
+function loadItem(r: any, access: MapAccess) {
   const seen = r.seenAt ? new Date(r.seenAt) : null;
   const minutes = seen ? (Date.now() - seen.getTime()) / 60_000 : null;
   const onRoad = ON_ROAD.includes(r.status);
@@ -213,6 +275,7 @@ function toItem(r: any, access: MapAccess) {
           traffic: left !== null && !!r.arrivesAt,
         }
       : null,
+    trip: null,
   };
 }
 
@@ -237,6 +300,13 @@ function branches(scope: BranchScope, branchId?: string): string[] | null {
   return scope === 'all' ? null : scope;
 }
 
+/** This long after it should have been there, a bus counts as late. */
+export const BUS_LATE_MINUTES = 30;
+/** The whole way of a bus route in a straight line, when both terminals have a pin. */
+export const wayOf = (t: { fromLat: number | null; fromLng: number | null; toLat: number | null; toLng: number | null }) =>
+  t.fromLat != null && t.fromLng != null && t.toLat != null && t.toLng != null ? kmBetween(t.fromLat, t.fromLng, t.toLat, t.toLng) : null;
+/** A bus route has a usual time, so what is left of it is a better guess than any speed: half the way, half the time. */
+export const busMinutes = (usual: number, kmLeft: number, whole: number | null) => (whole && whole > 1 ? Math.round(usual * Math.min(1.5, kmLeft / whole)) : guessMinutes(kmLeft));
 export const guessMinutes = (km: number) => Math.round(((km * ROAD_FACTOR) / ROAD_KMH) * 60);
 
 /** The way from one place to another, in degrees from north. */

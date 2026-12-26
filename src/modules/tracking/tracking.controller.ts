@@ -39,13 +39,14 @@ export class TrackingController {
   @Get()
   @ApiOperation({ summary: 'Every vehicle, where it was last seen, and what it carries' })
   async map(@CurrentUser() user: AuthUser, @Query() query: FleetMapQuery) {
-    const [all, shipmentsOn, fleetOn] = await Promise.all([
+    const [all, shipmentsOn, fleetOn, tripsOn] = await Promise.all([
       this.access.getAccess(user.tenantId, user.userId),
       this.settings.isModuleEnabled(user.tenantId, 'shipments'),
       this.settings.isModuleEnabled(user.tenantId, 'fleet'),
+      this.settings.isModuleEnabled(user.tenantId, 'passengers'),
     ]);
     const vehicles = fleetOn ? await this.access.requireScope(user, 'vehicles.view') : (await this.access.requireScope(user, 'shipments.view'), []);
-    return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null }, query.branchId);
+    return this.tracking.map(user.tenantId, { vehicles, shipments: (shipmentsOn && all.get('shipments.view')) || null, drivers: all.get('drivers.view') ?? null, trips: tripsOn ? (all.get('passengers.view') ?? null) : undefined }, query.branchId);
   }
 
   @Get('trips/:shipmentId')

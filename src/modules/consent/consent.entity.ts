@@ -5,7 +5,7 @@
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity, TenantBaseEntity } from '../../common/entities/base.entity';
 
-export const CONSENT_KINDS = ['terms', 'location', 'ai'] as const;
+export const CONSENT_KINDS = ['terms', 'location', 'bus_location', 'ai'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
 @Entity('consent_texts')
@@ -30,7 +30,7 @@ export class Consent extends TenantBaseEntity {
   @Column({ type: 'int' }) version: number;
   /** Somebody who signs in. */
   @Column({ name: 'user_id', type: 'uuid', nullable: true }) userId: string | null;
-  /** A driver, who only has a delivery link. */
+  /** A driver, who only has a link: of a delivery, or of a bus trip. */
   @Column({ name: 'link_id', type: 'uuid', nullable: true }) linkId: string | null;
   /** The name as it was that day. */
   @Column({ length: 200 }) name: string;

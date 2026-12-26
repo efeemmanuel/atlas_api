@@ -28,5 +28,9 @@ export const BusErrors = {
   paidAlready: () => conflict('PAID_ALREADY', 'This ticket is paid already.'),
   notPaid: (name: string) => conflict('NOT_PAID', `${name} hasn't paid yet. Write down the payment first.`),
   notBoarding: () => conflict('NOT_BOARDING', 'Start boarding first.'),
+  noDriver: () => conflict('NO_DRIVER', 'Choose the driver first.'),
+  linkInvalid: () => missing('LINK_INVALID', 'This link does not work any more. Ask the office for a new one.'),
+  notOnTheWay: () => conflict('NOT_ON_THE_WAY', 'The bus is not on the way, so its position is not taken.'),
+  tripOver: () => conflict('TRIP_OVER', 'This trip has ended, so nothing can be reported on it. Call the office.'),
   mayNotRefund: () => new ForbiddenException({ code: 'MAY_NOT_REFUND', message: "This ticket is paid. You don't have permission to cancel paid tickets." }),
 };
