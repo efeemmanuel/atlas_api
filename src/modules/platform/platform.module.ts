@@ -9,6 +9,8 @@ import { BranchesModule } from '../branches/branches.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { EmployeesModule } from '../employees/employees.module';
 import { SettingsModule } from '../settings/settings.module';
+import { NoticesModule } from '../notices/notices.module';
+import { BackupWatch } from './backup-watch.service';
 import { Plan } from './entities/plan.entity';
 import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
@@ -39,9 +41,10 @@ import { TenantInsightsService } from './tenant-insights.service';
     AccessModule,
     EmployeesModule,
     DashboardModule,
+    NoticesModule,
   ],
   controllers: [PlatformController, PlatformTeamController],
-  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService, TenantInsightsService, PlatformActivityService],
+  providers: [PlatformAuthService, PlatformCatalogService, PlatformTenantsService, PlatformTeamService, TenantInsightsService, PlatformActivityService, BackupWatch],
   exports: [PlatformTenantsService],
 })
 export class PlatformModule {}

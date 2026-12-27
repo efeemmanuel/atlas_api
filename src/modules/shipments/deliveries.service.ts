@@ -40,6 +40,7 @@ export class DeliveriesService {
     const params = [tenantId, scope === 'all' ? null : scope, q.branchId ?? null, q.day ?? null, sees('partners.view'), sees('fleet.view'), sees('fleet.view')];
     const all = `
       WITH clock AS (SELECT ${TELLS_RECEIVERS} AS receivers, timezone, (now() AT TIME ZONE timezone)::date AS today, coalesce($4::date, (now() AT TIME ZONE timezone)::date) AS day FROM organisation_settings o WHERE tenant_id = $1),
+      hours AS (SELECT day::timestamp AT TIME ZONE timezone AS starts, (day + 1)::timestamp AT TIME ZONE timezone AS ends FROM clock),
       d AS (
         SELECT s.id, s.number, s.status, s.branch_id AS "branchId", s.expected_delivery_to::text AS "dueBy", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.created_at AS "createdAt", clock.today, ${isLate('s', ofBusiness('$1'))} AS late,
                s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.pickup_address AS "pickupAddress", s.destination_address AS "destinationAddress", s.provider_name AS provider,
@@ -55,6 +56,9 @@ export class DeliveriesService {
           LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
           LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.checked_at > now() - interval '20 minutes' AND s.status IN ('dispatched','in_transit')
          WHERE s.tenant_id = $1 AND s.status <> 'cancelled' AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND ($3::uuid IS NULL OR s.branch_id = $3)
+           -- Only what is open or ended that day, found by index: a year of finished deliveries stays unread. The exact rule is the next one.
+           AND (s.status IN ('draft','assigned','ready','dispatched','in_transit','delivery_failed') OR (s.delivered_at >= (SELECT starts FROM hours) AND s.delivered_at < (SELECT ends FROM hours))
+                OR (s.updated_at >= (SELECT starts FROM hours) AND s.updated_at < (SELECT ends FROM hours)))
            AND (CASE WHEN s.status IN ('delivered','returned') THEN (coalesce(s.delivered_at, s.updated_at) AT TIME ZONE clock.timezone)::date = clock.day
                      ELSE s.expected_delivery_to = clock.day OR (clock.day = clock.today AND (s.expected_delivery_to < clock.day OR s.expected_delivery_to IS NULL OR s.dispatched_at IS NOT NULL)) END)
       )`;

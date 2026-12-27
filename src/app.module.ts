@@ -8,6 +8,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from './common/audit/audit.module';
+import { SlowQueries, slowAfter } from './common/slow-queries';
 import { checkEnvironment } from './common/environment';
 import { FairThrottlerGuard } from './common/guards/fair-throttler.guard';
 import { JobsModule } from './common/jobs/jobs.module';
@@ -67,8 +68,11 @@ import { TrackingModule } from './modules/tracking/tracking.module';
         // Encrypted on the way to the database, and only to the one whose certificate is right.
         ssl: config.get('DB_SSL') === 'true' && { rejectUnauthorized: true, ...(config.get('DB_SSL_CA') && { ca: String(config.get('DB_SSL_CA')).replace(/\\n/g, '\n') }) },
         autoLoadEntities: true,
+        logger: new SlowQueries(),
+        maxQueryExecutionTime: slowAfter(config.get('SLOW_QUERY_MS')),
         // One slow question must not hold up everybody else: it is stopped, and so is a transaction nobody finishes.
-        extra: { max: Number(config.get('DB_POOL') ?? 20), connectionTimeoutMillis: 10_000, statement_timeout: 60_000, idle_in_transaction_session_timeout: 60_000 },
+        // Our questions are short: preparing them for long ones (jit) costs more time than it saves.
+        extra: { options: '-c jit=off', max: Number(config.get('DB_POOL') ?? 20), connectionTimeoutMillis: 10_000, statement_timeout: 60_000, idle_in_transaction_session_timeout: 60_000 },
         // The saved steps in infrastructure/database/migrations bring the tables up to date before Atlas starts; when one fails, it doesn't start and nothing is changed.
         // DB_SYNCHRONIZE=true skips them and lets the code change the tables by itself, which can lose data: only for trying things out on your own computer.
         migrations: [join(__dirname, 'infrastructure/database/migrations/*.js')],

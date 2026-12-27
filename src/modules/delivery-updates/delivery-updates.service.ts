@@ -426,7 +426,7 @@ export class DeliveryUpdatesService {
     const [x] = shipmentId
       ? await this.db.query(
           `SELECT s.number, s.status, s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer, s.customer_day::text AS "answerDay", (now() AT TIME ZONE o.timezone)::date::text AS today, s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.vehicle_id AS "vehicleId", c.name AS client,
-                  (SELECT max(e.occurred_at) FROM shipment_events e WHERE e.shipment_id = s.id AND e.to_status = s.status::text) AS "statusAt",
+                  (SELECT max(e.occurred_at) FROM shipment_events e WHERE e.tenant_id = s.tenant_id AND e.shipment_id = s.id AND e.to_status = s.status::text) AS "statusAt",
                   split_part(coalesce(d.full_name, s.truck_driver), ' ', 1) AS driver, coalesce(v.type::text, s.truck_type) AS "vehicleType", coalesce(v.registration_number, s.truck_plate) AS registration,
                   coalesce(o.trading_name, '') AS business, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", o.contact_phone AS phone, o.contact_email AS email, o.timezone, o.country,
                   (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",

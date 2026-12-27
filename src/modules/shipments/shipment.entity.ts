@@ -40,6 +40,11 @@ export const CUSTOMER_ANSWERS = ['yes', 'someone_else', 'leave_with', 'before', 
 export type CustomerAnswer = (typeof CUSTOMER_ANSWERS)[number];
 
 @Entity('shipments')
+// A business keeps every delivery of the past: each of these finds a few without reading the rest.
+@Index(['tenantId', 'status'])
+@Index(['tenantId', 'createdAt'])
+@Index(['tenantId', 'deliveredAt'])
+@Index(['tenantId', 'updatedAt'])
 @Index(['tenantId', 'number'], { unique: true })
 export class Shipment extends TenantBaseEntity {
   /** DEL-00001 */

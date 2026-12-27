@@ -73,7 +73,7 @@ export class ClientLinksService {
                (SELECT r.proof_method FROM custody_records r WHERE r.tenant_id = s.tenant_id AND r.shipment_id = s.id AND r.kind = 'delivered' ORDER BY r.recorded_at DESC LIMIT 1) AS proof
           FROM shipments s LEFT JOIN drivers d ON d.id = s.driver_id AND d.tenant_id = s.tenant_id LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id
           LEFT JOIN cash_collections k ON k.shipment_id = s.id AND k.tenant_id = s.tenant_id
-          LEFT JOIN LATERAL (SELECT max(z.occurred_at) AS at FROM shipment_events z WHERE z.shipment_id = s.id AND z.to_status = s.status::text) e ON true
+          LEFT JOIN LATERAL (SELECT max(z.occurred_at) AS at FROM shipment_events z WHERE z.tenant_id = s.tenant_id AND z.shipment_id = s.id AND z.to_status = s.status::text) e ON true
          WHERE s.tenant_id = $1 AND s.customer_partner_id = $2 AND s.status <> 'cancelled') x WHERE ${more}`, [o.tenantId, o.partnerId, o.timezone, o.today, ...params]);
   }
 

@@ -30,7 +30,7 @@ export async function ridersOf(db: Pick<DataSource, 'query'>, tenantId: string, 
         SELECT s.driver_id, CASE WHEN s.driver_id IS NULL THEN coalesce(s.truck_driver, s.provider_name, 'Somebody from outside') END AS carrier,
                count(*) FILTER (WHERE s.status = 'delivered' AND (s.delivered_at AT TIME ZONE o.timezone)::date = d.today) AS delivered, 0::bigint AS failed_today,
                count(*) FILTER (WHERE s.status IN ('dispatched','in_transit')) AS road, count(*) FILTER (WHERE s.status = 'delivery_failed') AS back, 0::numeric AS cash, 0::bigint AS counting, 0::numeric AS transfers, 0::numeric AS short, 0::numeric AS earned, 0::numeric AS owed
-          FROM shipments s CROSS JOIN o CROSS JOIN d WHERE s.tenant_id = $1 AND s.status IN ('delivered','dispatched','in_transit','delivery_failed') ${by('s')} GROUP BY 1, 2
+          FROM shipments s CROSS JOIN o CROSS JOIN d WHERE s.tenant_id = $1 AND (s.status IN ('dispatched','in_transit','delivery_failed') OR (s.status = 'delivered' AND s.delivered_at > now() - interval '2 days')) ${by('s')} GROUP BY 1, 2
         UNION ALL SELECT s.driver_id, CASE WHEN s.driver_id IS NULL THEN coalesce(s.truck_driver, s.provider_name, 'Somebody from outside') END, 0, count(*), 0, 0, 0, 0, 0, 0, 0, 0
           FROM failed_visits f JOIN shipments s ON s.id = f.shipment_id CROSS JOIN o CROSS JOIN d WHERE f.tenant_id = $1 AND (f.at AT TIME ZONE o.timezone)::date = d.today ${by('s')} GROUP BY 1, 2
         UNION ALL SELECT c.driver_id, c.carrier, 0, 0, 0, 0, coalesce(sum(c.collected) FILTER (WHERE c.status = 'driver' AND c.method = 'cash'), 0), count(DISTINCT c.handover_id) FILTER (WHERE c.status = 'handing'),
@@ -59,7 +59,8 @@ export async function openOf(db: Pick<DataSource, 'query'>, tenantId: string, w:
       CROSS JOIN (SELECT count(*) FILTER (WHERE q.left_over > 0)::int AS bills, coalesce(sum(q.left_over) FILTER (WHERE q.left_over > 0), 0)::float8 AS "billSum", count(*) FILTER (WHERE ${UNPRICED})::int AS unpriced
                     FROM (${DELIVERIES}) q WHERE q.customer_partner_id IS NOT NULL AND q.status = 'delivered' ${by('q')}) b
       CROSS JOIN (SELECT count(*) FILTER (WHERE s.status = 'delivery_failed')::int AS failed, count(*) FILTER (WHERE s.status IN ('draft','assigned','ready') AND s.expected_delivery_to <= d.today)::int AS waiting,
-                         count(*) FILTER (WHERE s.status = 'delivered' AND (s.delivered_at AT TIME ZONE o.timezone)::date = d.today)::int AS delivered FROM shipments s CROSS JOIN o CROSS JOIN d WHERE s.tenant_id = $1 ${by('s')}) s`, p);
+                         count(*) FILTER (WHERE s.status = 'delivered' AND (s.delivered_at AT TIME ZONE o.timezone)::date = d.today)::int AS delivered FROM shipments s CROSS JOIN o CROSS JOIN d
+                   WHERE s.tenant_id = $1 AND (s.status IN ('draft','assigned','ready','delivery_failed') OR s.delivered_at > now() - interval '2 days') ${by('s')}) s`, p);
   return r;
 }
 
