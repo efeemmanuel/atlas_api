@@ -53,7 +53,7 @@ export function parseCsv(text: string) {
 /** Quotes a value only when it needs it. Also stops spreadsheet formula injection ("=..."). */
 function csvValue(value: string): string {
   let v = value ?? '';
-  if (/^[=+\-@]/.test(v) && !/^-\d+(\.\d+)?$/.test(v)) v = `'${v}`;
+  if (/^[=+\-@\t\r\n]/.test(v) && !/^-\d+(\.\d+)?$/.test(v)) v = `'${v}`;
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 

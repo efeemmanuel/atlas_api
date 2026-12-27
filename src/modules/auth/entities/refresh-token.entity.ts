@@ -28,6 +28,11 @@ export class RefreshToken extends TenantBaseEntity {
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt: Date;
 
+  /** The same for every token of one sign-in (each refresh makes a new row). Signing out ends them all. */
+  @Index('IDX_refresh_tokens_sign_in')
+  @Column({ name: 'sign_in', type: 'uuid', nullable: true })
+  signIn: string | null;
+
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt: Date | null;
 }
