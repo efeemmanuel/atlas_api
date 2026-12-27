@@ -17,7 +17,7 @@ import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings } from './entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings, SWITCHES } from './entities/organisation-settings.entity';
 import { checkRate } from '../rider-pay/rider-pay.errors';
 import { cashStillOpen } from '../cash/still-open';
 import { SettingsErrors } from './settings.errors';
@@ -201,6 +201,31 @@ export class SettingsService {
     }
     return n;
   }
+
+  /** What the app needs for every user to paint the screens: name, colour, logo, money, time zone, switches and approvals. */
+  async branding(tenantId: string) {
+    const [o, rules] = await Promise.all([this.getOrganisation(tenantId), this.getOperational(tenantId)]);
+    return {
+      name: o.tradingName ?? o.legalName,
+      brandColor: o.brandColor,
+      logoUrl: o.logoUrl,
+      slug: await this.slugOf(tenantId),
+      country: o.country,
+      currency: o.currency,
+      timezone: o.timezone,
+      /** Who usually pays for a delivery, for the form. */
+      feeFrom: rules.feeFrom,
+      /** A delivery is only closed with the receiver's code. */
+      deliveryCode: rules.deliveryCode,
+      /** Messages about deliveries go to the receiver; otherwise to the client. */
+      tellReceivers: rules.tellReceivers,
+      /** Parts of Atlas this business has on; the others stay out of the screens. */
+      switches: Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])),
+      /** When a second person has to agree: none, important or all. */
+      approvals: await this.approvals(tenantId),
+    };
+  }
+
 }
 
 
