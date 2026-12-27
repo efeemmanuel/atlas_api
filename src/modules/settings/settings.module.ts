@@ -8,12 +8,14 @@ import { ScreenLayout } from './entities/screen-layout.entity';
 import { LayoutsController } from './layouts.controller';
 import { LogoController } from './logo.controller';
 import { SettingsController } from './settings.controller';
+import { LayoutsService } from './layouts.service';
+import { LogoService } from './logo.service';
 import { SettingsService } from './settings.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([OrganisationSettings, Tenant, ScreenLayout, BusinessLogo])],
   controllers: [SettingsController, LayoutsController, LogoController],
-  providers: [SettingsService],
+  providers: [SettingsService, LayoutsService, LogoService],
   exports: [SettingsService],
 })
 export class SettingsModule {}

@@ -5,12 +5,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { NoticesModule } from '../notices/notices.module';
+import { CloseDayService } from './close-day.service';
 import { DayController } from './day.controller';
 import { EveningSummary, MorningMessage } from './day.entity';
 import { EveningService } from './evening.service';
 import { MorningService } from './morning.service';
 
-@Module({ imports: [TypeOrmModule.forFeature([EveningSummary, MorningMessage]), AccessModule, NoticesModule, IntegrationsModule], controllers: [DayController], providers: [EveningService, MorningService], exports: [MorningService] })
+@Module({ imports: [TypeOrmModule.forFeature([EveningSummary, MorningMessage]), AccessModule, NoticesModule, IntegrationsModule], controllers: [DayController], providers: [EveningService, MorningService, CloseDayService], exports: [MorningService] })
 export class DayModule implements OnModuleInit {
   constructor(private readonly jobs: JobsService, private readonly evening: EveningService, private readonly morning: MorningService) {}
 

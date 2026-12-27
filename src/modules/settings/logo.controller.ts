@@ -3,18 +3,13 @@
  *   PUT /settings/logo        settings.manage   save it (a small PNG); PATCH /settings/appearance with logoUrl null takes it away
  *   GET /logos/:tenantId/:at  public              the picture, for the sign-in page, clients' pages and emails. `at` changes with each new logo.
  */
-import { Body, Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe, Put, StreamableFile } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Put, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsString, Matches, MaxLength } from 'class-validator';
-import { Repository } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { imageType } from '../../common/image-type';
-import { BusinessLogo } from './entities/business-logo.entity';
-import { SettingsErrors } from './settings.errors';
-import { SettingsService } from './settings.service';
+import { LogoService } from './logo.service';
 
 export class SaveLogoDto {
   @ApiProperty({ description: 'PNG data URL (data:image/png;base64,...), at most ~300 KB' })
@@ -26,23 +21,14 @@ export class SaveLogoDto {
 @ApiTags('Settings')
 @Controller()
 export class LogoController {
-  constructor(
-    @InjectRepository(BusinessLogo) private readonly logos: Repository<BusinessLogo>,
-    private readonly settings: SettingsService,
-  ) {}
+  constructor(private readonly logos: LogoService) {}
 
   @Put('settings/logo')
   @ApiBearerAuth()
   @RequirePermission('settings.manage')
   @ApiOperation({ summary: "Save the business's logo" })
-  async save(@CurrentUser() user: AuthUser, @Body() dto: SaveLogoDto) {
-    const image = Buffer.from(dto.image.slice(dto.image.indexOf(',') + 1), 'base64');
-    if (imageType(image) !== 'image/png') throw SettingsErrors.logoNotPicture();
-    await this.logos.save({ tenantId: user.tenantId, image });
-    // An address on Atlas itself; emails put the web address in front (templates/mail.ts).
-    const logoUrl = `/api/logos/${user.tenantId}/${Date.now()}`;
-    await this.settings.updateOrganisation(user, { logoUrl });
-    return { logoUrl };
+  save(@CurrentUser() user: AuthUser, @Body() dto: SaveLogoDto) {
+    return this.logos.save(user, dto.image);
   }
 
   @Public()
@@ -51,8 +37,6 @@ export class LogoController {
   @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({ summary: "Public: a business's logo" })
   async show(@Param('tenantId', ParseUUIDPipe) tenantId: string) {
-    const logo = await this.logos.findOneBy({ tenantId });
-    if (!logo) throw new NotFoundException({ code: 'LOGO_NOT_FOUND', message: 'This business has no logo.' });
-    return new StreamableFile(logo.image, { type: 'image/png' });
+    return new StreamableFile(await this.logos.image(tenantId), { type: 'image/png' });
   }
 }
