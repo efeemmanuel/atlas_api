@@ -14,7 +14,7 @@ export interface Holder {
 export async function holderOf(db: Pick<DataSource, 'query'>, tenantId: string, id: string, scope: BranchScope, may: { money: boolean; riders: boolean; clients: boolean }): Promise<Holder | null> {
   const [x] = await db.query(
     `SELECT s.branch_id AS "branchId", s.status::text AS status, s.pickup_address IS NOT NULL AS pickup, b.name AS branch, p.name AS client, p.id AS "clientId", s.receiver_name AS receiver, s.driver_id AS "driverId", d.full_name AS driver, coalesce(s.truck_driver, s.provider_name) AS outside,
-            s.created_at AS "createdAt", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", (SELECT max(e.occurred_at) FROM shipment_events e WHERE e.shipment_id = s.id AND e.to_status::text = s.status::text) AS "statusAt",
+            s.created_at AS "createdAt", s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", (SELECT max(e.occurred_at) FROM shipment_events e WHERE e.tenant_id = s.tenant_id AND e.shipment_id = s.id AND e.to_status::text = s.status::text) AS "statusAt",
             k.at AS "loadedAt", c.id IS NOT NULL AS paid, c.status AS "moneyAt", c.method, c.collected::float8 AS collected, c.for_client::float8 AS "forClient", c.payout_id AS "payoutId", c.currency, coalesce(cd.full_name, c.carrier) AS "moneyWho"
        FROM shipments s LEFT JOIN branches b ON b.id = s.branch_id LEFT JOIN partners p ON p.id = s.customer_partner_id LEFT JOIN drivers d ON d.id = s.driver_id
        LEFT JOIN LATERAL (SELECT max(coalesce(r.happened_at, r.recorded_at)) AS at FROM custody_records r WHERE r.tenant_id = s.tenant_id AND r.shipment_id = s.id AND r.kind = 'loading_confirmed' AND r.actor_type = 'delivery_link') k ON true

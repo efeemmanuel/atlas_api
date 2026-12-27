@@ -38,6 +38,9 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - Work outside a request goes through `common/jobs` (Postgres, no other server): `jobs.add(kind, payload, { manager })` for something to do once, with retries, and `jobs.every(name, ms, fn)` for what repeats.
   Never a `setInterval`, and never work left running after the answer. A job can run twice, so a handler must cope; `GiveUp` when trying again can't help.
   No sign-in link or code in a payload. Emails nobody waits for: `MessagingService.emailLater`.
+- Backups (`src/backup`, `GO-LIVE.md`): `pg_dump` locked by `gpg`, no encryption of our own. A new secret that must survive a lost server goes on the list in `GO-LIVE.md`. `BackupWatch` tells the team when there is none of the last day.
+- A business keeps years of deliveries. A question over `shipments` or its records names `tenant_id` first and only reads what is open or of the day asked for; `shipment_events`, `road_events`, `custody_records` are found by `(tenant_id, shipment_id)`, so `shipment_id` alone reads the whole table.
+  `common/slow-queries.ts` logs whatever takes longer than `SLOW_QUERY_MS`, never with values.
 - Calls to other services go through `integrations/provider-call.ts`: tried again only when the service surely did nothing (`ProviderBusy`), never after a timeout, so nobody gets a message twice.
 - Caching: rights and settings are asked once per GET request (`oncePerRequest`), never kept longer, so a change counts on the next click. Don't change what it returns.
 - The key in a link without a sign-in never stands readable in a table: `common/link-key.ts` gives a hash to find it by and the key locked with `INTEGRATIONS_KEY`, so the office can send the same link again. A new kind of link does the same.

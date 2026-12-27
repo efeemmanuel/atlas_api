@@ -18,6 +18,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { PrivateDetailsInterceptor } from './modules/access/private-details.interceptor';
 import type { NextFunction, Request, Response } from 'express';
 import { BadValueFilter } from './common/bad-value.filter';
+import { whichPage } from './common/slow-queries';
 import { requestCache } from './common/request-cache';
 import { AppModule } from './app.module';
 
@@ -37,6 +38,7 @@ async function bootstrap() {
     next();
   });
   app.use(requestCache);
+  app.use(whichPage);
   // When the server is told to stop, background work finishes or is handed over first (JobsService).
   app.enableShutdownHooks();
   // Requests from the web app carry the visitor's address in X-Forwarded-For. It is believed only from the

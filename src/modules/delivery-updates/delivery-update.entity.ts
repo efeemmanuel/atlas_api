@@ -52,6 +52,7 @@ export class TrackingLink extends TenantBaseEntity {
 }
 
 @Entity('customer_messages')
+@Index(['shipmentId'])
 @Index(['shipmentId', 'moment', 'channel', 'turn'], { unique: true, where: "moment <> 'by_hand'" })
 export class CustomerMessage extends TenantBaseEntity {
   @Column({ name: 'shipment_id', type: 'uuid' })

@@ -144,7 +144,7 @@ export class TrackingService {
               a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.traffic_minutes AS "trafficMinutes",
               EXISTS (SELECT 1 FROM road_events e JOIN open x ON x.id = e.shipment_id WHERE e.tenant_id = $1 AND e.kind = 'sos' AND e.ended_at IS NULL AND (e.shipment_id = s.id OR x.vehicle_id = v.id)) AS sos,
               EXISTS (SELECT 1 FROM road_events e WHERE e.tenant_id = $1 AND e.shipment_id = s.id AND e.kind IN ('breakdown','accident') AND e.ended_at IS NULL AND e.handled_at IS NULL) AS problem,
-              (SELECT e.place FROM road_events e WHERE e.shipment_id = s.id AND e.kind = 'visit' AND e.ended_at IS NULL ORDER BY e.danger DESC, e.started_at DESC LIMIT 1) AS "isAt"
+              (SELECT e.place FROM road_events e WHERE e.tenant_id = s.tenant_id AND e.shipment_id = s.id AND e.kind = 'visit' AND e.ended_at IS NULL ORDER BY e.danger DESC, e.started_at DESC LIMIT 1) AS "isAt"
          FROM carried c
          LEFT JOIN vehicles v ON v.id = c.vehicle_id
          LEFT JOIN shipments s ON s.id = c.shipment_id

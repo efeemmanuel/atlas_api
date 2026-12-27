@@ -187,8 +187,8 @@ export class RoadService {
          JOIN vehicle_positions p ON p.shipment_id = s.id AND p.seen_at > now() - $1::int * interval '1 minute' AND p.seen_at >= s.dispatched_at
         CROSS JOIN LATERAL (SELECT coalesce((o.settings->>'stopMinutes')::int, 30) AS minutes) x
         WHERE s.status IN ('dispatched','in_transit') AND x.minutes > 0 AND p.rest_since < now() - x.minutes * interval '1 minute'
-          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer'))
-          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'stopped' AND v.started_at >= p.rest_since)
+          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.tenant_id = s.tenant_id AND v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer'))
+          AND NOT EXISTS (SELECT 1 FROM road_events v WHERE v.tenant_id = s.tenant_id AND v.shipment_id = s.id AND v.kind = 'stopped' AND v.started_at >= p.rest_since)
        ON CONFLICT DO NOTHING`,
       [SILENT_MINUTES],
     );
@@ -199,7 +199,7 @@ export class RoadService {
     const rows: { id: string; tenantId: string; vehicleId: string | null; driverId: string | null; lat: number; lng: number; route: [number, number][]; km: number; since: Date | null; open: string | null; there: boolean }[] = await this.db.query(
       `SELECT s.id, s.tenant_id AS "tenantId", s.vehicle_id AS "vehicleId", s.driver_id AS "driverId", p.raw_latitude::float AS lat, p.raw_longitude::float AS lng, a.planned_route AS route, a.off_since AS since,
               coalesce((o.settings->>'offRouteKm')::float, 2) AS km, e.id AS open,
-              EXISTS (SELECT 1 FROM road_events v WHERE v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer')) AS there
+              EXISTS (SELECT 1 FROM road_events v WHERE v.tenant_id = s.tenant_id AND v.shipment_id = s.id AND v.kind = 'visit' AND v.ended_at IS NULL AND v.place_kind IN ('office','customer')) AS there
          FROM shipments s JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = s.tenant_id
          JOIN shipment_arrivals a ON a.shipment_id = s.id AND a.planned_route IS NOT NULL
          JOIN vehicle_positions p ON p.shipment_id = s.id AND p.seen_at > now() - interval '3 minutes' AND p.seen_at >= s.dispatched_at AND p.raw_latitude IS NOT NULL
@@ -241,7 +241,7 @@ export class RoadService {
       `SELECT e.id, e.tenant_id AS "tenantId", e.kind, e.note, e.place, e.place_kind AS "placeKind", e.danger, e.tell, e.started_at AS "startedAt", e.ended_at AS "endedAt", e.asked_at AS "askedAt", e.answer, e.told_at AS "toldAt",
               s.id AS "shipmentId", s.number, s.followed_by AS "followedBy", coalesce(v.registration_number, s.truck_plate, s.number) AS truck, a.arrives_at AS "arrivesAt", o.timezone, ${CLOSING} AS closing,
               coalesce((o.settings->>'tellArrivals')::boolean, true) AS arrivals, ${TELLS_RECEIVERS} AS receivers,
-              EXISTS (SELECT 1 FROM road_events x WHERE x.shipment_id = e.shipment_id AND x.kind = 'late_ahead' AND x.id <> e.id AND x.told_at IS NOT NULL) AS said
+              EXISTS (SELECT 1 FROM road_events x WHERE x.tenant_id = e.tenant_id AND x.shipment_id = e.shipment_id AND x.kind = 'late_ahead' AND x.id <> e.id AND x.told_at IS NOT NULL) AS said
          FROM road_events e JOIN shipments s ON s.id = e.shipment_id AND s.tenant_id = e.tenant_id JOIN tenants t ON t.id = e.tenant_id AND t.status <> 'suspended' JOIN organisation_settings o ON o.tenant_id = e.tenant_id
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = s.tenant_id LEFT JOIN shipment_arrivals a ON a.shipment_id = s.id
         CROSS JOIN LATERAL (SELECT coalesce((o.settings->>'askDriverMinutes')::int, 10) AS ask, coalesce((o.settings->>'stopMinutes')::int, 30) AS stop) x

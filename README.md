@@ -30,7 +30,7 @@ A renamed column comes out as "remove and add", which loses what is in it: write
 
 "relation ... already exists" at the start means the database was made without steps (`DB_SYNCHRONIZE=true`, or an older Atlas). Use a new, empty database.
 
-Live: make a backup of the database before each new version.
+Live: see [GO-LIVE.md](GO-LIVE.md) (settings, backups, new versions). Make a backup before each new version: `npm run backup`.
 
 ## Tests
 
