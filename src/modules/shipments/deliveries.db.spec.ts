@@ -145,6 +145,24 @@ describe('Deliveries (real database)', () => {
     expect((await withNow(db, T, 'vehicle', rows, all))[0].now).toBeNull();
   });
 
+  it('the same rider at once: dispatching, delivering and moving vehicles never deadlock', async () => {
+    const vehicles = new VehiclesService(repo(Vehicle), {} as any, {} as any, {} as any, { record: jest.fn() } as any);
+    for (let round = 0; round < 15; round++) {
+      const [a, b] = [await make({ driverId: musa, vehicleId: bike }), await make({ driverId: musa, vehicleId: bike })];
+      await shipments.dispatch(user, a.id, undefined);
+      // Delivering frees the rider then the vehicle; giving out a vehicle takes the rider then the vehicle. Same order: no 40P01.
+      const got = await Promise.allSettled([
+        shipments.deliver(user, a.id, {}), shipments.dispatch(user, b.id, undefined),
+        vehicles.assignDriver(user, van, { driverId: musa, move: true }), vehicles.assignDriver(user, bike, { driverId: musa, move: true }),
+      ]);
+      const crashed = got.filter((g) => g.status === 'rejected' && !(g.reason as any).response).map((g) => String((g as PromiseRejectedResult).reason));
+      expect(crashed).toEqual([]);
+      await shipments.deliver(user, b.id, {}).catch(() => null);
+    }
+    expect(await free(musa, Driver)).toBe('available');
+    await db.query('UPDATE vehicles SET assigned_driver_id = NULL, assigned_at = NULL');
+  });
+
   it('gives a vehicle to one driver to keep, and moves them only when asked', async () => {
     const audit = { record: jest.fn() } as any, none: any = {};
     const service = new VehiclesService(repo(Vehicle), none, none, none, audit);

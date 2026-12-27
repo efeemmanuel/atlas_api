@@ -7,9 +7,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { AuditModule } from './common/audit/audit.module';
 import { checkEnvironment } from './common/environment';
 import { FairThrottlerGuard } from './common/guards/fair-throttler.guard';
+import { retryingTransactions } from './common/database/retry';
 import { JobsModule } from './common/jobs/jobs.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { HealthController } from './health.controller';
@@ -57,6 +59,8 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     // Local PostgreSQL connection.
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
+      // Deadlocks are tried again instead of failing (common/database/retry.ts).
+      dataSourceFactory: async (options) => retryingTransactions(await new DataSource(options!).initialize()),
       useFactory: (config: ConfigService) => ({
         type: 'postgres',
         host: config.get('DB_HOST'),
