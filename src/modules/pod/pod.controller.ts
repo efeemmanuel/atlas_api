@@ -14,11 +14,11 @@
  *   POST /delivery-links/:token/receive
  *   POST /delivery-links/:token/failed            driver only: nobody there, refused, ...
  *
- * A rider's own page, with everything they carry (each delivery opens as /delivery-links/<page token>.<delivery id>):
+ * A rider's own page opens on one phone (rider-phone.guard.ts), with everything they carry (each delivery opens as /delivery-links/<page token>.<delivery id>):
  *   POST /rider-pages/:driverId                   shipments.dispatch      its address;  /renew makes another one
  *   GET  /rider-page/:token                       no login;  /agree and /position are for all of it at once
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -26,9 +26,10 @@ import { Public } from '../../common/decorators/public.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { AgreeDto } from '../consent/consent.dto';
-import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, IssueLinkDto, PositionDto, ReceiveDto } from './dto/pod.dto';
+import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, IssueLinkDto, LetPhoneInDto, PhoneDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { PodService } from './pod.service';
+import { PHONE_HEADER, RiderPhoneGuard } from './rider-phone.guard';
 import { RiderPageService } from './rider-page.service';
 
 @ApiTags('Proof of delivery')
@@ -65,6 +66,7 @@ export class PodStaffController {
 @ApiTags('Delivery links (no login)')
 @Public()
 @Throttle({ default: { limit: 60, ttl: 60_000 } })
+@UseGuards(RiderPhoneGuard)
 @Controller('delivery-links/:token')
 export class DeliveryLinksController {
   constructor(private readonly pod: PodService) {}
@@ -150,6 +152,21 @@ export class RiderPagesController {
     return this.pages.link(user, id, await this.access.requireScope(user, 'shipments.dispatch'));
   }
 
+  @Get()
+  @RequirePermission('shipments.dispatch', 'fleet.view')
+  @ApiOperation({ summary: 'Which phone it opens on, and which one asks' })
+  async phones(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string) {
+    return this.pages.phones(user, id, await this.access.requireScope(user, 'shipments.dispatch'));
+  }
+
+  @Post('phone')
+  @RequirePermission('shipments.dispatch', 'fleet.view')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Let the phone in that asks, in place of the first one, or say no' })
+  async decide(@CurrentUser() user: AuthUser, @Param('driverId', ParseUUIDPipe) id: string, @Body() dto: LetPhoneInDto) {
+    return this.pages.decide(user, id, dto.ask, dto.yes, await this.access.requireScope(user, 'shipments.dispatch'));
+  }
+
   @Post('renew')
   @RequirePermission('shipments.dispatch', 'fleet.view')
   @HttpCode(HttpStatus.OK)
@@ -168,11 +185,20 @@ export class RiderPageController {
 
   @Get()
   @ApiOperation({ summary: 'Everything this rider carries, and the cash they hold' })
-  page(@Param('token') token: string) {
-    return this.pages.page(token);
+  page(@Param('token') token: string, @Headers(PHONE_HEADER) phone?: string) {
+    return this.pages.page(token, phone);
+  }
+
+  @Post('phone')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ summary: 'This is my phone: the first one is in, another one asks the office. The web app sends its key as x-rider-phone' })
+  phone(@Param('token') token: string, @Body() dto: PhoneDto, @Headers(PHONE_HEADER) phone = '') {
+    return this.pages.phone(token, phone, dto.name);
   }
 
   @Post('agree')
+  @UseGuards(RiderPhoneGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'The rider agrees to share their position' })
   agree(@Param('token') token: string, @Body() dto: AgreeDto) {
@@ -180,6 +206,7 @@ export class RiderPageController {
   }
 
   @Post('position')
+  @UseGuards(RiderPhoneGuard)
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 300, ttl: 60_000 } })
   @ApiOperation({ summary: "Where the rider's phone is, for every delivery they have on the road" })

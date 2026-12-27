@@ -7,6 +7,7 @@
  *   invoice_settings     tax, days to pay and bank details of each business
  */
 import { Column, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import { locked } from '../../common/link-key';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../../common/numbers';
 
@@ -41,7 +42,8 @@ export class SalesInvoice extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 10, default: 'open' }) status: InvoiceStatus;
   @Column({ type: 'varchar', length: 1000, nullable: true }) note: string | null;
   /** The customer's own page for it (/i/<token>), made the first time it is shared. */
-  @Index({ unique: true }) @Column({ name: 'share_token', type: 'varchar', length: 43, nullable: true }) shareToken: string | null;
+  @Index({ unique: true }) @Column({ name: 'share_hash', type: 'varchar', length: 64, nullable: true, select: false }) shareHash: string | null;
+  @Column({ name: 'share_locked', type: 'varchar', length: 160, nullable: true, transformer: locked }) shareToken: string | null;
   /** What went to the customer, how and when, oldest first. */
   @Column({ type: 'jsonb', default: [] }) sent: { what: SendWhat; by: SendWay; at: string }[];
   @Column({ name: 'created_by', type: 'uuid' }) createdBy: string;

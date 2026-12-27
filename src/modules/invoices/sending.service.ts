@@ -4,10 +4,10 @@
  *   send    by email, SMS and WhatsApp; says for each way if it went. Somebody waits for the answer, so nothing goes in the background
  *   page    what that page shows, no sign-in: the invoice as it is today, so a paid one is its own receipt
  */
+import { linkHash, newLinkKey } from '../../common/link-key';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { BranchScope } from '../access/access.service';
@@ -48,8 +48,13 @@ export class InvoiceSendingService {
 
   private async urlFor(tenantId: string, id: string) {
     // One page for each invoice, whoever asks first.
-    await this.db.query('UPDATE sales_invoices SET share_token = $3 WHERE tenant_id = $1 AND id = $2 AND share_token IS NULL', [tenantId, id, randomBytes(24).toString('base64url')]);
-    const { shareToken } = await this.db.getRepository(SalesInvoice).findOneByOrFail({ id, tenantId });
+    const all = this.db.getRepository(SalesInvoice), key = newLinkKey(), made = { shareToken: key, shareHash: linkHash(key) };
+    await all.update({ tenantId, id, shareHash: IsNull() }, made);
+    let { shareToken } = await all.findOneByOrFail({ id, tenantId });
+    if (!shareToken) { // INTEGRATIONS_KEY was changed since: a new address
+      await all.update({ tenantId, id }, made);
+      shareToken = key;
+    }
     return `${(this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001').replace(/\/$/, '')}/i/${shareToken}`;
   }
 
@@ -87,7 +92,7 @@ export class InvoiceSendingService {
 
   /** No names of staff, no costs, nothing about other invoices. */
   async page(token: string) {
-    const row = /^[\w-]{32}$/.test(token) ? await this.db.getRepository(SalesInvoice).findOneBy({ shareToken: token }) : null;
+    const row = /^[\w-]{32}$/.test(token) ? await this.db.getRepository(SalesInvoice).findOneBy({ shareHash: linkHash(token) }) : null;
     if (!row) throw InvoiceErrors.pageClosed();
     const [b] = await this.db.query(
       `SELECT o.trading_name AS name, o.logo_url AS "logoUrl", o.brand_color AS "brandColor", t.status FROM organisation_settings o JOIN tenants t ON t.id = o.tenant_id WHERE o.tenant_id = $1`, [row.tenantId]);

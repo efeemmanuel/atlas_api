@@ -11,10 +11,10 @@
  * Which way: the client's own choice, else every way the business ticked.
  *   ready      the receiver's answer to "will somebody be there?", asked the day before
  */
+import { linkColumns, linkHash, newLinkKey } from '../../common/link-key';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { randomBytes } from 'crypto';
 import { DataSource, IsNull } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { JobsService } from '../../common/jobs/jobs.service';
@@ -345,7 +345,7 @@ export class DeliveryUpdatesService {
   /** A page somebody shared, or the receiver's own while Atlas doesn't tell receivers itself: only this delivery, only to look at. Once it ended, only how. */
   private async whose(token: string) {
     const links = this.db.getRepository(TrackingLink);
-    const own = await links.findOneBy({ token }), link = own ?? (SHARE.test(token) ? await links.findOneBy({ shareToken: token }) : null);
+    const own = await links.findOneBy({ tokenHash: linkHash(token) }), link = own ?? (SHARE.test(token) ? await links.findOneBy({ shareHash: linkHash(token) }) : null);
     if (!link) return { link: null, mine: false };
     const [o] = await this.db.query(`SELECT o.settings FROM organisation_settings o JOIN shipments s ON s.tenant_id = o.tenant_id WHERE s.id = $1`, [link.shipmentId]);
     // The one a client passes on, while the business gives none out.
@@ -418,8 +418,11 @@ export class DeliveryUpdatesService {
   async shareLink(shipmentId: string, tenantId: string) {
     await this.linkOf({ id: shipmentId, tenantId });
     const links = this.db.getRepository(TrackingLink);
-    await links.update({ shipmentId, shareToken: IsNull() }, { shareToken: randomBytes(18).toString('base64url') });
-    return { url: this.trackUrl((await links.findOneByOrFail({ shipmentId })).shareToken!) };
+    const key = newLinkKey(18), now = () => links.findOneByOrFail({ shipmentId });
+    await links.update({ shipmentId, shareHash: IsNull() }, { shareToken: key, shareHash: linkHash(key) });
+    // Unreadable only when INTEGRATIONS_KEY was changed since: then a new address.
+    if (!(await now()).shareToken) await links.update({ shipmentId }, { shareToken: key, shareHash: linkHash(key) });
+    return { url: this.trackUrl((await now()).shareToken!) };
   }
 
   private async pageOf(shipmentId: string | null, forever = false) {
@@ -549,8 +552,11 @@ export class DeliveryUpdatesService {
   }
   private async linkOf(x: Pick<Row, 'id' | 'tenantId'>) {
     const links = this.db.getRepository(TrackingLink);
-    await links.createQueryBuilder().insert().values({ tenantId: x.tenantId, shipmentId: x.id, token: randomBytes(18).toString('base64url') }).orIgnore().execute();
-    return links.findOneByOrFail({ shipmentId: x.id });
+    await links.createQueryBuilder().insert().values({ tenantId: x.tenantId, shipmentId: x.id, ...linkColumns(newLinkKey(18)) }).orIgnore().execute();
+    const link = await links.findOneByOrFail({ shipmentId: x.id });
+    if (link.token) return link;
+    await links.update({ id: link.id }, linkColumns(newLinkKey(18)));
+    return links.findOneByOrFail({ id: link.id });
   }
   private web = () => (this.config.get<string>('WEB_APP_URL') ?? 'http://localhost:3001').replace(/\/$/, '');
   private trackUrl = (token: string) => `${this.web()}/t/${token}`;

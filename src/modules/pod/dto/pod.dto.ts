@@ -2,7 +2,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -120,4 +120,15 @@ export class CorrectionDto {
 
   @ApiProperty({ example: 'Recount at the store found 20, not 18' }) @IsString() @Length(3, 500) @Transform(trim)
   note: string;
+}
+
+export class PhoneDto {
+  @ApiPropertyOptional({ example: 'Chrome on Android', description: 'Added by the web app' }) @IsOptional() @IsString() @MaxLength(60)
+  name?: string;
+}
+export class LetPhoneInDto {
+  @ApiProperty({ description: 'Which phone asks, as GET /rider-pages/:id said' }) @IsString() @Length(16, 16)
+  ask: string;
+  @ApiProperty() @IsBoolean()
+  yes: boolean;
 }

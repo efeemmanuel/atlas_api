@@ -8,6 +8,7 @@
  *   waiting                what clients sent, for the office
  *   accept / refuse        accepting makes the deliveries, all of them or none
  */
+import { openLink } from '../../common/link-key';
 import { UNSURE } from '../tracking/crew';
 import type { Step } from '../tracking/recent';
 import { HttpException, Injectable } from '@nestjs/common';
@@ -134,14 +135,14 @@ export class ClientLinksService {
     const ours = [o.tenantId, o.partnerId];
     const [invoices, [notBilled], [collected]] = await Promise.all([
       this.db.query(
-        `SELECT number, (total - paid)::float8 AS "left", due_on::text AS "dueOn", due_on < $3::date AS late, share_token AS token FROM sales_invoices
+        `SELECT number, (total - paid)::float8 AS "left", due_on::text AS "dueOn", due_on < $3::date AS late, share_locked AS token FROM sales_invoices
           WHERE tenant_id = $1 AND customer_partner_id = $2 AND status = 'open' ORDER BY due_on, number LIMIT 50`, [...ours, o.today]),
       this.db.query(`SELECT coalesce(sum(d.left_over), 0)::float8 AS amount, count(*)::int AS count FROM (${DELIVERIES} AND s.status::text = 'delivered' AND s.customer_partner_id = $2) d WHERE d.left_over > 0`, ours),
       this.db.query(
         `SELECT coalesce(sum(for_client) FILTER (WHERE status = 'office'), 0)::float8 AS ready, coalesce(sum(for_client) FILTER (WHERE status <> 'office'), 0)::float8 AS coming
            FROM cash_collections WHERE tenant_id = $1 AND customer_partner_id = $2 AND payout_id IS NULL`, ours),
     ]);
-    return { owes: { total: (invoices as { left: number }[]).reduce((sum, i) => plus(sum, i.left), notBilled.amount) as number, invoices, notBilled }, collected };
+    return { owes: { total: (invoices as { left: number }[]).reduce((sum, i) => plus(sum, i.left), notBilled.amount) as number, invoices: (invoices as { token: string | null }[]).map((i) => ({ ...i, token: i.token && openLink(i.token) })), notBilled }, collected };
   }
 
   // ------------------------------------------------------------- the days before

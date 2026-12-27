@@ -100,7 +100,7 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
     await expect(access.close(stranger, ngozi)).rejects.toMatchObject(code('CLIENT_NOT_FOUND'));
   });
 
-  it('asks who they are after 48 hours: phone number, then a code by email', async () => {
+  it('asks who they are after 24 hours: phone number, then a code by email', async () => {
     const token = await tokenOf();
     await db.query(`UPDATE client_days SET open_until = now() - interval '1 minute'`);
     expect(await page(token)).toEqual({ signIn: true, business: expect.objectContaining({ name: 'Horizon Dispatch' }) });

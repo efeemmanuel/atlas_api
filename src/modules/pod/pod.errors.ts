@@ -1,10 +1,13 @@
 /** Errors only proof of delivery returns. */
-import { BadRequestException, ConflictException, HttpException, HttpStatus, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { qty } from '../../common/numbers';
 
 export const PodErrors = {
   /** Same answer for wrong, expired and used links: never says which. */
   linkInvalid: () => new NotFoundException({ code: 'LINK_INVALID', message: 'This delivery link is not valid any more. Ask the dispatcher for a new one.' }),
+  phoneFirst: () => new ConflictException({ code: 'PHONE_FIRST', message: 'Open your page first and say that this is your phone.' }),
+  otherPhone: () => new ForbiddenException({ code: 'OTHER_PHONE', message: 'Your page is open on another phone. Ask the office to let this one in.' }),
+  askGone: () => new ConflictException({ code: 'ASK_GONE', message: 'Something changed just now. Look again at which phone asks.' }),
   riderNotFound: () => new NotFoundException({ code: 'DRIVER_NOT_FOUND', message: 'Rider not found.' }),
   nothingOnRoad: () => new ConflictException({ code: 'NOTHING_ON_ROAD', message: 'Nothing of yours is on the road now.' }),
   wrongStage: (status: string) =>
