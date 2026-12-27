@@ -175,7 +175,8 @@ export class AccessService implements OnModuleInit {
     if (role.isSystem) throw AccessErrors.roleIsSystem();
     if (dto.permissions) {
       this.assertKnownPermissions(dto.permissions);
-      await this.assertMayGive(user, dto.permissions.filter((k) => !role.permissions.includes(k)));
+      // A role may already reach the whole business through somebody else, so what is added must be held everywhere.
+      await this.assertMayGive(user, dto.permissions.filter((k) => !role.permissions.includes(k)), true);
     }
     if (dto.name && dto.name.toLowerCase() !== role.name.toLowerCase()) await this.assertRoleNameFree(user.tenantId, dto.name);
 
@@ -223,10 +224,7 @@ export class AccessService implements OnModuleInit {
     const employee = await this.findEmployee(user.tenantId, employeeId);
     const role = await this.findRole(user.tenantId, dto.roleId);
     const branchIds = await this.checkScope(user.tenantId, dto.scopeType, dto.branchIds);
-    if (employeeId === user.userId) {
-      const held = await this.getAccess(user.tenantId, user.userId);
-      if ((role.isSystem ? PERMISSION_KEYS : role.permissions).some((k) => !held.has(k))) throw AccessErrors.notToYourself(role.name);
-    }
+    await this.assertMayHandOut(user, employeeId, role, dto.scopeType, branchIds);
 
     if (await this.assignments.exists({ where: { userId: employeeId, roleId: role.id } })) {
       throw AccessErrors.roleAlreadyAssigned(employee.fullName, role.name);
@@ -248,6 +246,7 @@ export class AccessService implements OnModuleInit {
     const assignment = await this.findAssignment(user.tenantId, employeeId, assignmentId);
     const role = await this.findRole(user.tenantId, assignment.roleId);
     const branchIds = await this.checkScope(user.tenantId, dto.scopeType, dto.branchIds);
+    await this.assertMayHandOut(user, employeeId, role, dto.scopeType, branchIds);
 
     // Narrowing the last administrator to some branches would leave nobody with full control.
     if (role.isSystem && dto.scopeType === ScopeType.BRANCHES && (await this.isLastActiveAdmin(user.tenantId, employeeId))) {
@@ -424,10 +423,27 @@ export class AccessService implements OnModuleInit {
   }
 
   /** Private details and file downloads can only be handed out by someone who has them. */
-  private async assertMayGive(user: AuthUser, keys: string[]) {
+  /** Nobody gives what they don't have: a role can only hold permissions its maker holds. */
+  private async assertMayGive(user: AuthUser, keys: string[], everywhere = false) {
     const held = await this.getAccess(user.tenantId, user.userId);
-    const beyond = keys.find((k) => (k.startsWith('private.') || k.endsWith('.export')) && !held.has(k));
+    const beyond = keys.find((k) => !held.has(k) || (everywhere && held.get(k) !== 'all'));
     if (beyond) throw AccessErrors.beyondYou(beyond);
+  }
+
+  /**
+   * Giving a role, or changing where it reaches: only what the giver holds, and only over branches the giver covers for every one of
+   * its permissions. So a manager of one branch can't make anybody (themselves included) an administrator, or reach the whole business.
+   */
+  private async assertMayHandOut(user: AuthUser, employeeId: string, role: Role, scopeType: ScopeType, branchIds: string[]) {
+    const held = await this.getAccess(user.tenantId, user.userId);
+    const keys = role.isSystem ? PERMISSION_KEYS : role.permissions;
+    const missing = keys.find((k) => !held.has(k));
+    if (missing) throw employeeId === user.userId ? AccessErrors.notToYourself(role.name) : AccessErrors.beyondYou(missing);
+    for (const k of keys) {
+      const mine = held.get(k)!;
+      if (mine === 'all') continue;
+      if (scopeType === ScopeType.TENANT || branchIds.some((b) => !mine.includes(b))) throw AccessErrors.beyondYourBranches(role.name);
+    }
   }
 
   /** "branches" needs at least one branch, all belonging to this business. Returns the IDs to save. */
