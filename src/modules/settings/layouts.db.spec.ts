@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
 import { ScreenLayout } from './entities/screen-layout.entity';
 import { LayoutsController, SaveLayoutDto, ScreenParam } from './layouts.controller';
+import { LayoutsService } from './layouts.service';
 
 jest.setTimeout(60_000);
 
@@ -20,7 +21,7 @@ describe('Saved layouts (real database)', () => {
   let db: DataSource, layouts: LayoutsController;
   beforeAll(async () => {
     db = await openTestDb('atlas_test_layouts', [ScreenLayout]);
-    layouts = new LayoutsController(db.getRepository(ScreenLayout));
+    layouts = new LayoutsController(new LayoutsService(db.getRepository(ScreenLayout)));
   });
   afterAll(() => db?.destroy());
 

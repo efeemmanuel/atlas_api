@@ -8,6 +8,7 @@ import { lookOf } from '../templates/mail';
 import { BusinessLogo } from './entities/business-logo.entity';
 import { OrganisationSettings } from './entities/organisation-settings.entity';
 import { LogoController, SaveLogoDto } from './logo.controller';
+import { LogoService } from './logo.service';
 import { SettingsService } from './settings.service';
 
 jest.setTimeout(60_000);
@@ -19,7 +20,7 @@ describe("A business's own look (real database)", () => {
   beforeAll(async () => {
     db = await openTestDb('atlas_test_logo', [Tenant, OrganisationSettings, BusinessLogo]);
     settings = new SettingsService(db.getRepository(OrganisationSettings), db.getRepository(Tenant), db, { record: jest.fn() } as any);
-    logos = new LogoController(db.getRepository(BusinessLogo), settings);
+    logos = new LogoController(new LogoService(db.getRepository(BusinessLogo), settings));
     [A, B] = await Promise.all([['Adebayo Dispatch', 'adebayo'], ['Swift Riders', 'swift']].map(async ([name, slug]) => {
       const t = await db.getRepository(Tenant).save({ name, slug, country: 'NG' });
       await settings.getOrganisation(t.id);

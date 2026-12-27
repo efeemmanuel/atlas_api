@@ -8,13 +8,11 @@
  */
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import { InjectRepository } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsInt, Matches, Max, Min, ValidateNested } from 'class-validator';
-import { Repository } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
-import { ScreenLayout } from './entities/screen-layout.entity';
+import { LayoutsService } from './layouts.service';
 
 const KEY = /^[a-z][a-z-]{0,39}$/;
 
@@ -42,34 +40,32 @@ export class SaveLayoutDto {
 @ApiBearerAuth()
 @Controller('layouts/:screen')
 export class LayoutsController {
-  constructor(@InjectRepository(ScreenLayout) private readonly layouts: Repository<ScreenLayout>) {}
+  constructor(private readonly layouts: LayoutsService) {}
 
   @Get()
   @ApiOperation({ summary: 'My layout of a screen, and the one everyone starts from' })
-  async get(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam) {
-    const rows = await this.layouts.find({ where: [{ tenantId: user.tenantId, ownerId: user.userId, screen }, { tenantId: user.tenantId, ownerId: user.tenantId, screen }] });
-    const of = (ownerId: string) => rows.find((r) => r.ownerId === ownerId)?.panels ?? null;
-    return { mine: of(user.userId), start: of(user.tenantId) };
+  get(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam) {
+    return this.layouts.get(user.tenantId, user.userId, screen);
   }
 
   @Put()
   @ApiOperation({ summary: 'Save my layout' })
   save(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam, @Body() dto: SaveLayoutDto) {
-    return this.put(user.tenantId, user.userId, screen, dto);
+    return this.layouts.put(user.tenantId, user.userId, screen, dto.panels);
   }
 
   @Delete()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Go back to the starting layout' })
   reset(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam) {
-    return this.remove(user.tenantId, user.userId, screen);
+    return this.layouts.remove(user.tenantId, user.userId, screen);
   }
 
   @Put('start')
   @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Set the layout everyone starts from' })
   saveStart(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam, @Body() dto: SaveLayoutDto) {
-    return this.put(user.tenantId, user.tenantId, screen, dto);
+    return this.layouts.put(user.tenantId, user.tenantId, screen, dto.panels);
   }
 
   @Delete('start')
@@ -77,17 +73,6 @@ export class LayoutsController {
   @RequirePermission('settings.manage')
   @ApiOperation({ summary: 'Go back to the layout Atlas comes with' })
   resetStart(@CurrentUser() user: AuthUser, @Param() { screen }: ScreenParam) {
-    return this.remove(user.tenantId, user.tenantId, screen);
-  }
-
-  private async put(tenantId: string, ownerId: string, screen: string, { panels }: SaveLayoutDto) {
-    const places = panels.map(({ id, x, y, w, h }) => ({ id, x, y, w, h }));
-    await this.layouts.upsert({ tenantId, ownerId, screen, panels: places }, ['tenantId', 'ownerId', 'screen']);
-    return { saved: true };
-  }
-
-  private async remove(tenantId: string, ownerId: string, screen: string) {
-    await this.layouts.delete({ tenantId, ownerId, screen });
-    return { removed: true };
+    return this.layouts.remove(user.tenantId, user.tenantId, screen);
   }
 }

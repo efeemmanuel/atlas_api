@@ -13,6 +13,7 @@ import { CASH_ENTITIES } from '../cash/cash.entity';
 import { collectAtDoor } from '../cash/collect';
 import { openOf, ridersOf } from '../day/close';
 import { DayController } from '../day/day.controller';
+import { CloseDayService } from '../day/close-day.service';
 import { EveningService } from '../day/evening.service';
 import { Driver } from '../drivers/entities/driver.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
@@ -132,7 +133,7 @@ describe('Rider pay and closing the day (real database)', () => {
     expect(await openOf(db, T)).toMatchObject({ transfers: 1, transferSum: 3000, clients: 0, riders: 2, riderSum: 5000, bills: 2, billSum: 6000, unpriced: 1, failed: 1, waiting: 1, collected: 29000, delivered: 5 });
     expect(await ridersOf(db, OTHER)).toEqual([]);
 
-    const controller = (rights: [string, any][]) => new DayController(db, { getAccess: async () => new Map(rights), requireScope: async () => 'all' } as any).close(amaka, {});
+    const controller = (rights: [string, any][]) => new DayController(new CloseDayService(db, { getAccess: async () => new Map(rights), requireScope: async () => 'all' } as any)).close(amaka, {});
     expect((await controller([['cash.view', 'all']])).riders[0]).toMatchObject({ cash: 23000, earned: null, owed: null });
     expect((await controller([['cash.view', 'all'], ['cash.payout', [IKEJA]]])).open).toMatchObject({ riderSum: null, billSum: null, transfers: 1 });
     expect((await controller([['cash.view', 'all'], ['cash.payout', 'all'], ['invoices.view', 'all']]))).toMatchObject({ open: { riderSum: 5000, billSum: 6000 }, unpriced: [{ client: 'Mama Tolu Cakes' }] });

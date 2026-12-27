@@ -13,13 +13,11 @@
 import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
-import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
 import { AssignableQuery, CreateDriverDto, ListDriversQuery, SetAvailabilityDto, SuspendDriverDto, UpdateDriverDto } from './dto/driver.dto';
-import { withAssigned } from '../vehicles/assigned';
-import { withNow } from '../vehicles/on-the-road';
+import { AssignmentsService } from '../vehicles/assignments.service';
 import { DriversService } from './drivers.service';
 
 
@@ -36,17 +34,17 @@ export class DriversController {
   constructor(
     private readonly drivers: DriversService,
     private readonly access: AccessService,
-    private readonly db: DataSource,
+    private readonly assignments: AssignmentsService,
   ) {}
 
   /** With the vehicle they are assigned, as far as this person may see. */
   private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withAssigned(this.db, user.tenantId, 'driver', rows, await this.access.getAccess(user.tenantId, user.userId));
+    return this.assignments.assigned(user, 'driver', rows);
   }
 
   /** And with who is out right now. */
   private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withNow(this.db, user.tenantId, 'driver', await this.assigned(user, rows), await this.access.getAccess(user.tenantId, user.userId));
+    return this.assignments.now(user, 'driver', rows);
   }
 
   private scope(user: AuthUser, permission: string) {
