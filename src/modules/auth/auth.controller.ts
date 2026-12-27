@@ -12,7 +12,7 @@
  *   POST /auth/forgot-password  public, rate-limited
  *   POST /auth/reset-password   public, rate-limited
  */
-import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -26,7 +26,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import { ChangePasswordDto, ForgotPasswordDto, LoginDto, RefreshTokenDto, ResetPasswordDto } from './dto/auth.dto';
+import { AppCodeDto, ChangePasswordDto, ForgotPasswordDto, LoginDto, OwnPasswordDto, RefreshTokenDto, ResetPasswordDto } from './dto/auth.dto';
 import { AuthResponse, AuthTokensResponse, MeResponse, MessageResponse } from './dto/auth-response.dto';
 import { AuthService } from './auth.service';
 
@@ -45,7 +45,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Sign in with email and password' })
   @ApiOkResponse({ type: AuthResponse })
   @ApiUnauthorizedResponse({ description: 'INVALID_CREDENTIALS' })
-  @ApiForbiddenResponse({ description: 'ACCOUNT_DEACTIVATED, ACCOUNT_NOT_ACTIVATED, TENANT_SUSPENDED or PASSWORD_CHANGE_REQUIRED' })
+  @ApiForbiddenResponse({ description: 'CODE_BY_EMAIL or CODE_FROM_APP (send the same again with `code`), ACCOUNT_DEACTIVATED, ACCOUNT_NOT_ACTIVATED, TENANT_SUSPENDED or PASSWORD_CHANGE_REQUIRED' })
   @ApiTooManyRequestsResponse({ description: 'TOO_MANY_ATTEMPTS (account locked) or TOO_MANY_REQUESTS (rate limit)' })
   login(@Body() dto: LoginDto, @Ip() ip: string): Promise<AuthResponse> {
     return this.auth.login(dto, ip);
@@ -89,6 +89,38 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: 'UNAUTHENTICATED' })
   me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
     return this.auth.me(user);
+  }
+
+  // ---- their own sign-in: phones and computers, and the authenticator app
+  @ApiBearerAuth() @Get('security')
+  @ApiOperation({ summary: 'Where I am signed in, and whether I use an authenticator app' })
+  security(@CurrentUser() user: AuthUser) {
+    return this.auth.security(user);
+  }
+  @ApiBearerAuth() @Delete('devices/:id')
+  @ApiOperation({ summary: 'Sign one phone or computer out, and forget it' })
+  forget(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.auth.forgetDevice(user, id);
+  }
+  @ApiBearerAuth() @Delete('devices')
+  @ApiOperation({ summary: 'Sign out everywhere but here' })
+  forgetOthers(@CurrentUser() user: AuthUser) {
+    return this.auth.forgetDevice(user);
+  }
+  @ApiBearerAuth() @Throttle(STRICT) @Post('app/start') @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'A key for an authenticator app; it counts after app/on' })
+  appStart(@CurrentUser() user: AuthUser, @Body() dto: OwnPasswordDto, @Ip() ip: string) {
+    return this.auth.appStart(user, dto.password, ip);
+  }
+  @ApiBearerAuth() @Throttle(STRICT) @Post('app/on') @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'A code from the app: from now on it is asked at sign-in' })
+  appOn(@CurrentUser() user: AuthUser, @Body() dto: AppCodeDto) {
+    return this.auth.appOn(user, dto.code);
+  }
+  @ApiBearerAuth() @Throttle(STRICT) @Post('app/off') @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Back to codes by email' })
+  appOff(@CurrentUser() user: AuthUser, @Body() dto: OwnPasswordDto, @Ip() ip: string) {
+    return this.auth.appOff(user, dto.password, ip);
   }
 
   @Public()

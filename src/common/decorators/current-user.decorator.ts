@@ -11,6 +11,8 @@ export interface AuthUser {
   userId: string;
   tenantId: string;
   email: string;
+  /** The phone or computer they are signed in on (known_devices). */
+  deviceId?: string;
   /** One of the people who run Atlas. userId is then their platform admin id. */
   platform?: true;
   /** What their platform roles allow (keys from platform-permissions.ts). */

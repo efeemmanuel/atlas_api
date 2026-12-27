@@ -19,12 +19,14 @@ import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { AuthErrors } from './auth.errors';
 import { ChangePasswordDto, ForgotPasswordDto, LoginDto, ResetPasswordDto } from './dto/auth.dto';
+import { KnownDevice } from './entities/known-device.entity';
 import { PasswordResetToken } from './entities/password-reset-token.entity';
 import { RefreshToken } from './entities/refresh-token.entity';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
 import { mail } from '../templates/mail';
-import { LOCK_MINUTES, passwordMark, takeTry } from './tries';
+import { SecondStepService, Step } from './second-step.service';
+import { LOCK_MINUTES, MAX_FAILED_LOGINS, passwordMark, takeTry } from './tries';
 
 export { LOCK_MINUTES, MAX_FAILED_LOGINS } from './tries';
 export const RESET_TOKEN_MINUTES = 30;
@@ -56,16 +58,18 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly messaging: MessagingService,
     @InjectRepository(PlatformAdmin) private readonly admins: Repository<PlatformAdmin>,
+    private readonly step: SecondStepService,
   ) {}
 
   // ------------------------------------------------------------------- login
   async login(dto: LoginDto, ip?: string) {
-    const user = await this.checkCredentials(dto.email, dto.password, ip);
+    const { user, giveBack } = await this.checkCredentials(dto.email, dto.password, ip);
 
     // Added with a temporary password: must set their own before using the app.
     if (user.mustChangePassword) throw AuthErrors.passwordChangeRequired();
+    await this.requireActiveTenant(user.tenantId); // no code for a door that stays shut
 
-    return this.completeSignIn(user, ip);
+    return this.completeSignIn(user, ip, dto.deviceName, await this.step.pass(user, dto, giveBack));
   }
 
   // --------------------------------------------------------- change password
@@ -75,23 +79,26 @@ export class AuthService {
    * Signs out every other device, then signs this one in.
    */
   async changePassword(dto: ChangePasswordDto, ip?: string) {
-    const user = await this.checkCredentials(dto.email, dto.currentPassword, ip);
+    const { user, giveBack } = await this.checkCredentials(dto.email, dto.currentPassword, ip);
     if (await bcrypt.compare(dto.newPassword, user.passwordHash)) throw AuthErrors.samePassword();
+    const passed = await this.step.pass(user, dto, giveBack);
 
     user.passwordHash = await this.hashPassword(dto.newPassword);
     user.mustChangePassword = false;
     await this.users.update(user.id, { passwordHash: user.passwordHash, mustChangePassword: false });
     await this.revokeAllRefreshTokens(user.id);
+    await this.step.forgetAll(user.id);
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.id, action: 'auth.password_changed', ip });
 
-    return this.completeSignIn(user, ip);
+    // This one stays remembered when it was; it is not news to them.
+    return this.completeSignIn(user, ip, dto.deviceName, { known: null, trust: passed.trust || !!passed.known?.trustedUntil, asked: false });
   }
 
   /**
    * Shared by login and change-password: email + password check with lockout,
    * then status checks. Returns the user, or throws the right error.
    */
-  private async checkCredentials(email: string, password: string, ip?: string): Promise<User> {
+  private async checkCredentials(email: string, password: string, ip?: string): Promise<{ user: User; giveBack: () => Promise<unknown> }> {
     const user = await this.users.findOne({ where: { email } });
 
     if (!user) {
@@ -113,16 +120,22 @@ export class AuthService {
     // Status checks come AFTER the password check, so only the real owner learns why they can't get in.
     if (user.status === UserStatus.DEACTIVATED) throw AuthErrors.accountDeactivated();
     if (user.status === UserStatus.INVITED) throw AuthErrors.accountNotActivated();
-    return user;
+    // The password was right and a code still has to come: that is no wrong try, so it doesn't lock anybody out either.
+    const giveBack = () => this.users.update({ id: user.id }, tried.locked ? { failedLoginCount: MAX_FAILED_LOGINS - 1, lockedUntil: null } : { failedLoginCount: () => 'greatest(failed_login_count - 1, 0)' });
+    return { user, giveBack };
   }
 
-  /** Resets the failure counter, records the sign-in and returns tokens + user + business. */
-  async completeSignIn(user: User, ip?: string) {
+  /**
+   * Resets the failure counter, records the sign-in and returns tokens + user + business, and for a new phone or computer its key (`device`).
+   * Without `passed` they just proved their email (an invitation, a sign-up), which is the second step.
+   */
+  async completeSignIn(user: User, ip?: string, deviceName?: string, passed = { known: null as KnownDevice | null, trust: true, asked: false }) {
     const tenant = await this.requireActiveTenant(user.tenantId);
     Object.assign(user, { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() });
     await this.users.update(user.id, { failedLoginCount: 0, lockedUntil: null, lastLoginAt: user.lastLoginAt });
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.id, action: 'auth.login', ip });
-    return { ...(await this.issueTokens(user)), user, tenant };
+    const { deviceId, device } = await this.step.signedIn(user, passed, deviceName, ip);
+    return { ...(await this.issueTokens(user, deviceId)), user, tenant, device };
   }
 
   // ----------------------------------------------------------------- refresh
@@ -148,7 +161,8 @@ export class AuthService {
     // "revokedAt IS NULL" lets only one of several calls at the same moment use it.
     const used = await this.refreshTokens.update({ id: stored.id, revokedAt: IsNull() }, { revokedAt: new Date() });
     if (!used.affected) throw AuthErrors.refreshTokenInvalid();
-    return this.issueTokens(user);
+    if (stored.deviceId) await this.step.seen(stored.deviceId);
+    return this.issueTokens(user, stored.deviceId);
   }
 
   // ------------------------------------------------------------------ logout
@@ -175,6 +189,42 @@ export class AuthService {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) throw AuthErrors.userNotFound();
     return { user, tenant, platform: false };
+  }
+
+  // ------------------------------------------------------- their own sign-in
+  /** The person themself; somebody of the Atlas team inside a business has no account here. */
+  private async self(user: AuthUser): Promise<User> {
+    const u = user.platform ? null : await this.users.findOne({ where: { id: user.userId } });
+    if (!u) throw AuthErrors.userNotFound();
+    return u;
+  }
+  /** Counted like a sign-in, so an open screen is no place to guess. */
+  private async withPassword(user: AuthUser, password: string, ip?: string) {
+    const { user: u, giveBack } = await this.checkCredentials((await this.self(user)).email, password, ip);
+    await giveBack();
+    return u;
+  }
+  async security(user: AuthUser) {
+    return this.step.mine(await this.self(user), user.deviceId);
+  }
+  async forgetDevice(user: AuthUser, id?: string) {
+    await this.step.forget(await this.self(user), user.deviceId, id);
+    return this.security(user);
+  }
+  async appStart(user: AuthUser, password: string, ip?: string) {
+    return this.step.appStart(await this.withPassword(user, password, ip));
+  }
+  async appOn(user: AuthUser, code: string) {
+    await this.step.appOn(await this.self(user), code);
+    return this.security(user);
+  }
+  async appOff(user: AuthUser, password: string, ip?: string) {
+    await this.step.appOff(await this.withPassword(user, password, ip), user.userId);
+    return this.security(user);
+  }
+  /** For somebody who lost the phone with the app. */
+  appOffFor(person: User, by: string) {
+    return this.step.appOff(person, by);
   }
 
   // --------------------------------------------------------- forgot password
@@ -230,6 +280,7 @@ export class AuthService {
 
     // A password change signs the user out on every device.
     await this.revokeAllRefreshTokens(user.id);
+    await this.step.forgetAll(user.id);
     await this.audit.record({ tenantId: user.tenantId, actorUserId: user.id, action: 'auth.password_reset', ip });
     return { message: 'Your password has been reset. Sign in with your new password.' };
   }
@@ -242,8 +293,8 @@ export class AuthService {
   }
 
   /** Short-lived JWT + a random refresh token (only its hash is stored). */
-  private async issueTokens(user: User): Promise<AuthTokens> {
-    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email, pw: passwordMark(user.passwordHash) });
+  private async issueTokens(user: User, deviceId: string | null): Promise<AuthTokens> {
+    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email, pw: passwordMark(user.passwordHash), ...(deviceId && { did: deviceId }) });
     const refreshToken = randomBytes(48).toString('base64url');
     const days = Number(this.config.get('JWT_REFRESH_EXPIRES_DAYS') ?? 7);
 
@@ -251,6 +302,7 @@ export class AuthService {
       this.refreshTokens.create({
         tenantId: user.tenantId,
         userId: user.id,
+        deviceId,
         tokenHash: sha256(refreshToken),
         expiresAt: new Date(Date.now() + days * 24 * 60 * 60_000),
       }),

@@ -173,6 +173,10 @@ export class PlatformController {
   unlock(@CurrentUser() user: AuthUser, @Id() id: string, @Id('personId') personId: string) {
     return this.tenants.unlock(user, id, personId);
   }
+  @PlatformCan('businesses.people') @Post('tenants/:id/people/:personId/app-off') @HttpCode(HttpStatus.OK)
+  appOff(@CurrentUser() user: AuthUser, @Id() id: string, @Id('personId') personId: string) {
+    return this.tenants.appOff(user, id, personId);
+  }
   @PlatformCan('businesses.people') @Post('tenants/:id/invitations/:invitationId/resend') @HttpCode(HttpStatus.OK)
   resend(@CurrentUser() user: AuthUser, @Id() id: string, @Id('invitationId') invitationId: string) {
     return this.tenants.resendInvitation(user, id, invitationId);

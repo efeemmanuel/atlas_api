@@ -76,6 +76,8 @@ export interface OperationalSettings {
   askAtlas: boolean;
   /** Atlas says who could best carry a delivery. */
   suggestRiders: boolean;
+  /** A code at sign-in for everybody. Off: only for owners and whoever handles money or people (auth/second-step.service.ts). */
+  codeForAll: boolean;
 }
 
 /** Parts of Atlas a business can do without. `@NeedsSwitch` refuses their routes, and the web app leaves them out. */
@@ -123,6 +125,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   closeDay: true,
   askAtlas: true,
   suggestRiders: true,
+  codeForAll: false,
 };
 
 @Entity('organisation_settings')

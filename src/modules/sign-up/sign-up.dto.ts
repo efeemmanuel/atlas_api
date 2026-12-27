@@ -24,6 +24,8 @@ export class StartSignUpDto {
 export class ConfirmSignUpDto {
   @ApiProperty({ example: '482913' }) @IsString() @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\s/g, '') : value)) @Matches(/^\d{6}$/, { message: 'Enter the 6 digits from the email.' })
   code: string;
+  @ApiPropertyOptional({ example: 'Chrome on Android', description: 'Added by the web app' }) @IsOptional() @IsString() @MaxLength(60)
+  deviceName?: string;
 }
 
 export class SignUpSettingsDto {

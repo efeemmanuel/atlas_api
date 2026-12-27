@@ -102,7 +102,7 @@ export class SignUpService {
   }
 
   /** Signs the owner in, or answers { waiting: true } when the Atlas team approves new companies first. */
-  async confirm(id: string, code: string, ip?: string) {
+  async confirm(id: string, code: string, ip?: string, deviceName?: string) {
     const row = await this.open(id);
     // The try is counted before the code is looked at, so many at once can't get more than five.
     const { raw } = await this.db.getRepository(SignUp).createQueryBuilder().update().set({ tries: () => 'tries + 1' })
@@ -122,7 +122,7 @@ export class SignUpService {
     }
     const { tenant, user } = await this.make(id);
     await this.tellTeam(`${tenant.name} joined`, `${user.fullName} signed up. Its free trial has started.`, `/platform/tenants/${tenant.id}`);
-    return this.auth.completeSignIn(user, ip);
+    return this.auth.completeSignIn(user, ip, deviceName);
   }
 
   // ================================================================ the Atlas team

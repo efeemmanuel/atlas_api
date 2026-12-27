@@ -91,6 +91,7 @@ describe('AuthService', () => {
       config as ConfigService,
       { email: async () => ({ sent: false }), sms: async () => ({ sent: false }) } as any,
       {} as any, // platform admins are tested in platform.db.spec.ts
+      { pass: async () => ({ known: null, trust: false, asked: false }), signedIn: async () => ({ deviceId: 'd1' }), forgetAll: async () => undefined, seen: async () => undefined } as any, // second-step.db.spec.ts
     );
   });
 

@@ -30,6 +30,8 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
   A user id in a record may be a platform admin's: join `platform_admins` where names are shown.
 - `modules/sign-up`: a company joins by itself. Nothing of it exists before the right 6-digit code from its email; `PlatformTenantsService.make` then makes it, the same as one the team brings in.
   An email that already has an account gets another message and the same answer on the page. The team decides whether it is open, approves first (`sign_ups` waits) and what plan it starts with. When the trial ends the team is told once; nothing locks.
+- `auth/second-step.service.ts`: after the password a code, by email or from an authenticator app, for owners and whoever holds one of `SECOND_STEP_FOR` (a new permission about money or access joins that list), or everybody (`codeForAll`). A wrong code counts as a wrong password; asking for one doesn't.
+  Every sign-in belongs to a `known_devices` row, remembered 30 days when they say so; without the row it is over at once. An invitation or a sign-up already proved the email. Never put a sign-in code in a job, a log (live) or an answer.
 - A plan is a price and three limits (people, branches, AI questions a month); one business can differ (`tenant_setups.limits`).
 - `modules/billing` is what businesses pay Atlas; `modules/invoices` is what clients owe the business. Sums are done in kobo (`billing/days.ts`). An invoice is only cancelled, a payment only reversed, never deleted.
 - Global ValidationPipe (whitelist, forbidNonWhitelisted, transform): every query param needs a DTO field.

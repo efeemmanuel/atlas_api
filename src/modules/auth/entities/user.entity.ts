@@ -51,6 +51,18 @@ export class User extends TenantBaseEntity {
   @Column({ name: 'locked_until', type: 'timestamptz', nullable: true })
   lockedUntil: Date | null;
 
+  /** An authenticator app for the second step (second-step.service.ts): its key, locked, and since when it counts. */
+  @Exclude()
+  @Column({ name: 'app_secret', type: 'varchar', length: 200, nullable: true, select: false })
+  appSecret: string | null;
+
+  @Column({ name: 'app_on_at', type: 'timestamptz', nullable: true })
+  appOnAt: Date | null;
+
+  @Exclude()
+  @Column({ name: 'app_last_step', type: 'int', default: 0 })
+  appLastStep: number;
+
   @Column({ name: 'last_login_at', type: 'timestamptz', nullable: true })
   lastLoginAt: Date | null;
 

@@ -31,6 +31,7 @@ export class AuthTokensResponse {
 export class AuthResponse extends AuthTokensResponse {
   @ApiProperty({ type: UserDoc }) user: UserDoc;
   @ApiProperty({ type: TenantDoc }) tenant: TenantDoc;
+  @ApiProperty({ required: false, description: 'The key of a new phone or computer: send it as `device` next time' }) device?: string;
 }
 
 export class MeResponse {

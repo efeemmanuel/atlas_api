@@ -57,6 +57,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'The page that closes the day' }) @IsOptional() @IsBoolean() closeDay?: boolean;
   @ApiPropertyOptional({ description: 'Ask Atlas and the AI' }) @IsOptional() @IsBoolean() askAtlas?: boolean;
   @ApiPropertyOptional({ description: 'Say who could best carry a delivery' }) @IsOptional() @IsBoolean() suggestRiders?: boolean;
+  @ApiPropertyOptional({ description: 'A code at sign-in for everybody, not only owners and who handles money' }) @IsOptional() @IsBoolean() codeForAll?: boolean;
 }
 
 class OrganisationFields {

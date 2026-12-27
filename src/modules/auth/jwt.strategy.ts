@@ -20,6 +20,7 @@ import { Repository } from 'typeorm';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { platformAccess } from '../platform/platform-access';
+import { KnownDevice } from './entities/known-device.entity';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
 import { passwordMark } from './tries';
@@ -43,17 +44,20 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean; pw?: string }): Promise<AuthUser> {
+  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean; pw?: string; did?: string }): Promise<AuthUser> {
     if (payload.platform) return this.platformAdmin(payload, req.headers[TENANT_HEADER]);
 
     const user = await this.users.findOne({ where: { id: payload.sub } });
     // The tenant in the token must match the user's real tenant.
     if (!user || user.status !== UserStatus.ACTIVE || user.tenantId !== payload.tid || payload.pw !== passwordMark(user.passwordHash)) throw new UnauthorizedException();
 
+    // Taken off their list of phones and computers: signed out there at once.
+    if (payload.did && !(await this.users.manager.existsBy(KnownDevice, { id: payload.did, userId: user.id }))) throw new UnauthorizedException();
+
     const tenant = await this.tenants.findOne({ where: { id: user.tenantId } });
     if (!tenant || tenant.status !== TenantStatus.ACTIVE) throw new UnauthorizedException();
 
-    return { userId: user.id, tenantId: user.tenantId, email: user.email };
+    return { userId: user.id, tenantId: user.tenantId, email: user.email, deviceId: payload.did };
   }
 
   private async platformAdmin({ sub: id, pw }: { sub: string; pw?: string }, picked: unknown): Promise<AuthUser> {

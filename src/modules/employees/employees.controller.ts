@@ -8,6 +8,7 @@
  *   PATCH /employees/:id                employees.manage  name and phone
  *   POST  /employees/:id/deactivate     employees.manage
  *   POST  /employees/:id/reactivate     employees.manage
+ *   POST  /employees/:id/app-off        employees.manage  a lost authenticator app
  *
  * Invitations:
  *   POST  /employees/invite             send an invitation
@@ -115,6 +116,14 @@ export class EmployeesController {
   @ApiConflictResponse({ description: 'EMPLOYEE_ALREADY_ACTIVE' })
   reactivate(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.employees.reactivate(user, id);
+  }
+
+  @Post(':id/app-off')
+  @RequirePermission('employees.manage')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'They lost the phone with their authenticator app: codes come by email again' })
+  appOff(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.employees.appOff(user, id);
   }
 }
 
