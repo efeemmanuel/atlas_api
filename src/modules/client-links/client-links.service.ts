@@ -283,12 +283,15 @@ export class ClientLinksService {
     await this.shipments.assertBranch(user.tenantId, dto.branchId, scope);
     const made = await this.db.transaction(async (m) => {
       const done: { id: string; number: string; client: string }[] = [];
-      for (const r of await this.take(m, user.tenantId, dto.ids, scope)) {
+      const asks = await this.take(m, user.tenantId, dto.ids, scope);
+      // The clients' names once, not again for every request.
+      const names = new Map((await m.findBy(Partner, { tenantId: user.tenantId, id: In([...new Set(asks.map((r) => r.partnerId))]) })).map((p) => [p.id, p.name]));
+      for (const r of asks) {
         const { feeFrom, ...asked } = r.details;
         try {
           const s = await this.shipments.createIn(m, user, { ...asked, branchId: dto.branchId, customerId: r.partnerId, deliverOn: dto.deliverOn ?? asked.deliverOn, charge: dto.charge, feeFrom: dto.feeFrom ?? feeFrom });
           await m.update(DeliveryRequest, r.id, { status: 'accepted', shipmentId: s.id, decidedBy: user.userId, decidedAt: new Date() });
-          done.push({ id: s.id, number: s.number, client: (await m.findOneByOrFail(Partner, { id: r.partnerId })).name });
+          done.push({ id: s.id, number: s.number, client: names.get(r.partnerId) ?? '' });
         } catch (e) {
           if (dto.ids.length === 1 || !(e instanceof HttpException)) throw e;
           throw ClientLinkErrors.rowWrong(done.length + 1, asked.receiverName, reasonOf(e));

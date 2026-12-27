@@ -15,7 +15,7 @@ import { linkColumns, linkHash, newLinkKey } from '../../common/link-key';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, In, IsNull } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
@@ -192,12 +192,15 @@ export class DeliveryUpdatesService {
     await this.markTold(user, rows);
     return { told: true };
   }
+  /** A few writes for all of them, not several for each: a client with 30 deliveries today is one click. */
   private async markTold(user: AuthUser, rows: Row[]) {
-    for (const x of rows) {
-      await this.linkOf(x);
-      await this.db.getRepository(TrackingLink).update({ shipmentId: x.id }, { toldAt: new Date(), toldBy: user.userId });
-      await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: toldTo(x.settings) === 'client' ? 'shipment.client_told' : 'shipment.receiver_told', entityType: 'shipment', entityId: x.id, details: { name: x.number } });
-    }
+    if (!rows.length) return;
+    const links = this.db.getRepository(TrackingLink), ids = rows.map((x) => x.id);
+    await links.createQueryBuilder().insert().values(rows.map((x) => ({ tenantId: x.tenantId, shipmentId: x.id, ...linkColumns(newLinkKey(18)) }))).orIgnore().execute();
+    // A key that can't be read any more (INTEGRATIONS_KEY was changed) gets a new one. Rare, so one at a time.
+    for (const l of await links.find({ where: { shipmentId: In(ids) } })) if (!l.token) await links.update({ id: l.id }, linkColumns(newLinkKey(18)));
+    await links.update({ shipmentId: In(ids) }, { toldAt: new Date(), toldBy: user.userId });
+    await this.audit.recordMany(rows.map((x) => ({ tenantId: user.tenantId, actorUserId: user.userId, action: toldTo(x.settings) === 'client' ? 'shipment.client_told' : 'shipment.receiver_told', entityType: 'shipment', entityId: x.id, details: { name: x.number } })));
   }
 
   async log(tenantId: string, shipmentId: string, scope: BranchScope) {
