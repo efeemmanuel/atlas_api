@@ -12,6 +12,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { BranchScope } from '../access/access.service';
 import { didWhat } from '../platform/activity-words';
+import { isLate, ofBusiness } from '../shipments/late';
 
 export interface DashboardQuery {
   branchId?: string;
@@ -20,6 +21,8 @@ export interface DashboardQuery {
 }
 
 const ACTIVE = `('assigned','ready','dispatched','in_transit')`;
+/** A day is a day of the business, not of the server: the same day "Close the day" counts. */
+export const ZONE = ofBusiness('$1').zone;
 const pct = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : null);
 
 @Injectable()
@@ -45,9 +48,9 @@ export class DashboardService {
     const unit = q.interval === 'week' ? 'week' : 'day';
     const rows: { date: string; delivered: number; onTime: number; late: number }[] = await this.q(
       `WITH buckets AS (SELECT generate_series(date_trunc('${unit}', $3::date), $4::date, interval '1 ${unit}')::date AS bucket),
-       s AS (SELECT date_trunc('${unit}', delivered_at)::date AS bucket, count(*)::int AS delivered,
+       s AS (SELECT date_trunc('${unit}', delivered_at AT TIME ZONE ${ZONE})::date AS bucket, count(*)::int AS delivered,
                     count(*) FILTER (WHERE on_time)::int AS on_time, count(*) FILTER (WHERE on_time = false)::int AS late
-               FROM shipments WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2)) AND status = 'delivered' AND delivered_at::date BETWEEN $3 AND $4
+               FROM shipments WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR branch_id = ANY($2)) AND status = 'delivered' AND (delivered_at AT TIME ZONE ${ZONE})::date BETWEEN $3 AND $4
               GROUP BY 1)
        SELECT to_char(b.bucket, 'YYYY-MM-DD') AS date, coalesce(s.delivered, 0) AS delivered, coalesce(s.on_time, 0) AS "onTime", coalesce(s.late, 0) AS late
          FROM buckets b LEFT JOIN s USING (bucket) ORDER BY b.bucket`,
@@ -56,12 +59,12 @@ export class DashboardService {
     return { period: { from, to }, interval: unit, rows };
   }
 
-  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, can: (key: string) => boolean = () => false) {
+  async get(tenantId: string, userId: string, scope: BranchScope, q: DashboardQuery, can: (key: string) => boolean = () => false, cash: BranchScope | null = null) {
     const branches = this.branchesFor(scope, q.branchId);
     const { from, to } = this.period(q);
     const args = { tenantId, branches, from, to };
     const filter = q.branchId ? `?branchId=${q.branchId}` : '';
-    const [shipments, fleet, onTime, alerts, activity, start] = await Promise.all([this.shipments(args), this.fleet(args), this.onTime(args), this.alerts(args), this.activity(tenantId, userId, scope), this.start(tenantId, can)]);
+    const [shipments, fleet, onTime, alerts, activity, start, needs] = await Promise.all([this.shipments(args), this.fleet(args), this.onTime(args), this.alerts(args), this.activity(tenantId, userId, scope), this.start(tenantId, can), this.needs(args, cash === null ? null : { branches: this.branchesFor(cash, q.branchId) })]);
     const link = <T extends object>(path: string, card: T) => ({ ...card, link: path + filter });
     return {
       period: { from, to },
@@ -72,6 +75,7 @@ export class DashboardService {
       alerts: link('/notifications', alerts),
       activity,
       start,
+      needs,
     };
   }
 
@@ -104,11 +108,23 @@ export class DashboardService {
       `SELECT s.branch_id AS "branchId", b.name AS branch, count(*)::int AS delivered
          FROM shipments s JOIN branches b ON b.id = s.branch_id
         WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND s.status = 'delivered'
-          AND s.delivered_at::date BETWEEN $3 AND $4
+          AND (s.delivered_at AT TIME ZONE ${ZONE})::date BETWEEN $3 AND $4
         GROUP BY s.branch_id, b.name ORDER BY delivered DESC`,
       [tenantId, branches, from, to],
     );
     return { active: now.active, onTheRoad: now.on_the_road, pending: now.pending, failed: now.failed, deliveredInPeriod: perBranch.reduce((t, r) => t + r.delivered, 0), perBranch };
+  }
+
+  /** What needs somebody this minute, counted when asked: the notifications are only made once an hour. `missing` is null for whoever may not see cash. */
+  private async needs({ tenantId, branches }: Args, cash: { branches: string[] | null } | null) {
+    const [[late], [road], [money]] = await Promise.all([
+      this.q(`SELECT count(*)::int AS n FROM shipments s WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND s.status <> 'delivery_failed' AND ${isLate('s', ofBusiness('$1'))}`, [tenantId, branches]),
+      this.q(`SELECT count(*) FILTER (WHERE e.kind = 'sos')::int AS sos, count(*) FILTER (WHERE e.kind <> 'sos')::int AS road
+                FROM road_events e JOIN shipments s ON s.id = e.shipment_id AND s.tenant_id = $1
+               WHERE e.tenant_id = $1 AND e.ended_at IS NULL AND e.handled_at IS NULL AND (e.kind <> 'visit' OR e.danger) AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2))`, [tenantId, branches]),
+      cash ? this.q(`SELECT coalesce(sum(h.short), 0)::float8 AS missing FROM cash_handovers h WHERE h.tenant_id = $1 AND h.short > 0 AND ($2::uuid[] IS NULL OR h.branch_id = ANY($2))`, [tenantId, cash.branches]) : [{ missing: null }],
+    ]);
+    return { late: late.n as number, sos: road.sos as number, road: road.road as number, missing: money.missing as number | null };
   }
 
   private async fleet({ tenantId, branches }: Args) {
@@ -147,7 +163,7 @@ export class DashboardService {
       `SELECT s.branch_id, b.name AS branch, s.provision, s.driver_id, d.full_name AS driver, s.provider_name, s.on_time
          FROM shipments s JOIN branches b ON b.id = s.branch_id LEFT JOIN drivers d ON d.id = s.driver_id
         WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND s.status = 'delivered'
-          AND s.on_time IS NOT NULL AND s.delivered_at::date BETWEEN $3 AND $4`,
+          AND s.on_time IS NOT NULL AND (s.delivered_at AT TIME ZONE ${ZONE})::date BETWEEN $3 AND $4`,
       [tenantId, branches, from, to],
     );
     const group = (keyOf: (r: any) => string | null, label: (r: any) => string) => {

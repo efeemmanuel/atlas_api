@@ -62,7 +62,7 @@ export class DashboardController {
   async get(@CurrentUser() user: AuthUser, @Query() q: DashboardQueryDto) {
     const scope = await this.access.requireScope(user, 'dashboard.view');
     const has = await this.access.getAccess(user.tenantId, user.userId);
-    return this.dashboard.get(user.tenantId, user.userId, scope, q, (key) => has.has(key));
+    return this.dashboard.get(user.tenantId, user.userId, scope, q, (key) => has.has(key), has.has('private.prices') ? (has.get('cash.view') ?? null) : null);
   }
 
   @Get('dashboard/trends')
