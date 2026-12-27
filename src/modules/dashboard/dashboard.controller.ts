@@ -34,6 +34,21 @@ export class DashboardQueryDto {
   to?: string;
 }
 
+/** The dashboard page in one answer: also the period before, today, and the trend, so a page asks once instead of four times. */
+export class DashboardPageQueryDto extends DashboardQueryDto {
+  @ApiPropertyOptional({ example: '2026-11-01' }) @IsOptional() @IsDateString()
+  beforeFrom?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-30' }) @IsOptional() @IsDateString()
+  beforeTo?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-27', description: "The business's today" }) @IsOptional() @IsDateString()
+  today?: string;
+
+  @ApiPropertyOptional({ enum: ['day', 'week'] }) @IsOptional() @IsIn(['day', 'week'])
+  trend?: 'day' | 'week';
+}
+
 export class ReportQueryDto extends DashboardQueryDto {
   @ApiPropertyOptional({ enum: ReportFormat, default: ReportFormat.JSON }) @IsOptional() @IsEnum(ReportFormat)
   format?: ReportFormat;
@@ -59,10 +74,18 @@ export class DashboardController {
   @Get('dashboard')
   @RequirePermission('dashboard.view')
   @ApiOperation({ summary: 'Every card for your branches' })
-  async get(@CurrentUser() user: AuthUser, @Query() q: DashboardQueryDto) {
+  async get(@CurrentUser() user: AuthUser, @Query() { beforeFrom, beforeTo, today, trend, ...q }: DashboardPageQueryDto) {
     const scope = await this.access.requireScope(user, 'dashboard.view');
     const has = await this.access.getAccess(user.tenantId, user.userId);
-    return this.dashboard.get(user.tenantId, user.userId, scope, q, (key) => has.has(key), has.has('private.prices') ? (has.get('cash.view') ?? null) : null);
+    const one = (range: DashboardQueryDto) => this.dashboard.get(user.tenantId, user.userId, scope, range, (key) => has.has(key), has.has('private.prices') ? (has.get('cash.view') ?? null) : null);
+    const [main, before, now, trends] = await Promise.all([
+      one(q),
+      beforeFrom && beforeTo ? one({ branchId: q.branchId, from: beforeFrom, to: beforeTo }) : undefined,
+      today ? one({ branchId: q.branchId, from: today, to: today }) : undefined,
+      trend ? this.dashboard.trends(user.tenantId, scope, { ...q, interval: trend }) : undefined,
+    ]);
+    // Asked for nothing more: the same answer as before.
+    return before || now || trends ? { ...main, page: { before: before ?? null, today: now ?? null, trend: trends ?? null } } : main;
   }
 
   @Get('dashboard/trends')
