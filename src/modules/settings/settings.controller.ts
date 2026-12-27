@@ -48,28 +48,10 @@ export class SettingsController {
   /** Anyone signed in: the app needs it to paint the screens. */
   @Get('settings/branding')
   @ApiOperation({ summary: 'What the app needs for every user: business name, colour, logo, currency, timezone and steps that need a checker (null colour/logo = Atlas default)' })
-  async branding(@CurrentUser() user: AuthUser) {
-    const [o, rules] = await Promise.all([this.settings.getOrganisation(user.tenantId), this.settings.getOperational(user.tenantId)]);
-    return {
-      name: o.tradingName ?? o.legalName,
-      brandColor: o.brandColor,
-      logoUrl: o.logoUrl,
-      slug: await this.settings.slugOf(user.tenantId),
-      country: o.country,
-      currency: o.currency,
-      timezone: o.timezone,
-      /** Who usually pays for a delivery, for the form. */
-      feeFrom: rules.feeFrom,
-      /** A delivery is only closed with the receiver's code. */
-      deliveryCode: rules.deliveryCode,
-      /** Messages about deliveries go to the receiver; otherwise to the client. */
-      tellReceivers: rules.tellReceivers,
-      /** Parts of Atlas this business has on; the others stay out of the screens. */
-      switches: Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])),
-      /** When a second person has to agree: none, important or all. */
-      approvals: await this.settings.approvals(user.tenantId),
-    };
+  branding(@CurrentUser() user: AuthUser) {
+    return this.settings.branding(user.tenantId);
   }
+
 
   @Patch('settings/organisation')
   @RequirePermission('settings.manage')

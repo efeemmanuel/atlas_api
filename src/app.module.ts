@@ -46,6 +46,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { SessionModule } from './modules/session/session.module';
 import { DeliveryUpdatesModule } from './modules/delivery-updates/delivery-updates.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { RoadModule } from './modules/road/road.module';
@@ -88,6 +89,7 @@ import { TrackingModule } from './modules/tracking/tracking.module';
     IntegrationsModule,
     AuthModule,
     SettingsModule,
+    SessionModule,
     BranchesModule,
     EmployeesModule,
     AccessModule,
