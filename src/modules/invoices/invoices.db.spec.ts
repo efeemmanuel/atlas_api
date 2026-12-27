@@ -34,7 +34,7 @@ describe('Invoices and payments (real database)', () => {
     db = await openTestDb('atlas_test_invoices', [Branch, Tenant, MessageTemplate, Shipment, SalesInvoice, SalesInvoiceLine, SalesPayment, InvoiceSettings, Partner, OrganisationSettings, TenantSequence, User, Role, RoleAssignment, PlatformAdmin, Notice]);
     for (const tenantId of [T, OTHER]) await repo(OrganisationSettings).save({ tenantId, tradingName: 'Eze Riders', legalName: 'Eze Riders Ltd', country: 'NG', currency: 'NGN', timezone: 'Africa/Lagos', dateFormat: 'DD/MM/YYYY' });
     await repo(Tenant).save([{ id: T, name: 'Eze Riders', slug: 'eze-riders-inv', country: 'NG', status: 'active' }]);
-    const audit: any = { record: async () => undefined };
+    const audit: any = { record: async () => undefined, recordMany: async () => undefined };
     const partners: any = {
       get: async (tenantId: string, id: string) => repo(Partner).findOneByOrFail({ id, tenantId }),
       assertActive: async (tenantId: string, id: string) => repo(Partner).findOneByOrFail({ id, tenantId }),

@@ -38,4 +38,20 @@ export class AuditService {
       ip: entry.ip ?? null,
     });
   }
+
+  /** Many lines in one write, for one action over many records. */
+  async recordMany(entries: AuditEntry[], manager?: EntityManager): Promise<void> {
+    if (!entries.length) return;
+    if (!manager) markOutside();
+    const target = manager ? manager.getRepository(AuditLog) : this.repo;
+    await target.save(entries.map((entry) => ({
+      tenantId: entry.tenantId ?? null,
+      actorUserId: entry.actorUserId ?? null,
+      action: entry.action,
+      entityType: entry.entityType ?? null,
+      entityId: entry.entityId ?? null,
+      details: entry.details ?? null,
+      ip: entry.ip ?? null,
+    })));
+  }
 }

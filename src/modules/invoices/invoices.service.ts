@@ -186,9 +186,12 @@ export class InvoicesService {
         ...(dto.extras ?? []).map((x) => ({ shipmentId: null, text: x.text, quantity: x.quantity ?? 1, unitPrice: x.unitPrice }))]
         .map((l) => ({ ...l, amount: Math.round(l.quantity * Math.round(l.unitPrice * 100)) / 100 }));
       if (!lines.length) throw InvoiceErrors.empty();
-      for (const { d, charge } of deliveries.filter((x) => x.charge !== undefined)) {
-        await m.query('UPDATE shipments SET charge = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2', [user.tenantId, d.id, charge]);
-        await this.audit.record({ tenantId: user.tenantId, actorUserId: user.userId, action: 'trip.priced', entityType: 'shipment', entityId: d.id, details: { charge, before: { charge: d.charge } } }, m);
+      // Prices set on the invoice go back on the deliveries: one write for all of them, and one for the audit lines.
+      const priced = deliveries.filter((x) => x.charge !== undefined);
+      if (priced.length) {
+        await m.query('UPDATE shipments s SET charge = x.charge, updated_at = now() FROM unnest($2::uuid[], $3::numeric[]) AS x(id, charge) WHERE s.tenant_id = $1 AND s.id = x.id',
+          [user.tenantId, priced.map(({ d }) => d.id), priced.map(({ charge }) => charge)]);
+        await this.audit.recordMany(priced.map(({ d, charge }) => ({ tenantId: user.tenantId, actorUserId: user.userId, action: 'trip.priced', entityType: 'shipment', entityId: d.id, details: { charge, before: { charge: d.charge } } })), m);
       }
       const saved = await m.save(m.create(SalesInvoice, {
         tenantId: user.tenantId, number: await this.sequences.next(user.tenantId, 'INV', m), branchId, customerPartnerId: customer.id,

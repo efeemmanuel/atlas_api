@@ -62,7 +62,7 @@ describe('Customer updates (real database)', () => {
     traffic = new TrafficService(config);
     arrivals = new ArrivalsService(db, traffic);
     tracking = new TrackingService(db);
-    updates = new DeliveryUpdatesService(db, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any, traffic);
+    updates = new DeliveryUpdatesService(db, { email: say('email'), sms: say('sms'), whatsapp: say('whatsapp') } as any, { record: async () => null, recordMany: async () => null } as any, config, { add: async (_: string, p: { id: string }) => void later.push(p.id) } as any, traffic);
   });
   beforeEach(async () => {
     env = { WEB_APP_URL: 'https://atlas.example.com' };
