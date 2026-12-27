@@ -15,6 +15,9 @@ import { PasswordResetToken } from '../auth/entities/password-reset-token.entity
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
+import { KnownDevice } from '../auth/entities/known-device.entity';
+import { SignInCode } from '../auth/entities/sign-in-code.entity';
+import { SecondStepService } from '../auth/second-step.service';
 import { JwtStrategy } from '../auth/jwt.strategy';
 import { passwordMark } from '../auth/tries';
 import { BillingAccount } from '../billing/billing.entity';
@@ -55,7 +58,7 @@ describe('Platform admin', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, BillingAccount]);
+    db = await openTestDb('atlas_test_platform', [PlatformAdmin, PlatformRole, PlatformSession, Plan, TenantSetup, Tenant, User, RefreshToken, KnownDevice, SignInCode, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, BillingAccount]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => ({ BCRYPT_ROUNDS: 4, NODE_ENV: 'test', WEB_APP_URL: 'http://web' } as any)[k], getOrThrow: () => 'secret-for-tests' } as any;
     const jwt = new JwtService({ secret: 'secret-for-tests', signOptions: { expiresIn: '15m' } });
@@ -64,7 +67,7 @@ describe('Platform admin', () => {
     settings = new SettingsService(r(OrganisationSettings), r(Tenant), db, audit);
     access = new AccessService(r(Role), r(RoleAssignment), r(User), r(Branch), r(Tenant), audit, r(PlatformAdmin));
     branches = new BranchesService(r(Branch), settings, audit);
-    tenantAuth = new AuthService(r(User), r(Tenant), r(RefreshToken), r(PasswordResetToken), db, jwt, audit, config, mail, r(PlatformAdmin));
+    tenantAuth = new AuthService(r(User), r(Tenant), r(RefreshToken), r(PasswordResetToken), db, jwt, audit, config, mail, r(PlatformAdmin), new SecondStepService(db, mail, { tell: async () => undefined } as any, audit, config));
     employees = new EmployeesService(r(User), r(Invitation), r(Tenant), db, tenantAuth, settings, audit, config, access, mail);
     auth = new PlatformAuthService(r(PlatformAdmin), r(PlatformSession), jwt, config, audit);
     catalog = new PlatformCatalogService(r(Plan), db, audit);
@@ -293,20 +296,20 @@ describe('Platform admin', () => {
 
   it('a new password ends every older sign-in at once', async () => {
     const t = await bringIn();
-    const { user } = await join(t.email);
+    const { user, device } = await join(t.email);
     const old = await carries({ sub: user.id, tid: t.id });
     await expect(strategy.validate({ headers: {} } as any, old)).resolves.toBeDefined();
-    await tenantAuth.changePassword({ email: t.email, currentPassword: 'Lagos2026secure', newPassword: 'Kano2026strong' });
+    await tenantAuth.changePassword({ email: t.email, currentPassword: 'Lagos2026secure', newPassword: 'Kano2026strong', device });
     await expect(strategy.validate({ headers: {} } as any, old)).rejects.toThrow();
   });
 
   it('sign-in help: unlock, a reset link by email, resend and cancel invitations', async () => {
     const t = await bringIn();
-    const { user } = await join(t.email);
+    const { user, device } = await join(t.email);
     await db.getRepository(User).update(user.id, { lockedUntil: new Date(Date.now() + 600_000) });
     expect((await tenants.people(t.id, { page: 1, limit: 25 })).data).toMatchObject([{ locked: true, isOwner: true, roles: 'Administrator' }]);
     await tenants.unlock(efe, t.id, user.id);
-    await expect(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' })).resolves.toBeDefined();
+    await expect(tenantAuth.login({ email: t.email, password: 'Lagos2026secure', device })).resolves.toBeDefined();
 
     expect(await tenants.sendPasswordReset(efe, t.id, user.id)).toEqual({ emailSent: true });
     // The page it opens wears the look of the business.

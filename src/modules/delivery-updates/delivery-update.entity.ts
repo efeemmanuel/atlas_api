@@ -1,10 +1,11 @@
 /**
- * tracking_links: the customer's own page for one shipment. It only shows, never changes anything, so the token is kept
- * as it is: every message carries the same address.
+ * tracking_links: the customer's own page for one shipment. It only shows, never changes anything, so every message
+ * carries the same address.
  * customer_messages: what a customer was told about a shipment, or why it didn't go. Each moment is told once by each way;
  * where it is on the road can be told every so many minutes, and a person may send again by hand.
  */
 import { Column, Entity, Index } from 'typeorm';
+import { locked } from '../../common/link-key';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import type { UpdatesBy } from '../partners/entities/partner.entity';
 import type { UpdateMoment } from '../settings/entities/organisation-settings.entity';
@@ -19,12 +20,19 @@ export class TrackingLink extends TenantBaseEntity {
   shipmentId: string;
 
   @Index({ unique: true })
-  @Column({ length: 43 })
+  @Column({ name: 'token_hash', length: 64 })
+  tokenHash: string;
+
+  /** The key in the address, locked in the table (common/link-key.ts). */
+  @Column({ name: 'token_locked', type: 'varchar', length: 160, transformer: locked })
   token: string;
 
   /** The same page for whoever paid or waits with the receiver: no delivery code, and nothing to answer. Made when somebody shares it. */
   @Index({ unique: true })
-  @Column({ name: 'share_token', type: 'varchar', length: 43, nullable: true })
+  @Column({ name: 'share_hash', type: 'varchar', length: 64, nullable: true })
+  shareHash: string | null;
+
+  @Column({ name: 'share_locked', type: 'varchar', length: 160, nullable: true, transformer: locked })
   shareToken: string | null;
 
   /** Nobody hears any more every so many minutes where this one is: the customer or the office stopped it. */

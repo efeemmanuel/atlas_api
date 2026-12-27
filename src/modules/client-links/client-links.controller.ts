@@ -1,12 +1,12 @@
 /**
  * A client's own page (under /api/v1).
- *   POST   /client-pages/:partnerId            their page of today, open for 48 hours  shipments.manage, and seeing prices and phones: the page shows both
+ *   POST   /client-pages/:partnerId            their page of today, open for 24 hours  shipments.manage, and seeing prices and phones: the page shows both
  *   POST   /client-pages/:partnerId/renew      other addresses; the old ones and every sign-in stop
  *   DELETE /client-pages/:partnerId            cut off
  *   GET    /delivery-requests                  what clients sent and nobody answered  shipments.view
  *   POST   /delivery-requests/accept           makes the deliveries                   shipments.manage
  *   POST   /delivery-requests/:id/refuse       with a reason the client reads         shipments.manage
- *   GET    /client-page/:token                 no sign-in for 48 hours; after that { signIn: true }. Rate-limited, like all below
+ *   GET    /client-page/:token                 no sign-in for 24 hours; after that { signIn: true }. Rate-limited, like all below
  *   POST   /client-page/:token/code            their phone number; a code goes to their email or phone
  *   POST   /client-page/:token/enter           the code: a session, sent back in x-client-session (several joined by a dot)
  *   DELETE /client-page/:token/session         sign out

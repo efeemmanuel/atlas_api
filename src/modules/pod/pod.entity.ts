@@ -7,6 +7,7 @@
  * Custody records are the handovers (loading confirmed, delivered, corrections): never edited or deleted.
  */
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { locked } from '../../common/link-key';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import { quantity } from '../../common/numbers';
 
@@ -61,11 +62,25 @@ export class DeliveryLink {
   createdAt: Date;
 }
 
-/** Whoever has the address sees what this rider carries, so it can be renewed. */
+/**
+ * It opens on one phone: the one where the rider said it is theirs (`phone_hash`). Another one asks (`ask_…`), and the office lets it in, in place of the first.
+ * A new address forgets the phone.
+ */
 @Entity('rider_pages')
 export class RiderPage extends TenantBaseEntity {
   @Index({ unique: true }) @Column({ name: 'driver_id', type: 'uuid' }) driverId: string;
-  @Index({ unique: true }) @Column({ length: 43 }) token: string;
+  @Index({ unique: true }) @Column({ name: 'token_hash', length: 64 }) tokenHash: string;
+  /** The key in the address, locked in the table (common/link-key.ts). */
+  @Column({ name: 'token_locked', type: 'varchar', length: 160, transformer: locked }) token: string;
+
+  @Column({ name: 'phone_hash', type: 'varchar', length: 64, nullable: true }) phoneHash: string | null;
+  /** "Chrome on Android". */
+  @Column({ name: 'phone_name', type: 'varchar', length: 60, nullable: true }) phoneName: string | null;
+  @Column({ name: 'phone_since', type: 'timestamptz', nullable: true }) phoneSince: Date | null;
+
+  @Column({ name: 'ask_hash', type: 'varchar', length: 64, nullable: true }) askHash: string | null;
+  @Column({ name: 'ask_name', type: 'varchar', length: 60, nullable: true }) askName: string | null;
+  @Column({ name: 'asked_at', type: 'timestamptz', nullable: true }) askedAt: Date | null;
 }
 
 export interface CustodyLine {

@@ -1,10 +1,11 @@
 /**
  * client_links: a client's own page (/s/<token>), one per client. This address always asks who they are: their phone number, then a code. `closed_at`: the business cut them off.
- * client_days: the address that goes out in a message. It opens that day without signing in for 48 hours, and asks who they are after that.
+ * client_days: the address that goes out in a message. It opens that day without signing in for 24 hours, and asks who they are after that.
  * client_sessions: a phone or computer that signed in with the code.
  * delivery_requests: a delivery the client typed there. It is only a wish until the office accepts it; then it becomes a delivery (shipment_id).
  */
 import { Column, Entity, Index } from 'typeorm';
+import { locked } from '../../common/link-key';
 import { TenantBaseEntity } from '../../common/entities/base.entity';
 import type { RequestDto } from './client-links.dto';
 
@@ -15,7 +16,11 @@ export class ClientLink extends TenantBaseEntity {
   partnerId: string;
 
   @Index({ unique: true })
-  @Column({ length: 43 })
+  @Column({ name: 'token_hash', length: 64 })
+  tokenHash: string;
+
+  /** The key in the address, locked in the table (common/link-key.ts). */
+  @Column({ name: 'token_locked', type: 'varchar', length: 160, transformer: locked })
   token: string;
 
   /** Cut off by the business: no address of theirs opens until somebody there gives them the page again. */
@@ -54,10 +59,14 @@ export class ClientDay extends TenantBaseEntity {
   day: string;
 
   @Index({ unique: true })
-  @Column({ length: 43 })
+  @Column({ name: 'token_hash', length: 64 })
+  tokenHash: string;
+
+  /** The key in the address, locked in the table (common/link-key.ts). */
+  @Column({ name: 'token_locked', type: 'varchar', length: 160, transformer: locked })
   token: string;
 
-  /** 48 hours after it was made. */
+  /** 24 hours after it was made. */
   @Column({ name: 'open_until', type: 'timestamptz' })
   openUntil: Date;
 }

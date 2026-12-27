@@ -20,10 +20,11 @@
  * confirmLoading, failed and receive may come later, from a phone that had no network (`ref`, `ago`): sent twice they count once, and a code
  * that turns out wrong then doesn't undo a delivery that happened. It counts as one without the code, which needs a photo and is told.
  */
+import { linkColumns, linkHash } from '../../common/link-key';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { randomBytes, timingSafeEqual } from 'crypto';
 import { DataSource, EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
 import { JobsService } from '../../common/jobs/jobs.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -59,7 +60,7 @@ const LOADING_OPEN = [S.ASSIGNED, S.READY, S.DISPATCHED];
 const ENDED = [S.DELIVERED, S.RETURNED, S.CANCELLED];
 const RECEIVING_OPEN = [S.DISPATCHED, S.IN_TRANSIT];
 
-const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const sha256 = linkHash;
 
 const WRONG_LATER = 'the code was typed without network and is wrong';
 /** On their own page a rider agrees once, not for every delivery. */
@@ -68,10 +69,16 @@ const whoAgrees = (link: DeliveryLink) => ({ tenantId: link.tenantId, linkId: li
 /** A rider's page: always the same address, until somebody renews it. */
 export async function riderPage(db: DataSource, tenantId: string, driverId: string): Promise<RiderPage> {
   const pages = db.getRepository(RiderPage);
-  await pages.createQueryBuilder().insert().values({ tenantId, driverId, token: newPageToken() }).orIgnore().execute();
+  await pages.createQueryBuilder().insert().values({ tenantId, driverId, ...linkColumns() }).orIgnore().execute();
+  const page = await pages.findOneByOrFail({ tenantId, driverId });
+  return page.token ? page : newRiderPage(db, tenantId, driverId);
+}
+/** Another address. It forgets the phone, so the next one can say it is theirs. */
+export async function newRiderPage(db: DataSource, tenantId: string, driverId: string): Promise<RiderPage> {
+  const pages = db.getRepository(RiderPage);
+  await pages.update({ tenantId, driverId }, { ...linkColumns(), phoneHash: null, phoneName: null, phoneSince: null, askHash: null, askName: null, askedAt: null });
   return pages.findOneByOrFail({ tenantId, driverId });
 }
-export const newPageToken = () => randomBytes(24).toString('base64url');
 
 @Injectable()
 export class PodService {
@@ -493,7 +500,7 @@ export class PodService {
   /** A delivery on a rider's page has a link of its own from the first time it is used, for as long as it is theirs and not finished. */
   private async fromPage(manager: EntityManager, page: string, shipmentId: string, token: string) {
     const [x] = await manager.query(
-      `SELECT p.id, p.tenant_id AS "tenantId", s.status FROM rider_pages p JOIN shipments s ON s.tenant_id = p.tenant_id AND s.driver_id = p.driver_id AND s.id::text = $2 WHERE p.token = $1`, [page, shipmentId]);
+      `SELECT p.id, p.tenant_id AS "tenantId", s.status FROM rider_pages p JOIN shipments s ON s.tenant_id = p.tenant_id AND s.driver_id = p.driver_id AND s.id::text = $2 WHERE p.token_hash = $1`, [linkHash(page), shipmentId]);
     if (!x) throw PodErrors.linkInvalid();
     if (ENDED.includes(x.status)) return;
     const hours = (await this.settings.getOperational(x.tenantId)).deliveryLinkHours;

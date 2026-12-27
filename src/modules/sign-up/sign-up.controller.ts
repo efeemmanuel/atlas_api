@@ -43,7 +43,7 @@ export class SignUpController {
   @Public() @Throttle({ default: { limit: 10, ttl: 60_000 } }) @Post(':id/confirm') @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'The code makes the business and signs its owner in, or answers { waiting: true }' })
   confirm(@Id() id: string, @Body() dto: ConfirmSignUpDto, @Ip() ip: string) {
-    return this.signUps.confirm(id, dto.code, ip);
+    return this.signUps.confirm(id, dto.code, ip, dto.deviceName);
   }
 }
 

@@ -106,4 +106,7 @@ export class AcceptInvitationDto {
   @ApiProperty({ example: 'Lagos2026secure', description: PASSWORD_MESSAGE })
   @IsString() @Matches(PASSWORD_RULE, { message: PASSWORD_MESSAGE })
   password: string;
+
+  @ApiPropertyOptional({ example: 'Chrome on Android', description: 'Added by the web app' }) @IsOptional() @IsString() @MaxLength(60)
+  deviceName?: string;
 }

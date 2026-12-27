@@ -107,7 +107,7 @@ describe('Deliveries (real database)', () => {
     const s = await make({ driverId: musa, vehicleId: bike });
     await make();
     expect((await day()).counts).toMatchObject({ all: 2, untold: 1 });
-    await repo(TrackingLink).save({ tenantId: T, shipmentId: s.id, token: 'x', toldAt: new Date() });
+    await repo(TrackingLink).save({ tenantId: T, shipmentId: s.id, token: 'x', tokenHash: 'x', toldAt: new Date() });
     expect((await day()).counts).toMatchObject({ untold: 0 });
   });
 

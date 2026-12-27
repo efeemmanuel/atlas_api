@@ -7,10 +7,12 @@
  */
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 
@@ -31,6 +33,14 @@ export const AuthErrors = {
     new ForbiddenException({ code: 'ACCOUNT_NOT_ACTIVATED', message: 'Open the invitation in your email first and choose a password.' }),
 
   tenantSuspended: () => new ForbiddenException({ code: 'TENANT_SUSPENDED', message: 'This business is on hold. Contact Atlas.' }),
+
+  // The second step. The page goes by the code, so these names stay.
+  codeByEmail: (to: string) => new ForbiddenException({ code: 'CODE_BY_EMAIL', message: `We sent a 6-digit code to ${to}. Look in your spam folder too.` }),
+  codeFromApp: () => new ForbiddenException({ code: 'CODE_FROM_APP', message: 'Type the code your authenticator app shows for Atlas.' }),
+  codeWrong: () => new BadRequestException({ code: 'CODE_WRONG', message: 'That code is wrong or too old. Check it, or get a new one.' }),
+  codeTooOften: () => new HttpException({ code: 'CODE_TOO_OFTEN', message: 'We sent several codes already. Wait an hour, or use the last one.' }, HttpStatus.TOO_MANY_REQUESTS),
+  codeNotSent: () => new ServiceUnavailableException({ code: 'CODE_NOT_SENT', message: 'We could not send your code. Try again in a few minutes, or contact Atlas.' }),
+  appIsOn: () => new ConflictException({ code: 'APP_IS_ON', message: 'You already use an authenticator app. Take it off first.' }),
 
   refreshTokenInvalid: () =>
     new UnauthorizedException({ code: 'REFRESH_TOKEN_INVALID', message: 'You were signed out. Sign in again.' }),

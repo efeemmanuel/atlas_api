@@ -21,6 +21,10 @@ export class RefreshToken extends TenantBaseEntity {
   @Column({ name: 'token_hash', length: 64 })
   tokenHash: string;
 
+  /** Which phone or computer (known_devices). */
+  @Column({ name: 'device_id', type: 'uuid', nullable: true })
+  deviceId: string | null;
+
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt: Date;
 

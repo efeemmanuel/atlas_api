@@ -211,7 +211,7 @@ export class PlatformTenantsService {
     const params: unknown[] = [tenantId, q.q ? like(q.q) : null];
     const from = `FROM users u WHERE u.tenant_id = $1 AND ($2::text IS NULL OR u.full_name ILIKE $2 OR u.email ILIKE $2)`;
     const data = await this.db.query(
-      `SELECT u.id, u.full_name AS "fullName", u.email, u.status, u.is_owner AS "isOwner", u.last_login_at AS "lastLoginAt", coalesce(u.locked_until > now(), false) AS locked,
+      `SELECT u.id, u.full_name AS "fullName", u.email, u.status, u.is_owner AS "isOwner", u.last_login_at AS "lastLoginAt", coalesce(u.locked_until > now(), false) AS locked, u.app_on_at IS NOT NULL AS app,
               coalesce((SELECT string_agg(DISTINCT r.name, ', ') FROM role_assignments a JOIN roles r ON r.id = a.role_id WHERE a.tenant_id = u.tenant_id AND a.user_id = u.id), '') AS roles
          ${from} ORDER BY u.is_owner DESC, u.full_name, u.id LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`,
       params,
@@ -235,6 +235,13 @@ export class PlatformTenantsService {
     await this.db.getRepository(User).update({ id: person.id, tenantId }, { lockedUntil: null, failedLoginCount: 0 });
     await this.audit.record({ tenantId, actorUserId: user.userId, action: 'platform.person_unlocked', entityType: 'user', entityId: person.id, details: { name: person.fullName } });
     return { message: `${person.fullName} can sign in again.` };
+  }
+
+  /** They lost the phone with their authenticator app. */
+  async appOff(user: AuthUser, tenantId: string, personId: string) {
+    const person = await this.person(tenantId, personId);
+    await this.auth.appOffFor(person, user.userId);
+    return { message: `${person.fullName} gets codes by email again.` };
   }
 
   resendInvitation(user: AuthUser, tenantId: string, id: string) {

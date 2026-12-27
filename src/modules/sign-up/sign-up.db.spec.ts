@@ -9,6 +9,9 @@ import { openTestDb } from '../../common/testing/test-db';
 import { AccessService } from '../access/access.service';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
 import { Role } from '../access/entities/role.entity';
+import { KnownDevice } from '../auth/entities/known-device.entity';
+import { SignInCode } from '../auth/entities/sign-in-code.entity';
+import { SecondStepService } from '../auth/second-step.service';
 import { AuthService } from '../auth/auth.service';
 import { PasswordResetToken } from '../auth/entities/password-reset-token.entity';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
@@ -50,14 +53,14 @@ describe('Self sign-up', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_sign_up', [SignUp, SignUpSettings, PlatformAdmin, PlatformRole, Plan, TenantSetup, Tenant, User, RefreshToken, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, Consent, ConsentText, BillingAccount, MessageTemplate]);
+    db = await openTestDb('atlas_test_sign_up', [SignUp, SignUpSettings, PlatformAdmin, PlatformRole, Plan, TenantSetup, Tenant, User, RefreshToken, KnownDevice, SignInCode, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, Consent, ConsentText, BillingAccount, MessageTemplate]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => env[k], getOrThrow: () => 'secret-for-tests' } as any;
     const mail = { email: async (_t: string, to: string, subject: string, html: string) => (mailWorks && mails.push({ to, subject, html }), { sent: mailWorks }), emailLater: async (_t: string, to: string, subject: string, html: string) => mails.push({ to, subject, html }) } as any;
     const audit = new AuditService(r(AuditLog));
     settings = new SettingsService(r(OrganisationSettings), r(Tenant), db, audit);
     access = new AccessService(r(Role), r(RoleAssignment), r(User), r(Branch), r(Tenant), audit, r(PlatformAdmin));
-    auth = new AuthService(r(User), r(Tenant), r(RefreshToken), r(PasswordResetToken), db, new JwtService({ secret: 'secret-for-tests' }), audit, config, mail, r(PlatformAdmin));
+    auth = new AuthService(r(User), r(Tenant), r(RefreshToken), r(PasswordResetToken), db, new JwtService({ secret: 'secret-for-tests' }), audit, config, mail, r(PlatformAdmin), new SecondStepService(db, mail, { tell: async () => undefined } as any, audit, config));
     const tenants = new PlatformTenantsService(db, settings, new BranchesService(r(Branch), settings, audit), access, auth, {} as any, audit);
     const billing = { settings: async () => ({ trialDays: 14, timezone: 'Africa/Lagos' }), today: async () => todayIn('Africa/Lagos') } as any;
     signUps = new SignUpService(db, config, auth, tenants, settings, billing, mail, { tell: async (_t: string, ids: string[], w: { title: string }) => void told.push({ ids, title: w.title }) } as any, audit);
@@ -88,7 +91,7 @@ describe('Self sign-up', () => {
     expect(await db.getRepository(RoleAssignment).findBy({ tenantId: t })).toEqual([expect.objectContaining({ userId: mine.user.id })]);
     expect(await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: t })).toMatchObject({ planId: null, limits: { maxQuestions: 50 }, trialEndsOn: addDays(todayIn('Africa/Lagos'), 14) });
     expect(await count(SignUp)).toBe(0);
-    expect((await auth.login({ email: amaka.email, password: amaka.password })).user.id).toBe(mine.user.id);
+    expect((await auth.login({ email: amaka.email, password: amaka.password, device: mine.device })).user.id).toBe(mine.user.id);
     expect(told).toEqual([{ ids: [efe.userId], title: 'Adebayo Dispatch joined' }]); // not Bola, who only looks
   });
 
@@ -166,7 +169,7 @@ describe('Self sign-up', () => {
     const t = await signUps.approve(efe, s.id);
     expect(mails.at(-1)).toMatchObject({ to: amaka.email, subject: 'Adebayo Dispatch is ready on Atlas' });
     expect(await db.getRepository(TenantSetup).findOneByOrFail({ tenantId: t.id })).toMatchObject({ planId: plan.id, limits: {} });
-    expect(await auth.login({ email: amaka.email, password: amaka.password })).toHaveProperty('accessToken');
+    expect(await code(auth.login({ email: amaka.email, password: amaka.password }))).toBe('CODE_BY_EMAIL');
     expect(await code(signUps.approve(efe, s.id))).toBe('SIGN_UP_NOT_WAITING');
 
     const two = await signUps.start({ ...amaka, email: 'tunde@x.example.com' });

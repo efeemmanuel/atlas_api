@@ -155,6 +155,13 @@ export class EmployeesService {
     return employee;
   }
 
+  /** Their code comes by email again. The person hears it. */
+  async appOff(user: AuthUser, id: string): Promise<User> {
+    const employee = await this.get(user.tenantId, id);
+    await this.auth.appOffFor(employee, user.userId);
+    return Object.assign(employee, { appOnAt: null });
+  }
+
   // ============================================================= invitations
 
   async invite(user: AuthUser, dto: InviteEmployeeDto & { access?: InvitationAccess }): Promise<InvitationSent> {
@@ -299,7 +306,7 @@ export class EmployeesService {
       entityId: invitation.id,
       ip,
     });
-    return this.auth.completeSignIn(user, ip);
+    return this.auth.completeSignIn(user, ip, dto.deviceName);
   }
 
   // ================================================================= helpers
