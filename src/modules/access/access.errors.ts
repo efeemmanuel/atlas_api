@@ -35,6 +35,8 @@ export const AccessErrors = {
   beyondYou: (key: string) =>
     new ForbiddenException({ code: 'BEYOND_YOU', message: `You can't give "${findPermission(key)?.name ?? key}" because you don't have it yourself.` }),
 
+  beyondYourBranches: (role: string) =>
+    new ForbiddenException({ code: 'BEYOND_YOUR_BRANCHES', message: `You can't give ${role} for branches you don't cover yourself.` }),
   notToYourself: (role: string) =>
     new ForbiddenException({ code: 'NOT_YOURSELF', message: `${role} can do more than you can, so someone else has to give it to you.` }),
 

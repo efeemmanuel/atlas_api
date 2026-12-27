@@ -178,16 +178,37 @@ describe('AccessService', () => {
   });
 
   it('private details and file downloads are only handed out by those who have them, and nobody gives themselves more', async () => {
-    const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['employees.view', 'roles.manage', 'private.contacts'] });
+    const clerk = await service.createRole(ada, { name: 'Role clerk', permissions: ['employees.view', 'roles.manage', 'private.contacts', 'shipments.view'] });
     await service.assign(ada, 'u-tunde', { roleId: clerk.id, scopeType: ScopeType.TENANT });
     await expectError(service.createRole(tunde, { name: 'Peek', permissions: ['shipments.view', 'private.prices'] }), 'BEYOND_YOU');
     await expectError(service.createRole(tunde, { name: 'Taker', permissions: ['shipments.view', 'lists.export'] }), 'BEYOND_YOU');
     const plain = await service.createRole(tunde, { name: 'Reader', permissions: ['shipments.view', 'private.contacts'] });
     await expectError(service.updateRole(tunde, plain.id, { permissions: ['shipments.view', 'private.contacts', 'private.prices'] }), 'BEYOND_YOU');
-    await expectError(service.assign(tunde, 'u-tunde', { roleId: plain.id, scopeType: ScopeType.TENANT }), 'NOT_YOURSELF');
+    const top = roles.rows.find((r) => r.tenantId === T && r.isSystem)!;
+    await expectError(service.assign(tunde, 'u-tunde', { roleId: top.id, scopeType: ScopeType.TENANT }), 'NOT_YOURSELF');
     // What a role already holds stays when somebody without it changes the rest.
     const seller = await service.createRole(ada, { name: 'Seller', permissions: ['shipments.view', 'private.prices'] });
-    expect((await service.updateRole(tunde, seller.id, { permissions: ['shipments.view', 'shipments.manage', 'private.prices'] })).permissions).toContain('private.prices');
+    expect((await service.updateRole(tunde, seller.id, { permissions: ['shipments.view', 'employees.view', 'private.prices'] })).permissions).toContain('private.prices');
+    // Nor anything else they lack.
+    await expectError(service.updateRole(tunde, seller.id, { permissions: ['shipments.view', 'shipments.manage', 'private.prices'] }), 'BEYOND_YOU');
+  });
+
+  it('a manager of one branch cannot make themselves or anybody bigger than they are', async () => {
+    users.rows.push({ id: 'u-femi', tenantId: T, fullName: 'Femi Adeyemi', isOwner: false, status: UserStatus.ACTIVE });
+    const boss = await service.createRole(ada, { name: 'Branch boss', permissions: ['employees.view', 'roles.manage', 'shipments.view'] });
+    const mine = (await service.assign(ada, 'u-tunde', { roleId: boss.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] })) as { id: string };
+    // 1. widening their own reach to the whole business
+    await expectError(service.updateAssignment(tunde, 'u-tunde', mine.id, { scopeType: ScopeType.TENANT }), 'BEYOND_YOUR_BRANCHES');
+    // 2. adding to a role they hold something they don't have (here: creating staff)
+    await expectError(service.updateRole(tunde, boss.id, { permissions: ['employees.view', 'roles.manage', 'shipments.view', 'employees.manage'] }), 'BEYOND_YOU');
+    // ...or what they have in one branch only, to a role that may reach everywhere
+    await expectError(service.updateRole(tunde, boss.id, { permissions: ['employees.view', 'roles.manage'] }).then(() => service.updateRole(tunde, boss.id, { permissions: ['employees.view', 'roles.manage', 'shipments.view'] })), 'BEYOND_YOU');
+    // 3. making a colleague Administrator, or giving a role for the whole business
+    const admin = roles.rows.find((r) => r.tenantId === T && r.isSystem)!;
+    await expectError(service.assign(tunde, 'u-femi', { roleId: admin.id, scopeType: ScopeType.TENANT }), 'BEYOND_YOU');
+    await expectError(service.assign(tunde, 'u-femi', { roleId: boss.id, scopeType: ScopeType.TENANT }), 'BEYOND_YOUR_BRANCHES');
+    // What they do cover still works.
+    await service.assign(tunde, 'u-femi', { roleId: boss.id, scopeType: ScopeType.BRANCHES, branchIds: ['b-lag'] });
   });
 
   it('says which private details a person may see, and in which branches', async () => {
