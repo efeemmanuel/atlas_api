@@ -160,6 +160,8 @@ export class VehiclesService {
     const vehicle = await this.get(tenantId, id, scope);
     if (vehicle.status === VehicleStatus.RETIRED) throw VehicleErrors.retired(vehicle.registrationNumber);
     const { from, left, name } = await this.vehicles.manager.transaction(async (m) => {
+      // Rider before vehicle, the same order as everywhere else (a delivery ending frees the rider, then the vehicle): never a deadlock between them.
+      if (dto.driverId) await m.query('SELECT 1 FROM drivers WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [dto.driverId, tenantId]);
       const now = await m.findOne(Vehicle, { where: { id, tenantId }, lock: { mode: 'pessimistic_write' } });
       const from = now!.assignedDriverId;
       if (from === dto.driverId) return { from, left: null, name: null };

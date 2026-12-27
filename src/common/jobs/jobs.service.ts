@@ -9,6 +9,7 @@
  * A job may run more than once (a server can stop just before it notes that it finished), so a handler must cope with that.
  * `run.interrupted` says the last try never reported back.
  */
+import { markOutside } from '../database/retry';
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
@@ -64,6 +65,7 @@ export class JobsService implements OnApplicationBootstrap, BeforeApplicationShu
 
   /** False when the same work (the same key) is already waiting or running. */
   async add(kind: string, payload: Record<string, unknown>, o: AddOptions = {}): Promise<boolean> {
+    if (!o.manager) markOutside();
     const added: unknown[] = await (o.manager ?? this.db.manager).query(
       `INSERT INTO background_jobs (kind, payload, tenant_id, key, run_at) VALUES ($1, $2, $3, $4, now() + $5::float8 * interval '1 second')
        ON CONFLICT (key) WHERE key IS NOT NULL AND status <> 'failed' DO NOTHING RETURNING id`,

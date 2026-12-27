@@ -5,6 +5,7 @@
  * entry is saved (or rolled back) together with the change it describes.
  */
 import { Injectable } from '@nestjs/common';
+import { markOutside } from '../database/retry';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { AuditLog } from './audit-log.entity';
@@ -24,6 +25,7 @@ export class AuditService {
   constructor(@InjectRepository(AuditLog) private readonly repo: Repository<AuditLog>) {}
 
   async record(entry: AuditEntry, manager?: EntityManager): Promise<void> {
+    if (!manager) markOutside();
     const target = manager ? manager.getRepository(AuditLog) : this.repo;
     // save() handles the jsonb "details" column cleanly (insert()'s typing is too strict for jsonb).
     await target.save({

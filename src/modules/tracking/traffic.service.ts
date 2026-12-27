@@ -3,6 +3,7 @@
  * so everybody shares one daily number of questions. Null means no answer: whoever asked works with a guess.
  */
 import { Injectable, Logger } from '@nestjs/common';
+import { markOutside } from '../../common/database/retry';
 import { ConfigService } from '@nestjs/config';
 
 /** TomTom gives 2,500 answers a day for free; a few are left for tests. */
@@ -43,7 +44,7 @@ export class TrafficService {
     const key = this.take();
     if (!key) return null;
     try {
-      const res = await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${at}.json?${new URLSearchParams({ key })}`, { signal: AbortSignal.timeout(5_000) });
+      const res = (markOutside(), await fetch(`https://api.tomtom.com/search/2/reverseGeocode/${at}.json?${new URLSearchParams({ key })}`, { signal: AbortSignal.timeout(5_000) }));
       if (!res.ok) return null;
       const a = (await res.json()).addresses?.[0]?.address;
       const name = [...new Set([a?.municipalitySubdivision, a?.municipality].filter(Boolean))].join(', ') || null;
@@ -63,7 +64,7 @@ export class TrafficService {
     const later: Record<string, string> = leaveAt && leaveAt.getTime() > Date.now() + 60_000 ? { departAt: leaveAt.toISOString().replace(/\.\d+Z$/, 'Z') } : {};
     const url = `https://api.tomtom.com/routing/1/calculateRoute/${places.map((p) => p.map((x) => Number(x.toFixed(6))).join(',')).join(':')}/json?${new URLSearchParams({ key, traffic: 'true', travelMode: mode, ...later })}`;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const res = (markOutside(), await fetch(url, { signal: AbortSignal.timeout(10_000) }));
       // 400: no road between these places. Only this question has the problem.
       if (res.status === 400) return null;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

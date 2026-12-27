@@ -1,4 +1,5 @@
 /** One request to a provider (plain fetch, no SDKs), and a harmless one that only proves the key works. */
+import { markOutside } from '../../common/database/retry';
 import { IntegrationErrors, ProviderBusy } from './integrations.errors';
 import { IntegrationKind } from './integration.entity';
 import type { ResolvedIntegration } from './integrations.service';
@@ -28,6 +29,7 @@ export async function call(provider: string, url: string, init: RequestInit, ms 
 async function once(provider: string, url: string, init: RequestInit, ms: number): Promise<any> {
   let res: Response;
   try {
+    markOutside();
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
   } catch (e) {
     const cause = (e as { cause?: { code?: string } }).cause;
