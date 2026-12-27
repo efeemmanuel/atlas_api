@@ -1,5 +1,6 @@
 /** DriversModule: drivers and bulk import (Module 9). */
 import { Module } from '@nestjs/common';
+import { AssignmentsService } from '../vehicles/assignments.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BulkModule } from '../../common/bulk/bulk.module';
 import { SequencesModule } from '../../common/sequences/sequences.module';
@@ -17,7 +18,7 @@ import { Driver } from './entities/driver.entity';
   imports: [TypeOrmModule.forFeature([Driver, Branch]), AccessModule, BranchesModule, SettingsModule, SequencesModule, BulkModule],
   // Bulk first, so /drivers/bulk/... isn't read as /drivers/:id.
   controllers: [BulkDriversController, DriversController],
-  providers: [DriversService, BulkDriversService],
+  providers: [AssignmentsService, DriversService, BulkDriversService],
   // Shipments will use assertAssignable().
   exports: [DriversService],
 })

@@ -1,5 +1,6 @@
 /** VehiclesModule: vehicles, documents, maintenance and bulk import (Module 10). */
 import { Module } from '@nestjs/common';
+import { AssignmentsService } from './assignments.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BulkModule } from '../../common/bulk/bulk.module';
 import { SequencesModule } from '../../common/sequences/sequences.module';
@@ -25,7 +26,7 @@ import { VehiclesService } from './vehicles.service';
   ],
   // Bulk first, so /vehicles/bulk/... isn't read as /vehicles/:id.
   controllers: [BulkVehiclesController, VehiclesController],
-  providers: [VehiclesService, MaintenanceService, BulkVehiclesService],
+  providers: [AssignmentsService, VehiclesService, MaintenanceService, BulkVehiclesService],
   // Shipments will use assertAssignable().
   exports: [VehiclesService],
 })

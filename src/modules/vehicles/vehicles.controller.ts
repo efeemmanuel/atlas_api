@@ -29,7 +29,6 @@
 import { IsOptional, IsUUID } from 'class-validator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiOperation, ApiPropertyOptional, ApiTags, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
-import { DataSource } from 'typeorm';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AccessService } from '../access/access.service';
 import { RequirePermission } from '../access/require-permission.decorator';
@@ -50,8 +49,7 @@ import {
   UpdateVehicleDto,
 } from './dto/vehicle.dto';
 import { MaintenanceService } from './maintenance.service';
-import { withAssigned } from './assigned';
-import { withNow } from './on-the-road';
+import { AssignmentsService } from './assignments.service';
 import { VehiclesService } from './vehicles.service';
 
 const VIEW = 'fleet.view';
@@ -72,18 +70,17 @@ export class VehiclesController {
     private readonly vehicles: VehiclesService,
     private readonly maintenance: MaintenanceService,
     private readonly access: AccessService,
-    private readonly db: DataSource,
+    private readonly assignments: AssignmentsService,
   ) {}
 
   /** With the driver it is assigned to and whoever it is given out to, as far as this person may see. */
   private async assigned<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    const may = await this.access.getAccess(user.tenantId, user.userId);
-    return withAssigned(this.db, user.tenantId, 'vehicle', rows, may);
+    return this.assignments.assigned(user, 'vehicle', rows);
   }
 
   /** And with who is out right now. */
   private async now<T extends { id: string }>(user: AuthUser, rows: T[]) {
-    return withNow(this.db, user.tenantId, 'vehicle', await this.assigned(user, rows), await this.access.getAccess(user.tenantId, user.userId));
+    return this.assignments.now(user, 'vehicle', rows);
   }
 
   private scope(user: AuthUser, permission: string) {
