@@ -3,7 +3,7 @@
  *
  * 1. Reads "Authorization: Bearer <token>" and verifies it with JWT_ACCESS_SECRET.
  * 2. Re-checks that the user is still active and the business not suspended,
- *    so a deactivated user is locked out at once, not when the token expires.
+ *    so a deactivated user is locked out at once, not when the token expires. The same after a new password (`pw`).
  * 3. Puts { userId, tenantId, email } on request.user (read it with @CurrentUser()).
  *
  * A platform admin's token names no business. The one they entered comes in the x-atlas-tenant header,
@@ -22,6 +22,7 @@ import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
 import { platformAccess } from '../platform/platform-access';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
+import { passwordMark } from './tries';
 
 /** The business a platform admin is working in. */
 export const TENANT_HEADER = 'x-atlas-tenant';
@@ -42,12 +43,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean }): Promise<AuthUser> {
-    if (payload.platform) return this.platformAdmin(payload.sub, req.headers[TENANT_HEADER]);
+  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean; pw?: string }): Promise<AuthUser> {
+    if (payload.platform) return this.platformAdmin(payload, req.headers[TENANT_HEADER]);
 
     const user = await this.users.findOne({ where: { id: payload.sub } });
     // The tenant in the token must match the user's real tenant.
-    if (!user || user.status !== UserStatus.ACTIVE || user.tenantId !== payload.tid) throw new UnauthorizedException();
+    if (!user || user.status !== UserStatus.ACTIVE || user.tenantId !== payload.tid || payload.pw !== passwordMark(user.passwordHash)) throw new UnauthorizedException();
 
     const tenant = await this.tenants.findOne({ where: { id: user.tenantId } });
     if (!tenant || tenant.status !== TenantStatus.ACTIVE) throw new UnauthorizedException();
@@ -55,9 +56,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     return { userId: user.id, tenantId: user.tenantId, email: user.email };
   }
 
-  private async platformAdmin(id: string, picked: unknown): Promise<AuthUser> {
+  private async platformAdmin({ sub: id, pw }: { sub: string; pw?: string }, picked: unknown): Promise<AuthUser> {
     const found = await platformAccess(this.admins.manager, id);
-    if (!found) throw new UnauthorizedException();
+    const own = await this.admins.findOne({ where: { id }, select: { id: true, passwordHash: true } });
+    if (!found || !own || pw !== passwordMark(own.passwordHash)) throw new UnauthorizedException();
     let tenantId = '';
     if (picked) {
       // A suspended business can still be entered: that is when it often needs looking at.

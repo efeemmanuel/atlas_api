@@ -31,6 +31,14 @@ class FakeRepo<T> {
   create(data: object) { return Object.assign(new this.cls() as object, this.defaults, data); }
   async save(row: any) { if (!row.id) { row.id = `id-${++seq}`; this.rows.push(row); } return row; }
   async findOne({ where }: any) { return this.rows.find((r) => matches(r, where)) ?? null; }
+  /** The one SQL line there is: taking a try (tries.ts). What it does with many at once is in platform.db.spec.ts. */
+  async query(_sql: string, [id, most, minutes]: [string, number, number]) {
+    const r = this.rows.find((x) => x.id === id && !(x.lockedUntil > new Date()));
+    if (!r) return [[], 0];
+    const last = r.failedLoginCount + 1 >= most;
+    Object.assign(r, { failedLoginCount: last ? 0 : r.failedLoginCount + 1, lockedUntil: last ? new Date(Date.now() + minutes * 60_000) : null });
+    return [[{ n: r.failedLoginCount }], 1];
+  }
   async exists({ where }: any) { return this.rows.some((r) => matches(r, where)); }
   async update(criteria: any, changes: object) {
     const hits = this.rows.filter((r) => matches(r, typeof criteria === 'string' ? { id: criteria } : criteria));

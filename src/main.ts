@@ -12,11 +12,12 @@
  */
 import { ClassSerializerInterceptor, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NestFactory, Reflector } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { PrivateDetailsInterceptor } from './modules/access/private-details.interceptor';
 import type { NextFunction, Request, Response } from 'express';
+import { BadValueFilter } from './common/bad-value.filter';
 import { requestCache } from './common/request-cache';
 import { AppModule } from './app.module';
 
@@ -51,6 +52,8 @@ async function bootstrap() {
     }),
   );
   app.useGlobalInterceptors(app.get(PrivateDetailsInterceptor), new ClassSerializerInterceptor(app.get(Reflector)));
+
+  app.useGlobalFilters(new BadValueFilter(app.get(HttpAdapterHost).httpAdapter));
 
   // Swagger docs (not exposed in production).
   if (!live) {

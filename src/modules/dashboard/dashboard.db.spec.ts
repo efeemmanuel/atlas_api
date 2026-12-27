@@ -18,6 +18,9 @@ import { Partner } from '../partners/entities/partner.entity';
 import { Driver } from '../drivers/entities/driver.entity';
 import { Shipment } from '../shipments/shipment.entity';
 import { ServiceSchedule, Vehicle, VehicleDocument, VehicleDocumentType } from '../vehicles/entities/vehicle.entity';
+import { CASH_ENTITIES, CashHandover } from '../cash/cash.entity';
+import { ROAD_ENTITIES, RoadEvent } from '../road/road.entity';
+import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
 import { DashboardService } from './dashboard.service';
 import { ReportName, ReportsService } from './reports.service';
 
@@ -34,7 +37,7 @@ describe('Dashboard and reports (real database)', () => {
   let musa: Driver;
 
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_dashboard', [Branch, Partner, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, Alert, AuditLog, Tenant, User, Invitation, PlatformAdmin, PlatformRole]);
+    db = await openTestDb('atlas_test_dashboard', [Branch, Partner, Shipment, Driver, Vehicle, VehicleDocument, VehicleDocumentType, ServiceSchedule, Alert, AuditLog, Tenant, User, Invitation, PlatformAdmin, PlatformRole, OrganisationSettings, ...CASH_ENTITIES, ...ROAD_ENTITIES]);
     dashboard = new DashboardService(db);
     reports = new ReportsService(db, dashboard);
 
@@ -98,6 +101,31 @@ describe('Dashboard and reports (real database)', () => {
     expect((await start(N, 'shipments.manage')).map((x: any) => x.key)).toEqual(['delivery']); // only what they may do
     expect(await start(N, 'partners.manage')).toBeNull();
     expect(await start(T, ...all)).toBeNull(); // has deliveries
+  });
+
+  it('says what needs somebody this minute: late, on the road and missing cash, only for whoever may see it', async () => {
+    const N = '00000000-0000-4000-8000-0000000000aa', C = '00000000-0000-4000-8000-0000000000c1';
+    const at = (branches: 'all' | string[], cash: 'all' | string[] | null, extra = {}) => dashboard.get(N, ADA, branches, extra, () => false, cash).then((d: any) => d.needs);
+    expect(await at('all', 'all')).toEqual({ late: 0, sos: 0, road: 0, missing: 0 });
+    await db.getRepository(Shipment).update({ number: 'SHP-00005' }, { expectedDeliveryTo: daysAgo(2).toISOString().slice(0, 10), createdAt: daysAgo(3) } as any);
+    const late = await db.getRepository(Shipment).findOneByOrFail({ number: 'SHP-00005' });
+    const road = (kind: string, extra = {}) => db.getRepository(RoadEvent).save({ tenantId: N, shipmentId: late.id, kind, startedAt: new Date(), ...extra } as any);
+    await road('sos'); await road('no_code'); await road('stopped', { handledAt: new Date() }); await road('visit', { place: 'Shop' });
+    await db.getRepository(CashHandover).save({ tenantId: N, number: 'CSH-1', branchId: LAG, currency: 'NGN', status: 'confirmed', expected: 5000, counted: 3000, countedBy: ADA, short: 2000 } as any);
+    expect(await at('all', 'all')).toEqual({ late: 1, sos: 1, road: 1, missing: 2000 });
+    expect(await at('all', null)).toEqual({ late: 1, sos: 1, road: 1, missing: null });
+    expect(await at([ABJ], 'all', { branchId: ABJ })).toEqual({ late: 0, sos: 0, road: 0, missing: 0 });
+    expect((await dashboard.get(C, ADA, 'all', {}, () => false, 'all') as any).needs).toEqual({ late: 0, sos: 0, road: 0, missing: 0 }); // another business
+  });
+
+  it('a delivery just after midnight counts for the day it is in the business', async () => {
+    const Z = '00000000-0000-4000-8000-0000000000c2', b = await db.getRepository(Branch).save({ tenantId: Z, code: 'LAG', name: 'Lagos', address: {} as any });
+    await db.getRepository(OrganisationSettings).save({ tenantId: Z, country: 'NG', currency: 'NGN', dateFormat: 'DD/MM/YYYY', tradingName: 'Eko Riders', timezone: 'Africa/Lagos' } as any);
+    await db.getRepository(Shipment).save({ tenantId: Z, number: 'SHP-1', branchId: b.id, status: 'delivered', deliveredAt: new Date('2026-12-10T23:30:00Z'), onTime: true } as any);
+    const d = async (day: string) => (await dashboard.get(Z, ADA, 'all', { from: day, to: day }) as any).shipments.deliveredInPeriod;
+    expect([await d('2026-12-10'), await d('2026-12-11')]).toEqual([0, 1]);
+    expect((await dashboard.trends(Z, 'all', { from: '2026-12-10', to: '2026-12-11' })).rows.map((r) => r.delivered)).toEqual([0, 1]);
+    expect((await reports.build(Z, 'all', ReportName.DELIVERIES, { from: '2026-12-11', to: '2026-12-11' })).rows).toHaveLength(1);
   });
 
   it('on-time rate and the fleet card', async () => {

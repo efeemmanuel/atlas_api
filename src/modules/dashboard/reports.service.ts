@@ -10,7 +10,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { writeCsv, writeXlsx } from '../../common/bulk/spreadsheet';
 import { BranchScope } from '../access/access.service';
-import { DashboardQuery, DashboardService } from './dashboard.service';
+import { DashboardQuery, DashboardService, ZONE } from './dashboard.service';
 
 export enum ReportName {
   ON_TIME = 'on-time',
@@ -47,13 +47,13 @@ export class ReportsService {
     }
 
     const rows = await this.dataSource.query(
-        `SELECT to_char(coalesce(s.delivered_at, s.updated_at)::date, 'YYYY-MM-DD') AS day, b.name AS branch,
+        `SELECT to_char((coalesce(s.delivered_at, s.updated_at) AT TIME ZONE ${ZONE})::date, 'YYYY-MM-DD') AS day, b.name AS branch,
                 count(*) FILTER (WHERE s.status = 'delivered')::int AS delivered,
                 count(*) FILTER (WHERE s.status = 'delivery_failed')::int AS failed,
                 count(*) FILTER (WHERE s.status = 'delivered' AND s.on_time = false)::int AS late
            FROM shipments s JOIN branches b ON b.id = s.branch_id
           WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND s.status IN ('delivered','delivery_failed')
-            AND coalesce(s.delivered_at, s.updated_at)::date BETWEEN $3 AND $4
+            AND (coalesce(s.delivered_at, s.updated_at) AT TIME ZONE ${ZONE})::date BETWEEN $3 AND $4
           GROUP BY 1, b.name ORDER BY 1, b.name`,
         [tenantId, branches, period.from, period.to],
       );

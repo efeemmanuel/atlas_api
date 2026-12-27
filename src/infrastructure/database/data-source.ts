@@ -15,6 +15,7 @@ export default new DataSource({
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+  ssl: process.env.DB_SSL === 'true' && { rejectUnauthorized: true, ...(process.env.DB_SSL_CA && { ca: process.env.DB_SSL_CA.replace(/\\n/g, '\n') }) },
   entities: ['src/**/*.entity.ts'],
   migrations: ['src/infrastructure/database/migrations/*.ts'],
 });

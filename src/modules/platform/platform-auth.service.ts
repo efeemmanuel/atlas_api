@@ -11,9 +11,9 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
-import { ArrayContains, ILike, IsNull, LessThan, Repository } from 'typeorm';
+import { ArrayContains, ILike, IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
-import { LOCK_MINUTES, MAX_FAILED_LOGINS } from '../auth/auth.service';
+import { LOCK_MINUTES, passwordMark, takeTry } from '../auth/tries';
 import { PlatformLoginDto, PlatformSetUpDto } from './dto/platform.dto';
 import { PlatformAdmin } from './entities/platform-admin.entity';
 import { PlatformRole } from './entities/platform-role.entity';
@@ -41,7 +41,7 @@ export class PlatformAuthService {
 
   /** Tokens, or { setUp } the first time. */
   async login(dto: PlatformLoginDto, ip?: string) {
-    const admin = await this.checkPassword(dto.email, dto.password, ip);
+    const admin = await this.checkPassword(dto.email, dto.password, !!dto.code, ip);
 
     if (!admin.totpConfirmedAt) {
       let secret = admin.totpSecret && unseal(admin.totpSecret, this.key());
@@ -60,7 +60,7 @@ export class PlatformAuthService {
 
   /** First sign-in: proves the authenticator app works and replaces the temporary password. */
   async setUp(dto: PlatformSetUpDto, ip?: string) {
-    const admin = await this.checkPassword(dto.email, dto.password, ip);
+    const admin = await this.checkPassword(dto.email, dto.password, true, ip);
     if (admin.totpConfirmedAt || !admin.totpSecret) throw PlatformErrors.alreadySetUp();
     if (dto.newPassword === dto.password) throw PlatformErrors.samePassword();
     await this.checkCode(admin, dto.code, ip);
@@ -159,7 +159,7 @@ export class PlatformAuthService {
 
   // ================================================================= helpers
 
-  private async checkPassword(email: string, password: string, ip?: string): Promise<PlatformAdmin> {
+  private async checkPassword(email: string, password: string, codeGiven: boolean, ip?: string): Promise<PlatformAdmin & { lastTry: boolean }> {
     const admin = await this.admins.findOne({
       where: { email },
       select: ['id', 'email', 'fullName', 'passwordHash', 'totpSecret', 'totpConfirmedAt', 'totpLastStep', 'active', 'failedLoginCount', 'lockedUntil'],
@@ -169,29 +169,27 @@ export class PlatformAuthService {
       await bcrypt.compare(password, await this.dummyHash); // as slow as a wrong password
       throw PlatformErrors.invalidCredentials();
     }
-    if (admin.lockedUntil && admin.lockedUntil > new Date()) throw PlatformErrors.locked(Math.ceil((admin.lockedUntil.getTime() - Date.now()) / 60_000));
+    const tried = await takeTry(this.admins, 'platform_admins', admin.id);
+    if (!tried) throw PlatformErrors.locked(Math.max(1, Math.ceil(((admin.lockedUntil?.getTime() ?? Date.now() + LOCK_MINUTES * 60_000) - Date.now()) / 60_000)));
     if (!(await bcrypt.compare(password, admin.passwordHash))) {
-      await this.failed(admin, 'password', ip);
+      await this.failed(admin, tried.locked, 'password', ip);
       throw PlatformErrors.invalidCredentials();
     }
-    return admin;
+    // The code still has to come, on the same try. Nothing is given back once it is locked.
+    if (!codeGiven) await this.admins.update({ id: admin.id, failedLoginCount: MoreThan(0) }, { failedLoginCount: () => 'failed_login_count - 1' });
+    return Object.assign(admin, { lastTry: tried.locked });
   }
 
-  private async checkCode(admin: PlatformAdmin, code: string, ip?: string) {
+  private async checkCode(admin: PlatformAdmin & { lastTry: boolean }, code: string, ip?: string) {
     const step = matchTotp(unseal(admin.totpSecret!, this.key()), code, admin.totpLastStep);
     // The WHERE makes a code single-use even if it is sent twice at once.
     const used = step !== null && (await this.admins.update({ id: admin.id, totpLastStep: LessThan(step) }, { totpLastStep: step })).affected;
     if (used) return;
-    await this.failed(admin, 'code', ip);
+    await this.failed(admin, admin.lastTry, 'code', ip);
     throw PlatformErrors.codeWrong();
   }
 
-  /** Counted in the database, so many guesses at once can't slip past the limit. */
-  private async failed(admin: PlatformAdmin, what: 'password' | 'code', ip?: string) {
-    await this.admins.increment({ id: admin.id }, 'failedLoginCount', 1);
-    const { failedLoginCount } = await this.admins.findOneByOrFail({ id: admin.id });
-    const lock = failedLoginCount >= MAX_FAILED_LOGINS;
-    if (lock) await this.admins.update(admin.id, { failedLoginCount: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) });
+  private async failed(admin: PlatformAdmin, lock: boolean, what: 'password' | 'code', ip?: string) {
     await this.record(admin.id, lock ? 'platform.locked' : 'platform.login_failed', ip, { wrong: what });
   }
 
@@ -205,7 +203,8 @@ export class PlatformAuthService {
   private async issue(adminId: string, expiresAt: Date) {
     const refreshToken = randomBytes(48).toString('base64url');
     await this.sessions.save(this.sessions.create({ adminId, tokenHash: sha256(refreshToken), expiresAt }));
-    return { accessToken: await this.jwt.signAsync({ sub: adminId, platform: true }), refreshToken, tokenType: 'Bearer' as const };
+    const { passwordHash } = await this.admins.findOneOrFail({ where: { id: adminId }, select: { id: true, passwordHash: true } });
+    return { accessToken: await this.jwt.signAsync({ sub: adminId, platform: true, pw: passwordMark(passwordHash) }), refreshToken, tokenType: 'Bearer' as const };
   }
 
   async signOutEverywhere(adminId: string) {

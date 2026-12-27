@@ -16,6 +16,7 @@ import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { User } from '../auth/entities/user.entity';
 import { JwtStrategy } from '../auth/jwt.strategy';
+import { passwordMark } from '../auth/tries';
 import { BillingAccount } from '../billing/billing.entity';
 import { BranchesService } from '../branches/branches.service';
 import { Branch } from '../branches/entities/branch.entity';
@@ -86,6 +87,12 @@ describe('Platform admin', () => {
   const tokenIn = (html: string) => decodeURIComponent(/token=([^"&]+)/.exec(html)![1]);
   const join = (email: string) => employees.acceptInvitation({ token: tokenIn(emails.filter((e) => e.to === email).at(-1)!.html), password: 'Lagos2026secure' });
 
+  /** What a sign-in carries, for somebody of a business or the Atlas team. */
+  const carries = async (x: { sub: string; tid?: string; platform?: boolean }) => {
+    const [who] = await db.query(`SELECT password_hash AS p FROM ${x.platform ? 'platform_admins' : 'users'} WHERE id = $1`, [x.sub]);
+    return { ...x, pw: passwordMark(who?.p ?? '') };
+  };
+
   it('starts a business with ready-made roles', async () => {
     const t = await bringIn();
     expect((await db.getRepository(Role).find({ where: { tenantId: t.id }, order: { name: 'ASC' } })).map((x) => x.name)).toEqual(['Accounts', 'Administrator', 'Dispatcher', 'Internal control']);
@@ -127,6 +134,12 @@ describe('Platform admin', () => {
     it('locks after five wrong codes, even with many at once', async () => {
       await Promise.allSettled(Array.from({ length: 5 }, () => auth.login({ email, password: 'Abuja2026strong', code: '000000' })));
       expect(await code(auth.login({ email, password: 'Abuja2026strong', code: now() }))).toBe('TOO_MANY_ATTEMPTS');
+    });
+
+    it('the first step alone, without a code, uses up no try', async () => {
+      await db.getRepository(PlatformAdmin).update({ email }, { failedLoginCount: 3, lockedUntil: null, totpLastStep: 0 });
+      for (let i = 0; i < 4; i++) expect(await code(auth.login({ email, password: 'Abuja2026strong' }))).toBe('CODE_REQUIRED');
+      expect(await auth.login({ email, password: 'Abuja2026strong', code: now() })).toHaveProperty('accessToken');
     });
 
     it('a reset on the server gives a fresh start', async () => {
@@ -226,13 +239,13 @@ describe('Platform admin', () => {
   it('suspending locks people out at once, a platform admin can still go in, and reactivating restores it', async () => {
     const t = await bringIn();
     const { user } = await join(t.email);
-    const asUser = () => strategy.validate({ headers: {} } as any, { sub: user.id, tid: t.id });
+    const asUser = async () => strategy.validate({ headers: {} } as any, await carries({ sub: user.id, tid: t.id }));
     await expect(asUser()).resolves.toMatchObject({ tenantId: t.id });
     await tenants.suspend(efe, t.id, 'Two months unpaid');
     await expect(asUser()).rejects.toThrow();
     expect(await code(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' }))).toBe('TENANT_SUSPENDED');
     expect(await code(tenants.suspend(efe, t.id, 'again'))).toBe('ALREADY_SUSPENDED');
-    await expect(strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, { sub: efe.userId, platform: true })).resolves.toMatchObject({ tenantId: t.id, platform: true });
+    await expect(strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, await carries({ sub: efe.userId, platform: true }))).resolves.toMatchObject({ tenantId: t.id, platform: true });
     expect(await tenants.reactivate(efe, t.id)).toMatchObject({ state: 'active', suspendedReason: null });
     await expect(asUser()).resolves.toBeDefined();
   });
@@ -243,12 +256,12 @@ describe('Platform admin', () => {
     expect((await access.getAccess(t.id, efe.userId)).get('employees.manage')).toBe('all');
     // A business user can't pick another business with the header.
     const other = await bringIn();
-    expect(await strategy.validate({ headers: { 'x-atlas-tenant': other.id } } as any, { sub: user.id, tid: t.id })).toMatchObject({ tenantId: t.id });
-    await expect(strategy.validate({ headers: { 'x-atlas-tenant': "x' OR 1=1" } } as any, { sub: efe.userId, platform: true })).rejects.toThrow();
+    expect(await strategy.validate({ headers: { 'x-atlas-tenant': other.id } } as any, await carries({ sub: user.id, tid: t.id }))).toMatchObject({ tenantId: t.id });
+    await expect(strategy.validate({ headers: { 'x-atlas-tenant': "x' OR 1=1" } } as any, await carries({ sub: efe.userId, platform: true }))).rejects.toThrow();
     // Someone who isn't a platform admin can't claim to be one, and a switched-off admin is out at once.
     await expect(strategy.validate({ headers: {} } as any, { sub: user.id, platform: true })).rejects.toThrow();
     await db.getRepository(PlatformAdmin).update(efe.userId, { active: false });
-    await expect(strategy.validate({ headers: {} } as any, { sub: efe.userId, platform: true })).rejects.toThrow();
+    await expect(strategy.validate({ headers: {} } as any, await carries({ sub: efe.userId, platform: true }))).rejects.toThrow();
     expect((await access.getAccess(t.id, efe.userId)).size).toBe(0);
     await db.getRepository(PlatformAdmin).update(efe.userId, { active: true });
 
@@ -260,7 +273,31 @@ describe('Platform admin', () => {
     await expect(guard(true, { userId: user.id, tenantId: t.id, email: '' })).rejects.toThrow(ForbiddenException);
     await expect(guard(false, efe)).rejects.toThrow(ForbiddenException);
     await expect(guard(true, efe)).resolves.toBe(true);
-    await expect(guard(false, await strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, { sub: efe.userId, platform: true }))).resolves.toBe(true);
+    await expect(guard(false, await strategy.validate({ headers: { 'x-atlas-tenant': t.id } } as any, await carries({ sub: efe.userId, platform: true })))).resolves.toBe(true);
+  });
+
+  it('many wrong passwords at the same moment: five are looked at, then it is locked', async () => {
+    const t = await bringIn();
+    await join(t.email);
+    const all = await Promise.all(Array.from({ length: 30 }, (_, i) => code(tenantAuth.login({ email: t.email, password: `Wrong2026pass${i}` }))));
+    expect(all.filter((c) => c === 'INVALID_CREDENTIALS')).toHaveLength(5);
+    expect(await code(tenantAuth.login({ email: t.email, password: 'Lagos2026secure' }))).toBe('TOO_MANY_ATTEMPTS');
+  });
+
+  it('a renewal works once, also when it is used many times at the same moment', async () => {
+    const t = await bringIn();
+    const { refreshToken } = await join(t.email);
+    const all = await Promise.allSettled(Array.from({ length: 6 }, () => tenantAuth.refresh(refreshToken)));
+    expect(all.filter((x) => x.status === 'fulfilled').length).toBeLessThanOrEqual(1);
+  });
+
+  it('a new password ends every older sign-in at once', async () => {
+    const t = await bringIn();
+    const { user } = await join(t.email);
+    const old = await carries({ sub: user.id, tid: t.id });
+    await expect(strategy.validate({ headers: {} } as any, old)).resolves.toBeDefined();
+    await tenantAuth.changePassword({ email: t.email, currentPassword: 'Lagos2026secure', newPassword: 'Kano2026strong' });
+    await expect(strategy.validate({ headers: {} } as any, old)).rejects.toThrow();
   });
 
   it('sign-in help: unlock, a reset link by email, resend and cancel invitations', async () => {
