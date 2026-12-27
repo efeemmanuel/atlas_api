@@ -160,6 +160,7 @@ describe('Deliveries (real database)', () => {
       await shipments.deliver(user, b.id, {}).catch(() => null);
     }
     expect(await free(musa, Driver)).toBe('available');
+    await db.query('UPDATE vehicles SET assigned_driver_id = NULL, assigned_at = NULL');
   });
 
   it('gives a vehicle to one driver to keep, and moves them only when asked', async () => {
