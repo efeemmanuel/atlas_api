@@ -47,6 +47,18 @@ export class SecondStepService {
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * May this phone or computer sign in while the account is locked? Only one they used before that would be asked no code anyway
+   * (remembered, or the person needs none), so a lock never opens the way to guessing codes.
+   */
+  async passesLock(user: { id: string; tenantId: string }, device?: string): Promise<boolean> {
+    if (!device) return false;
+    const known = await this.db.getRepository(KnownDevice).findOneBy({ keyHash: sha256(device), userId: user.id });
+    if (!known) return false;
+    if (known.trustedUntil && known.trustedUntil > new Date()) return true;
+    return !(await this.app(user.id)).on && !(await this.needed(user));
+  }
+
   async needed(user: { id: string; tenantId: string }): Promise<boolean> {
     const [x] = await this.db.query(
       `SELECT coalesce((SELECT (settings->>'codeForAll')::boolean FROM organisation_settings WHERE tenant_id = $1), false) OR EXISTS (

@@ -12,8 +12,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
-import { createHash, randomBytes } from 'crypto';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { PlatformAdmin } from '../platform/entities/platform-admin.entity';
@@ -63,7 +63,7 @@ export class AuthService {
 
   // ------------------------------------------------------------------- login
   async login(dto: LoginDto, ip?: string) {
-    const { user, giveBack } = await this.checkCredentials(dto.email, dto.password, ip);
+    const { user, giveBack } = await this.checkCredentials(dto.email, dto.password, ip, dto.device);
 
     // Added with a temporary password: must set their own before using the app.
     if (user.mustChangePassword) throw AuthErrors.passwordChangeRequired();
@@ -98,7 +98,7 @@ export class AuthService {
    * Shared by login and change-password: email + password check with lockout,
    * then status checks. Returns the user, or throws the right error.
    */
-  private async checkCredentials(email: string, password: string, ip?: string): Promise<{ user: User; giveBack: () => Promise<unknown> }> {
+  private async checkCredentials(email: string, password: string, ip?: string, device?: string): Promise<{ user: User; giveBack: () => Promise<unknown> }> {
     const user = await this.users.findOne({ where: { email } });
 
     if (!user) {
@@ -110,6 +110,17 @@ export class AuthService {
     }
 
     const tried = await takeTry(this.users, 'users', user.id);
+    // Locked by somebody guessing? Their own phone or computer still gets in (second-step.service.ts passesLock): a stranger who
+    // only knows the email can't keep them out. Wrong passwords from there still fail; its key is 32 random bytes kept on that device.
+    if (!tried && (await this.step.passesLock(user, device))) {
+      if (!(await bcrypt.compare(password, user.passwordHash))) {
+        await this.audit.record({ tenantId: user.tenantId, actorUserId: user.id, action: 'auth.login_failed', details: { from: 'known_device' }, ip });
+        throw AuthErrors.invalidCredentials();
+      }
+      if (user.status === UserStatus.DEACTIVATED) throw AuthErrors.accountDeactivated();
+      if (user.status === UserStatus.INVITED) throw AuthErrors.accountNotActivated();
+      return { user, giveBack: async () => undefined };
+    }
     if (!tried) throw AuthErrors.accountLocked(Math.max(1, Math.ceil(((user.lockedUntil?.getTime() ?? Date.now() + LOCK_MINUTES * 60_000) - Date.now()) / 60_000)));
 
     if (!(await bcrypt.compare(password, user.passwordHash))) {
@@ -159,10 +170,14 @@ export class AuthService {
     await this.requireActiveTenant(user.tenantId);
 
     // "revokedAt IS NULL" lets only one of several calls at the same moment use it.
-    const used = await this.refreshTokens.update({ id: stored.id, revokedAt: IsNull() }, { revokedAt: new Date() });
-    if (!used.affected) throw AuthErrors.refreshTokenInvalid();
+    // In one transaction: nobody sees the old one gone before the new one is there (the access tokens check that the sign-in still has one).
+    const tokens = await this.dataSource.transaction(async (m) => {
+      const used = await m.getRepository(RefreshToken).update({ id: stored.id, revokedAt: IsNull() }, { revokedAt: new Date() });
+      if (!used.affected) throw AuthErrors.refreshTokenInvalid();
+      return this.issueTokens(user, stored.deviceId, stored.signIn ?? undefined, m);
+    });
     if (stored.deviceId) await this.step.seen(stored.deviceId);
-    return this.issueTokens(user, stored.deviceId);
+    return tokens;
   }
 
   // ------------------------------------------------------------------ logout
@@ -171,7 +186,8 @@ export class AuthService {
     const stored = await this.refreshTokens.findOne({ where: { tokenHash: sha256(refreshToken) } });
     // Only revoke the caller's own token; ignore anyone else's.
     if (stored && stored.userId === userId && !stored.revokedAt) {
-      await this.refreshTokens.update(stored.id, { revokedAt: new Date() });
+      // The whole sign-in ends, so the access token in hand stops working too (jwt.strategy.ts).
+      await this.refreshTokens.update(stored.signIn ? { signIn: stored.signIn, revokedAt: IsNull() } : { id: stored.id }, { revokedAt: new Date() });
       await this.audit.record({ tenantId: stored.tenantId, actorUserId: userId, action: 'auth.logout', ip });
     }
     return { message: 'Signed out.' };
@@ -293,13 +309,16 @@ export class AuthService {
   }
 
   /** Short-lived JWT + a random refresh token (only its hash is stored). */
-  private async issueTokens(user: User, deviceId: string | null): Promise<AuthTokens> {
-    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email, pw: passwordMark(user.passwordHash), ...(deviceId && { did: deviceId }) });
+  /** `signIn` stays the same through every refresh of one sign-in; the access token carries it as `sid`. */
+  private async issueTokens(user: User, deviceId: string | null, signIn: string = randomUUID(), m?: EntityManager): Promise<AuthTokens> {
+    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email, pw: passwordMark(user.passwordHash), sid: signIn, ...(deviceId && { did: deviceId }) });
     const refreshToken = randomBytes(48).toString('base64url');
     const days = Number(this.config.get('JWT_REFRESH_EXPIRES_DAYS') ?? 7);
+    const repo = m ? m.getRepository(RefreshToken) : this.refreshTokens;
 
-    await this.refreshTokens.save(
-      this.refreshTokens.create({
+    await repo.save(
+      repo.create({
+        signIn,
         tenantId: user.tenantId,
         userId: user.id,
         deviceId,

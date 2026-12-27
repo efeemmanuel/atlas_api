@@ -216,4 +216,42 @@ describe('The second step at sign-in', () => {
     expect(told).toEqual([{ ids: [u.id], title: 'Your authenticator app was taken off', email: true }]);
     expect(await code(auth.login(accounts))).toBe('CODE_BY_EMAIL');
   });
+
+  describe('a lock somebody else caused', () => {
+    const lockOut = async (who: typeof owner) => { for (let i = 0; i < 5; i++) await code(auth.login({ ...who, password: 'Wrong2026pass' })); };
+
+    it('keeps strangers out, but a remembered phone or computer still gets in with the right password', async () => {
+      const { device } = (await enter(owner, { remember: true })) as { device: string };
+      await lockOut(owner);
+      expect(await code(auth.login(owner))).toBe('TOO_MANY_ATTEMPTS');
+      expect(await code(auth.login({ ...owner, device, password: 'Wrong2026pass' }))).toBe('INVALID_CREDENTIALS');
+      expect(await code(auth.login({ ...owner, device }))).toBe('ok');
+    });
+
+    it('a known device that would still be asked a code stays locked, so a lock never opens the way to guessing codes', async () => {
+      const { device } = (await enter(owner)) as { device: string };
+      await lockOut(owner);
+      expect(await code(auth.login({ ...owner, device }))).toBe('TOO_MANY_ATTEMPTS');
+    });
+
+    it('somebody who needs no code gets in from a device they used before', async () => {
+      const { device } = (await auth.login(looker)) as { device: string };
+      await lockOut(looker);
+      expect(await code(auth.login(looker))).toBe('TOO_MANY_ATTEMPTS');
+      expect(await code(auth.login({ ...looker, device }))).toBe('ok');
+    });
+  });
+
+  it('signing out ends the access token at once, also an older one of the same sign-in; a refresh keeps it working', async () => {
+    const first = (await auth.login(looker)) as { accessToken: string; refreshToken: string };
+    const me = await asUser(first.accessToken);
+    const next = await auth.refresh(first.refreshToken);
+    expect((await asUser(first.accessToken)).userId).toBe(me.userId);
+    expect((await asUser(next.accessToken)).userId).toBe(me.userId);
+    const other = (await auth.login(looker)) as { accessToken: string };
+    await auth.logout(me.userId, next.refreshToken);
+    expect(await code(asUser(next.accessToken))).not.toBe('ok');
+    expect(await code(asUser(first.accessToken))).not.toBe('ok');
+    expect(await code(asUser(other.accessToken))).toBe('ok'); // another sign-in of theirs goes on
+  });
 });

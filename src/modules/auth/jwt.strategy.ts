@@ -44,7 +44,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     });
   }
 
-  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean; pw?: string; did?: string }): Promise<AuthUser> {
+  async validate(req: Request, payload: { sub: string; tid?: string; platform?: boolean; pw?: string; did?: string; sid?: string }): Promise<AuthUser> {
     if (payload.platform) return this.platformAdmin(payload, req.headers[TENANT_HEADER]);
 
     const user = await this.users.findOne({ where: { id: payload.sub } });
@@ -53,6 +53,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     // Taken off their list of phones and computers: signed out there at once.
     if (payload.did && !(await this.users.manager.existsBy(KnownDevice, { id: payload.did, userId: user.id }))) throw new UnauthorizedException();
+
+    // Signed out (or caught reusing an old refresh token): the sign-in has no live refresh token left, so this access token ends too.
+    if (payload.sid && !(await this.users.query('SELECT 1 FROM refresh_tokens WHERE sign_in = $1 AND revoked_at IS NULL AND expires_at > now() LIMIT 1', [payload.sid])).length) throw new UnauthorizedException();
 
     const tenant = await this.tenants.findOne({ where: { id: user.tenantId } });
     if (!tenant || tenant.status !== TenantStatus.ACTIVE) throw new UnauthorizedException();
