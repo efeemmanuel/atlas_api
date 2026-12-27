@@ -279,7 +279,11 @@ describe('Proof of delivery (real database)', () => {
     const driverLink = await pod.issueLink(ada, shipment.id, LinkRole.DRIVER);
     const receiverLink = await pod.issueLink(ada, shipment.id, LinkRole.RECEIVER);
     await expectError(pod.confirmLoading(receiverLink.token, {}), 'DRIVER_LINK_ONLY');
+    expect((await pod.open(driverLink.token)).checked).toBe(false);
     await pod.confirmLoading(driverLink.token, { latitude: 6.4541, longitude: 3.3947 });
+    expect((await pod.open(driverLink.token)).checked).toBe(true);
+    // The same rider gets the same link again, so they still counted.
+    expect((await pod.open((await pod.issueLink(ada, shipment.id, LinkRole.DRIVER)).token)).checked).toBe(true);
     const [loading] = (await pod.proof(T, shipment.id)).custody;
     expect(loading).toMatchObject({ kind: 'loading_confirmed', actorType: 'delivery_link', latitude: 6.4541 });
     expect(loading.lines[0].quantity).toBe(4);

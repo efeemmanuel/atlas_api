@@ -208,6 +208,8 @@ export class PodService {
       answer: link.role === LinkRole.DRIVER && !ENDED.includes(shipment.status) && shipment.customerAnswer
         ? { is: shipment.customerAnswer, person: shipment.customerPerson, phone: shipment.customerPersonPhone, note: shipment.customerNote, day: shipment.customerDay, before: shipment.customerBefore } : null,
       lines: shipment.lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, product: l.description, planned: l.quantityPlanned, loaded: l.quantityLoaded })),
+      /** Whoever has this link said already that they took the goods: at the door nobody asks them again. */
+      checked: link.role === LinkRole.DRIVER && await this.custody.existsBy({ ...this.base(link, shipment), kind: CustodyKind.LOADING_CONFIRMED }),
       proof: { required: proofOf(ops) !== 'none', method: proofOf(ops), photo: link.role === LinkRole.DRIVER && !!ops.photoAlways },
       /** Who has the code and can be sent it again: the client, or the receiver. */
       codeWith: toldTo(ops),
