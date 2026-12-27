@@ -64,6 +64,8 @@ import { TrackingModule } from './modules/tracking/tracking.module';
         username: config.get('DB_USERNAME'),
         password: config.get('DB_PASSWORD'),
         database: config.get('DB_NAME'),
+        // Encrypted on the way to the database, and only to the one whose certificate is right.
+        ssl: config.get('DB_SSL') === 'true' && { rejectUnauthorized: true, ...(config.get('DB_SSL_CA') && { ca: String(config.get('DB_SSL_CA')).replace(/\\n/g, '\n') }) },
         autoLoadEntities: true,
         // One slow question must not hold up everybody else: it is stopped, and so is a transaction nobody finishes.
         extra: { max: Number(config.get('DB_POOL') ?? 20), connectionTimeoutMillis: 10_000, statement_timeout: 60_000, idle_in_transaction_session_timeout: 60_000 },

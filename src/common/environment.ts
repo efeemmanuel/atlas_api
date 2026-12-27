@@ -11,6 +11,7 @@ export function checkEnvironment(env: Record<string, unknown>) {
     for (const k of SECRETS) if (value(k).length < SECRET_LENGTH || value(k).includes('change-me')) wrong.push(`${k} must be a random text of at least ${SECRET_LENGTH} characters (openssl rand -hex 32).`);
     for (const [i, a] of SECRETS.entries()) for (const b of SECRETS.slice(i + 1)) if (value(a) && value(a) === value(b)) wrong.push(`${a} and ${b} must differ.`);
     if (value('DB_PASSWORD') === 'change-me') wrong.push('DB_PASSWORD is still the example.');
+    if (!['true', 'private'].includes(value('DB_SSL'))) wrong.push('DB_SSL must be true (encrypted to the database), or private when the database is on the same closed network.');
     if (!value('WEB_APP_URL').startsWith('https://')) wrong.push('WEB_APP_URL must start with https://.');
   }
   // Never the values themselves: this ends up in logs.

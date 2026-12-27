@@ -73,7 +73,7 @@ export class SettingsService {
 
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
     if (dto.currency && dto.currency !== current.currency) await this.assertOneCurrency(user.tenantId, dto.currency);
-    if (dto.timezone && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
+    if (dto.timezone !== undefined && !TIMEZONES.has(dto.timezone)) throw SettingsErrors.invalidTimezone(dto.timezone);
 
     // Drop fields that weren't sent (they can arrive as undefined), so they don't wipe saved values.
     const sent = withoutUndefined(dto);
@@ -86,7 +86,7 @@ export class SettingsService {
       settings: settings ? { ...current.settings, ...withoutUndefined(settings) } : current.settings,
     };
     if (contactPhone !== undefined) {
-      updated.contactPhone = this.normalisePhone(contactPhone, updated.country);
+      updated.contactPhone = this.normalisePhone(contactPhone ?? '', updated.country);
     }
 
     if (settings?.riderPay || settings?.riderPayValue !== undefined) checkRate(updated.settings.riderPay ?? 'none', updated.settings.riderPayValue ?? 0);

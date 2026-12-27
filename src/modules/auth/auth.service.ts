@@ -24,10 +24,9 @@ import { RefreshToken } from './entities/refresh-token.entity';
 import { Tenant, TenantStatus } from './entities/tenant.entity';
 import { User, UserStatus } from './entities/user.entity';
 import { mail } from '../templates/mail';
+import { LOCK_MINUTES, passwordMark, takeTry } from './tries';
 
-// Brute-force protection settings.
-export const MAX_FAILED_LOGINS = 5;
-export const LOCK_MINUTES = 15;
+export { LOCK_MINUTES, MAX_FAILED_LOGINS } from './tries';
 export const RESET_TOKEN_MINUTES = 30;
 
 // Same reply for every forgot-password request, so nobody can probe which emails exist.
@@ -103,13 +102,11 @@ export class AuthService {
       throw AuthErrors.invalidCredentials();
     }
 
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const minutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000);
-      throw AuthErrors.accountLocked(minutes);
-    }
+    const tried = await takeTry(this.users, 'users', user.id);
+    if (!tried) throw AuthErrors.accountLocked(Math.max(1, Math.ceil(((user.lockedUntil?.getTime() ?? Date.now() + LOCK_MINUTES * 60_000) - Date.now()) / 60_000)));
 
     if (!(await bcrypt.compare(password, user.passwordHash))) {
-      await this.recordFailedLogin(user, ip);
+      await this.audit.record({ tenantId: user.tenantId, actorUserId: user.id, action: tried.locked ? 'auth.account_locked' : 'auth.login_failed', details: { failures: tried.failures }, ip });
       throw AuthErrors.invalidCredentials();
     }
 
@@ -148,7 +145,9 @@ export class AuthService {
     if (!user || user.status !== UserStatus.ACTIVE) throw AuthErrors.refreshTokenInvalid();
     await this.requireActiveTenant(user.tenantId);
 
-    await this.refreshTokens.update(stored.id, { revokedAt: new Date() });
+    // "revokedAt IS NULL" lets only one of several calls at the same moment use it.
+    const used = await this.refreshTokens.update({ id: stored.id, revokedAt: IsNull() }, { revokedAt: new Date() });
+    if (!used.affected) throw AuthErrors.refreshTokenInvalid();
     return this.issueTokens(user);
   }
 
@@ -244,7 +243,7 @@ export class AuthService {
 
   /** Short-lived JWT + a random refresh token (only its hash is stored). */
   private async issueTokens(user: User): Promise<AuthTokens> {
-    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email });
+    const accessToken = await this.jwt.signAsync({ sub: user.id, tid: user.tenantId, email: user.email, pw: passwordMark(user.passwordHash) });
     const refreshToken = randomBytes(48).toString('base64url');
     const days = Number(this.config.get('JWT_REFRESH_EXPIRES_DAYS') ?? 7);
 
@@ -262,22 +261,6 @@ export class AuthService {
   /** Signs the user out on every device. Also used when an employee is deactivated. */
   async revokeAllRefreshTokens(userId: string) {
     await this.refreshTokens.update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() });
-  }
-
-  private async recordFailedLogin(user: User, ip?: string) {
-    const failures = user.failedLoginCount + 1;
-    const lock = failures >= MAX_FAILED_LOGINS;
-    await this.users.update(user.id, {
-      failedLoginCount: lock ? 0 : failures,
-      lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : user.lockedUntil,
-    });
-    await this.audit.record({
-      tenantId: user.tenantId,
-      actorUserId: user.id,
-      action: lock ? 'auth.account_locked' : 'auth.login_failed',
-      details: { failures },
-      ip,
-    });
   }
 
   private async requireActiveTenant(tenantId: string): Promise<Tenant> {

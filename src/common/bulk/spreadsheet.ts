@@ -4,6 +4,7 @@
  * lowercased and spaces turned into underscores ("Full Name" -> "full_name").
  */
 import * as ExcelJS from 'exceljs';
+import { assertUnpacksSmall } from './unpacked';
 
 export type SheetRow = Record<string, string>;
 
@@ -64,6 +65,7 @@ export function writeCsv(headers: string[], rows: SheetRow[]): Buffer {
 // --------------------------------------------------------------------- Excel
 
 export async function parseXlsx(buffer: Buffer) {
+  assertUnpacksSmall(buffer);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
   const sheet = workbook.worksheets[0];

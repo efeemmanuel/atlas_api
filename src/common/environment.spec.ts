@@ -1,7 +1,7 @@
 import { checkEnvironment } from './environment';
 
 const good = {
-  NODE_ENV: 'production', DB_HOST: 'db', DB_PORT: '5432', DB_USERNAME: 'atlas', DB_PASSWORD: 'b7Kq', DB_NAME: 'atlas',
+  NODE_ENV: 'production', DB_HOST: 'db', DB_PORT: '5432', DB_USERNAME: 'atlas', DB_PASSWORD: 'b7Kq', DB_NAME: 'atlas', DB_SSL: 'true',
   JWT_ACCESS_SECRET: 'a'.repeat(64), INTEGRATIONS_KEY: 'b'.repeat(64), DELIVERY_CODE_KEY: 'c'.repeat(64), WEB_APP_URL: 'https://atlas.example.com',
 };
 
@@ -19,6 +19,7 @@ describe('Settings check at start', () => {
     [{ DELIVERY_CODE_KEY: '' }, 'DELIVERY_CODE_KEY must be'],
     [{ DELIVERY_CODE_KEY: 'dev' }, 'DELIVERY_CODE_KEY must be'],
     [{ DELIVERY_CODE_KEY: good.INTEGRATIONS_KEY }, 'must differ'],
+    [{ DB_SSL: '' }, 'DB_SSL must be'],
     [{ WEB_APP_URL: 'http://atlas.example.com' }, 'https://'],
   ])('refuses to start live with %j', (change, says) => {
     expect(() => checkEnvironment({ ...good, ...change })).toThrow(says);
