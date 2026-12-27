@@ -11,6 +11,7 @@
  *  - Every change goes to the audit log.
  */
 import { statusCounts } from '../../common/summary/status-counts';
+import { claimUnchanged } from '../../common/unchanged';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, LessThanOrEqual, MoreThanOrEqual, QueryFailedError, Raw, Repository } from 'typeorm';
@@ -157,7 +158,7 @@ export class DriversService {
     return driver;
   }
 
-  async update(user: AuthUser, id: string, dto: UpdateDriverDto, scope: BranchScope = 'all'): Promise<Driver> {
+  async update(user: AuthUser, id: string, { updatedAt, ...dto }: UpdateDriverDto, scope: BranchScope = 'all'): Promise<Driver> {
     const driver = await this.get(user.tenantId, id, scope);
     const changes = withoutUndefined(dto);
 
@@ -169,6 +170,7 @@ export class DriversService {
       changes.emergencyContactPhone = changes.emergencyContactPhone ? ((await this.phone(user.tenantId, changes.emergencyContactPhone)) ?? undefined) : (null as any);
     }
 
+    await claimUnchanged(this.drivers.manager, 'drivers', { id, tenantId: user.tenantId }, updatedAt, driver);
     Object.assign(driver, changes);
     const saved = await this.save(driver);
     await this.record(user, 'driver.updated', id, { fields: Object.keys(changes) });

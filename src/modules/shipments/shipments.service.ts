@@ -15,6 +15,7 @@
  * The rider and vehicle are free after their last delivery. Every status change writes a shipment_events row and an audit entry.
  */
 import { assertInvoiceFits } from '../invoices/deliveries';
+import { claimUnchanged } from '../../common/unchanged';
 import { statusCounts } from '../../common/summary/status-counts';
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -256,10 +257,11 @@ export class ShipmentsService {
   }
 
   /** Until it leaves, everything can still be put right. */
-  async updateDirect(user: AuthUser, id: string, dto: UpdateDeliveryDto, scope: BranchScope = 'all') {
+  async updateDirect(user: AuthUser, id: string, { updatedAt, ...dto }: UpdateDeliveryDto, scope: BranchScope = 'all') {
     const facts = await this.directFacts(user, dto, await this.find(this.shipments.manager, user.tenantId, id, scope));
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
+      await claimUnchanged(manager, 'shipments', { id, tenantId: user.tenantId }, updatedAt, s);
       if (user.hidden?.includes('customers') && s.customerPartnerId === facts.customerPartnerId) Object.assign(facts, { receiverPhone: dto.receiverPhone ? facts.receiverPhone : s.receiverPhone, receiverEmail: dto.receiverEmail ? facts.receiverEmail : s.receiverEmail });
       if (!PLANNING.includes(s.status)) throw ShipmentErrors.notDraft(s.number, s.status);
       // The same line stays the same row, so a count already made of it still fits.
@@ -277,9 +279,10 @@ export class ShipmentsService {
     return this.get(user.tenantId, id);
   }
 
-  async update(user: AuthUser, id: string, dto: UpdateShipmentDto, scope: BranchScope = 'all') {
+  async update(user: AuthUser, id: string, { updatedAt, ...dto }: UpdateShipmentDto, scope: BranchScope = 'all') {
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
+      await claimUnchanged(manager, 'shipments', { id, tenantId: user.tenantId }, updatedAt, s);
       const due = s.expectedDeliveryTo;
       // The day may still change until it leaves; on a route, the route has the day.
       const onlyDay = Object.entries(dto).every(([k, v]) => v === undefined || k === 'expectedDeliveryFrom' || k === 'expectedDeliveryTo') && PLANNING.includes(s.status) && !s.routeId;

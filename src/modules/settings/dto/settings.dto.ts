@@ -4,7 +4,7 @@
  */
 import { ApiPropertyOptional, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsLatitude, IsLongitude, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl } from 'class-validator';
+import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsLatitude, IsLongitude, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl, IsDateString } from 'class-validator';
 import { UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
 import { APPROVAL_CHOICES, ApprovalChoice, TEAM_SIZES, TeamSize } from '../../access/approvals';
 
@@ -117,6 +117,10 @@ class OrganisationFields {
 }
 
 const LOOK = ['brandColor', 'logoUrl'] as const;
-export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {}
+export class UpdateOrganisationDto extends OmitType(OrganisationFields, LOOK) {
+  /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */
+  @ApiPropertyOptional({ description: "The record's updatedAt when the form was opened" }) @IsOptional() @IsDateString()
+  updatedAt?: string;
+}
 /** How the app looks; it has its own permission. */
 export class UpdateAppearanceDto extends PickType(OrganisationFields, LOOK) {}

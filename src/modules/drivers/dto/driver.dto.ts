@@ -53,7 +53,11 @@ export class CreateDriverDto {
 }
 
 /** Same fields as create, all optional. Status and availability have their own routes. */
-export class UpdateDriverDto extends PartialType(CreateDriverDto) {}
+export class UpdateDriverDto extends PartialType(CreateDriverDto) {
+  /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */
+  @ApiPropertyOptional({ description: "The record's updatedAt when the form was opened" }) @IsOptional() @IsDateString()
+  updatedAt?: string;
+}
 
 export class SetAvailabilityDto {
   @ApiProperty({ enum: [DriverAvailability.AVAILABLE, DriverAvailability.OFF_DUTY], description: '"on_trip" is set by deliveries' })

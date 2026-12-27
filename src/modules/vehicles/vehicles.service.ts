@@ -10,6 +10,7 @@
  *  - Every change goes to the audit log.
  */
 import { statusCounts } from '../../common/summary/status-counts';
+import { claimUnchanged } from '../../common/unchanged';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
@@ -134,7 +135,7 @@ export class VehiclesService {
     return vehicle;
   }
 
-  async update(user: AuthUser, id: string, dto: UpdateVehicleDto, scope: BranchScope = 'all'): Promise<Vehicle> {
+  async update(user: AuthUser, id: string, { updatedAt, ...dto }: UpdateVehicleDto, scope: BranchScope = 'all'): Promise<Vehicle> {
     const vehicle = await this.get(user.tenantId, id, scope);
     const changes = withoutUndefined(dto);
     if (changes.branchId && changes.branchId !== vehicle.branchId) await this.assertBranchUsable(user.tenantId, changes.branchId, scope);
@@ -145,6 +146,7 @@ export class VehiclesService {
       throw VehicleErrors.odometerDecreased(changes.odometerKm, vehicle.odometerKm);
     }
     const before = { odometerKm: vehicle.odometerKm };
+    await claimUnchanged(this.vehicles.manager, 'vehicles', { id, tenantId: user.tenantId }, updatedAt, vehicle);
     Object.assign(vehicle, changes);
     const saved = await this.save(vehicle);
     await this.record(user, 'vehicle.updated', id, { fields: Object.keys(changes), ...(changes.odometerKm !== undefined && { odometerBefore: before.odometerKm }) });
