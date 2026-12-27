@@ -1,7 +1,7 @@
 /**
  * Vehicles and everything that keeps them on the road:
  *   vehicles                  the vehicle itself (belongs to a branch, which decides who sees it)
- *   vehicle_document_types    per business, e.g. Insurance (required), Roadworthiness (required)
+ *   vehicle_document_types    per business, e.g. Insurance; a vehicle can't go out without a required one, the others are a warning
  *   vehicle_documents         a vehicle's documents; "expired" is worked out from expires_at
  *   vehicle_service_schedules e.g. Oil change every 90 days or 5,000 km, with the next due date/km
  *   vehicle_service_records   each service done

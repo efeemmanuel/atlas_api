@@ -52,12 +52,12 @@ export class MaintenanceService {
 
   // ========================================================= document types
 
-  /** The business's document types, creating the defaults the first time. */
+  /** The business's document types, creating the defaults the first time. None is required until the business ticks it: a missing one is only a warning. */
   async listTypes(tenantId: string): Promise<VehicleDocumentType[]> {
     let rows = await this.types.find({ where: { tenantId }, order: { name: 'ASC' } });
     if (rows.length === 0) {
       try {
-        await this.types.insert(DEFAULT_DOCUMENT_TYPES.map((name) => ({ tenantId, name, isRequired: true })));
+        await this.types.insert(DEFAULT_DOCUMENT_TYPES.map((name) => ({ tenantId, name, isRequired: false })));
       } catch (err) {
         if (!isUniqueViolation(err)) throw err; // two requests created them at once
       }
