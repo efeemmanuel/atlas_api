@@ -7,6 +7,7 @@
  *  - Every change goes to the audit log.
  */
 import { approvalsOf } from '../access/approvals';
+import { claimUnchanged } from '../../common/unchanged';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isPhoneNumber } from 'class-validator';
@@ -68,7 +69,7 @@ export class SettingsService {
     if (other) throw SettingsErrors.currencyInUse(other.currency, wanted);
   }
 
-  async updateOrganisation(user: AuthUser, dto: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
+  async updateOrganisation(user: AuthUser, { updatedAt, ...dto }: UpdateOrganisationDto & UpdateAppearanceDto): Promise<OrganisationSettings> {
     const current = await this.getOrganisation(user.tenantId);
 
     if (dto.currency && !CURRENCIES.has(dto.currency)) throw SettingsErrors.invalidCurrency(dto.currency);
@@ -101,6 +102,7 @@ export class SettingsService {
     }
 
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
+    await claimUnchanged(this.orgSettings.manager, 'organisation_settings', { tenantId: user.tenantId }, updatedAt, updated);
     const saved = await this.orgSettings.save(updated);
     await this.audit.record({
       tenantId: user.tenantId,

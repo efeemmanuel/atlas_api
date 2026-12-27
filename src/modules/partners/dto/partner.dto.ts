@@ -19,6 +19,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  IsDateString,
 } from 'class-validator';
 import { AddressType, PartnerStatus, PartnerType, UPDATES_BY, UpdatesBy } from '../entities/partner.entity';
 
@@ -124,7 +125,11 @@ export class CreatePartnerDto {
 }
 
 /** Same fields as create (except addresses, which have their own routes), all optional. */
-export class UpdatePartnerDto extends PartialType(OmitType(CreatePartnerDto, ['addresses'] as const)) {}
+export class UpdatePartnerDto extends PartialType(OmitType(CreatePartnerDto, ['addresses'] as const)) {
+  /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */
+  @ApiPropertyOptional({ description: "The record's updatedAt when the form was opened" }) @IsOptional() @IsDateString()
+  updatedAt?: string;
+}
 
 export class CheckDuplicateDto {
   @ApiPropertyOptional() @IsOptional() @IsEmail() @Transform(lower)

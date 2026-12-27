@@ -11,6 +11,7 @@
  *  - Every change goes to the audit log.
  */
 import { statusCounts } from '../../common/summary/status-counts';
+import { claimUnchanged } from '../../common/unchanged';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, FindOptionsWhere, ILike, Not, Repository } from 'typeorm';
@@ -124,7 +125,7 @@ export class PartnersService {
     return saved;
   }
 
-  async update(user: AuthUser, id: string, dto: UpdatePartnerDto): Promise<Partner> {
+  async update(user: AuthUser, id: string, { updatedAt, ...dto }: UpdatePartnerDto): Promise<Partner> {
     const partner = await this.get(user.tenantId, id);
     const { confirmDuplicate, newsAgreed, ...changes } = withoutUndefined(dto);
 
@@ -135,6 +136,7 @@ export class PartnersService {
     const newPhone = changes.phone && changes.phone !== partner.phone ? changes.phone : null;
     if (!confirmDuplicate) await this.warnIfDuplicate(user.tenantId, newEmail, newPhone, id);
 
+    await claimUnchanged(this.partners.manager, 'partners', { id, tenantId: user.tenantId }, updatedAt, partner);
     Object.assign(partner, changes);
     // The first yes keeps its day; a no takes it away.
     const news = newsAgreed !== undefined && newsAgreed !== !!partner.newsAgreedAt;

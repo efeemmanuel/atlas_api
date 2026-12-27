@@ -163,7 +163,11 @@ export class FindPlacesDto {
   places: PlaceAskedDto[];
 }
 /** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
-export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {}
+export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {
+  /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */
+  @ApiPropertyOptional({ description: "The record's updatedAt when the form was opened" }) @IsOptional() @IsDateString()
+  updatedAt?: string;
+}
 
 export const DAY_VIEWS = ['waiting', 'on_road', 'delivered', 'late', 'failed'] as const;
 export class DayQuery {
@@ -181,6 +185,9 @@ export class DayQuery {
 }
 
 export class UpdateShipmentDto {
+  /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */
+  @ApiPropertyOptional({ description: "The record's updatedAt when the form was opened" }) @IsOptional() @IsDateString()
+  updatedAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) @Transform(trim)
   receiverName?: string;
 
