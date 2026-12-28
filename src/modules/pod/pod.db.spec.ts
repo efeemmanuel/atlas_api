@@ -231,11 +231,13 @@ describe('Proof of delivery (real database)', () => {
     const reasonId = failures.find((r) => r.name === 'Nobody was there')!.id;
     await expectError(pod.failed(receiver.token, { reasonId }), 'DRIVER_LINK_ONLY');
     await expectError(pod.failed(driver.token, { reasonId: randomUUID() }), 'REASON_NOT_FOUND');
+    await expectError(pod.failed(driver.token, { reasonId }), 'PHOTO_REQUIRED');
+    expect(failures.filter((r) => r.photo).map((r) => r.name)).toEqual(['Nobody was there']);
     await pod.failed(driver.token, { reasonId, note: 'Knocked twice', photo: PHOTO, latitude: 6.601, longitude: 3.35 });
     expect((await shipments.get(T, shipment.id)).status).toBe('delivery_failed');
     const { visits } = await pod.proof(T, shipment.id);
     expect(visits).toEqual([expect.objectContaining({ reason: 'Nobody was there', note: 'Knocked twice', byRider: true, metres: 111, photo: PHOTO, came: null })]);
-    await expectError(pod.failed(driver.token, { reasonId }), 'SHIPMENT_INVALID_STATUS');
+    await expectError(pod.failed(driver.token, { reasonId, photo: PHOTO }), 'SHIPMENT_INVALID_STATUS');
   });
 
   it('signature proof needs a name and signature', async () => {
