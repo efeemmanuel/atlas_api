@@ -232,7 +232,8 @@ describe('Proof of delivery (real database)', () => {
     await expectError(pod.failed(receiver.token, { reasonId }), 'DRIVER_LINK_ONLY');
     await expectError(pod.failed(driver.token, { reasonId: randomUUID() }), 'REASON_NOT_FOUND');
     await expectError(pod.failed(driver.token, { reasonId }), 'PHOTO_REQUIRED');
-    expect(failures.filter((r) => r.photo).map((r) => r.name)).toEqual(['Nobody was there']);
+    expect(failures.filter((r) => r.photo).map((r) => r.name).sort()).toEqual(['Address not found', 'Nobody was there', 'Phone switched off']);
+    for (const r of failures.filter((x) => x.photo)) await expectError(pod.failed(driver.token, { reasonId: r.id }), 'PHOTO_REQUIRED');
     await pod.failed(driver.token, { reasonId, note: 'Knocked twice', photo: PHOTO, latitude: 6.601, longitude: 3.35 });
     expect((await shipments.get(T, shipment.id)).status).toBe('delivery_failed');
     const { visits } = await pod.proof(T, shipment.id);

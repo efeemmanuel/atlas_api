@@ -40,7 +40,7 @@ import { SettingsService } from '../settings/settings.service';
 import { FailedVisit, ReasonKind, Shipment, ShipmentLine, ShipmentStatus } from '../shipments/shipment.entity';
 import { ShipmentErrors } from '../shipments/shipments.errors';
 import { learnFromDoor } from '../shipments/places';
-import { NOBODY_THERE, ShipmentsService, whenItWas } from '../shipments/shipments.service';
+import { NEEDS_PHOTO, ShipmentsService, whenItWas } from '../shipments/shipments.service';
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { roadNews } from '../road/road-news';
 import { RoadService } from '../road/road.service';
@@ -216,7 +216,7 @@ export class PodService {
       /** Too many wrong codes: only a photo and the place finish it now. */
       codeLocked: asksCode(proofOf(ops)) && (await this.wrongTries(this.links.manager, link)) >= CODE_TRIES,
       /** What to choose from when it can't be delivered. */
-      failures: link.role === LinkRole.DRIVER ? (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, photo: r.name === NOBODY_THERE })) : [],
+      failures: link.role === LinkRole.DRIVER ? (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, photo: NEEDS_PHOTO.includes(r.name) })) : [],
       /** What the receiver still has to pay here. */
       timezone: organisation.timezone,
       collect: toCollect(shipment) ? { amount: toCollect(shipment), currency: organisation.currency } : null,
@@ -367,7 +367,7 @@ export class PodService {
   private async failedNow(token: string, dto: CouldNotDeliverDto) {
     const link = await this.findLink(this.links.manager, token);
     if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
-    if (!dto.photo && (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).some((r) => r.id === dto.reasonId && r.name === NOBODY_THERE)) throw PodErrors.photoOfPlace();
+    if (!dto.photo && (await this.shipments.listReasons(link.tenantId, ReasonKind.FAILURE)).some((r) => r.id === dto.reasonId && NEEDS_PHOTO.includes(r.name))) throw PodErrors.photoOfPlace();
     const s = await this.shipments.fail({ tenantId: link.tenantId, userId: null as unknown as string, email: '' }, link.shipmentId, dto.reasonId, dto.note || undefined, 'all', { via: link.id, photo: dto.photo, latitude: dto.latitude, longitude: dto.longitude, ref: dto.ref, ago: dto.ago });
     return { failed: true as const, number: s.number };
   }
