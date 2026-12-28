@@ -1,4 +1,5 @@
 /** A rider's own page, and answers a phone kept while there was no network, against a real Postgres database (atlas_test_rider_page). */
+import { NotFoundException } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
@@ -107,6 +108,14 @@ describe("A rider's page, and a phone without network (real database)", () => {
     await expectError(pages.page('nobody'), 'LINK_INVALID');
     // The office sends this same address, whichever delivery it starts from.
     expect((await pod.issueLink(user(), a.id, LinkRole.DRIVER)).url).toBe(`http://localhost:3001/r/${token}`);
+  });
+
+  it('a delivery that ends while the page is being made is left out, and the others still show', async () => {
+    await give(musa);
+    const token = await tokenOf(musa), before = (await open(token)).deliveries;
+    expect(before.length).toBeGreaterThan(1);
+    jest.spyOn(pod, 'open').mockRejectedValueOnce(new NotFoundException({ code: 'LINK_INVALID' }));
+    expect((await open(token)).deliveries.map((d) => d.key)).toEqual(before.slice(1).map((d) => d.key));
   });
 
   it('given to somebody else, a delivery leaves the page and can no longer be opened from it', async () => {

@@ -6,7 +6,7 @@
  *   agree          once for all of it
  *   position       one reading of the phone counts for every delivery on the road
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
@@ -126,7 +126,11 @@ export class RiderPageService {
       toAgree(this.db, { tenantId: r.tenantId, linkId: r.id }, 'location'),
     ]);
     const deliveries: ({ key: string; /** When Atlas thinks they are there. The list is in the best order to go. */ arrivesAt: Date | null } & Awaited<ReturnType<PodService['open']>>)[] = [];
-    for (const { id, arrivesAt } of open) deliveries.push({ key: `${token}.${id}`, arrivesAt, ...(await this.pod.open(`${token}.${id}`)) });
+    for (const { id, arrivesAt } of open) {
+      // One that ended a moment ago (sent by this phone, or the office took it back) is left out; the others still show.
+      const one = await this.pod.open(`${token}.${id}`).catch((e) => { if (e instanceof NotFoundException) return null; throw e; });
+      if (one) deliveries.push({ key: `${token}.${id}`, arrivesAt, ...one });
+    }
     return { ...look, phone: null, currency: r.currency, consent, holds: held.cash, pay: pay.n ? { today: pay.today, owed: pay.owed } : null, deliveries, done };
   }
 
