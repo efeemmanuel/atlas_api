@@ -266,7 +266,7 @@ export class VehiclesController {
 
   @Get('vehicle-document-types')
   @RequirePermission(VIEW)
-  @ApiOperation({ summary: 'Document types for this business (Insurance, Roadworthiness, Vehicle licence to start)' })
+  @ApiOperation({ summary: 'Document types for this business (Insurance, Roadworthiness, Vehicle licence to start, none required)' })
   types(@CurrentUser() user: AuthUser) {
     return this.maintenance.listTypes(user.tenantId);
   }

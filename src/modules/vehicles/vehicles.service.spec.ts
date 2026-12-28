@@ -94,11 +94,15 @@ describe('VehiclesService', () => {
   async function withDocs(v: { id: string }, expiresAt = isoDay(365)) {
     for (const t of await maintenance.listTypes('t-1')) await maintenance.addDocument(ada, v as any, { documentTypeId: t.id, expiresAt });
   }
+  /** A business that ticked every paper under "What is required". */
+  async function requireAll() {
+    for (const t of await maintenance.listTypes('t-1')) await maintenance.updateType(ada, t.id, { isRequired: true });
+  }
   const typeId = async (name: string) => (await maintenance.listTypes('t-1')).find((t) => t.name === name)!.id;
 
-  it('starts each business with the three required document types', async () => {
+  it('starts each business with three document types, none required', async () => {
     expect((await maintenance.listTypes('t-1')).map((t) => [t.name, t.isRequired])).toEqual([
-      ['Insurance', true], ['Roadworthiness', true], ['Vehicle licence', true],
+      ['Insurance', false], ['Roadworthiness', false], ['Vehicle licence', false],
     ]);
     await expectError(maintenance.createType(ada, { name: 'insurance' }), 'DOCUMENT_TYPE_NAME_TAKEN');
   });
@@ -115,7 +119,18 @@ describe('VehiclesService', () => {
     expect((await service.assignable('t-1', {})).map((x) => x.id)).toEqual([bicycle.id]);
   });
 
+  it('lets a vehicle go out with missing or expired papers until the business requires them', async () => {
+    const v = await service.create(ada, truck());
+    await expect(service.assertAssignable('t-1', v.id)).resolves.toMatchObject({ id: v.id });
+    await maintenance.addDocument(ada, v, { documentTypeId: await typeId('Insurance'), expiresAt: '2026-12-01' });
+    expect((await service.assignable('t-1', {})).map((x) => x.id)).toEqual([v.id]);
+    await maintenance.updateType(ada, await typeId('Insurance'), { isRequired: true });
+    await expectError(service.assertAssignable('t-1', v.id), 'VEHICLE_DOCUMENT_EXPIRED');
+    expect(await service.assignable('t-1', {})).toEqual([]);
+  });
+
   it('needs every required document; expired insurance removes it from assignable', async () => {
+    await requireAll();
     const v = await service.create(ada, truck());
     await expectError(service.assertAssignable('t-1', v.id), 'VEHICLE_DOCUMENT_MISSING', 'KJA-123-XY has no Insurance document on file.');
     await withDocs(v);
