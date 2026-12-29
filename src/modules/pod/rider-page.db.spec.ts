@@ -233,7 +233,7 @@ describe("A rider's page, and a phone without network (real database)", () => {
   it("couldn't deliver, sent twice, is one visit, at the time it was", async () => {
     const s = await give(musa), key = `${await tokenOf(musa)}.${s.id}`;
     await db.getRepository(Shipment).update(s.id, { dispatchedAt: new Date(Date.now() - 5 * 3600_000) });
-    const { failures } = await pod.open(key), sent = { ref: randomUUID(), ago: 3600, reasonId: failures[0].id };
+    const { failures } = await pod.open(key), sent = { ref: randomUUID(), ago: 3600, photo: PHOTO, reasonId: failures[0].id };
     await pod.failed(key, sent);
     expect(await pod.failed(key, sent)).toEqual({ failed: true, number: s.number });
     const { visits } = await pod.proof(T, s.id);

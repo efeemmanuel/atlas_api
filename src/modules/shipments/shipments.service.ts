@@ -67,9 +67,12 @@ const SHIPMENT_ORDER = {
 /** Given to somebody and not finished. */
 const OPEN = [S.ASSIGNED, S.READY, S.DISPATCHED, S.IN_TRANSIT, S.DELIVERY_FAILED];
 
+/** The ones easiest to make up, so the rider adds a photo of the place. Reasons can't be renamed. */
+export const NEEDS_PHOTO = ['Nobody was there', 'Phone switched off', 'Address not found'];
+
 export const DEFAULT_REASONS: Record<ReasonKind, string[]> = {
   [ReasonKind.DELAY]: ['Traffic', 'Vehicle fault', 'Bad road', 'Late loading', 'Weather', 'Checkpoint delay'],
-  [ReasonKind.FAILURE]: ['Nobody was there', 'Phone switched off', 'Address not found', 'They refused it', 'They could not pay', 'Goods damaged', 'Vehicle broke down'],
+  [ReasonKind.FAILURE]: [...NEEDS_PHOTO, 'They refused it', 'They could not pay', 'Goods damaged', 'Vehicle broke down'],
 };
 const truckWords = (s: Pick<Shipment, 'truckPlate' | 'truckDriver'>) => [s.truckPlate, s.truckDriver].filter(Boolean).join(', ');
 
