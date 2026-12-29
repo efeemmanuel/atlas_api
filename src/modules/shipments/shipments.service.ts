@@ -183,7 +183,10 @@ export class ShipmentsService {
 
   /** The branch is checked by whoever calls. */
   async createIn(manager: EntityManager, user: AuthUser, dto: CreateDeliveryDto): Promise<Shipment> {
-    const t = user.tenantId, facts = await this.directFacts(user, dto);
+    const t = user.tenantId;
+    // Waits while the business switches whose goods it delivers (settings.service.ts), and reads the settings only after: never half of each.
+    await manager.query('SELECT 1 FROM organisation_settings WHERE tenant_id = $1 FOR SHARE', [t]);
+    const facts = await this.directFacts(user, dto);
     const s = await manager.save(manager.create(Shipment, { tenantId: t, number: await this.sequences.next(t, 'DEL', manager), branchId: dto.branchId, createdBy: user.userId, ...facts }));
     await manager.save(dto.items.map((x, i) => manager.create(ShipmentLine, { tenantId: t, shipmentId: s.id, lineNumber: i + 1, description: x.description, quantityPlanned: x.quantity })));
     await this.addEvent(manager, user, s.id, null, S.DRAFT);

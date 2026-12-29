@@ -2,7 +2,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested, ValidateBy } from 'class-validator';
 import { PaidDto } from '../../cash/cash.dto';
 import { LinkRole } from '../pod.entity';
 
@@ -28,10 +28,21 @@ export class PodLineDto {
   reason?: string;
 }
 
+/** Smaller than this is no photo of a place, even made small on the phone. */
+const LEAST_PHOTO_BYTES = 2048;
+
+/** A whole JPG: begins and ends as one does, and big enough to show something. A few bytes that only start like one are refused. */
+export function isRealJpeg(v: unknown): boolean {
+  if (typeof v !== 'string') return false;
+  const bytes = Buffer.from(v.slice(v.indexOf(',') + 1), 'base64');
+  return bytes.length >= LEAST_PHOTO_BYTES && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+}
+
 /** A picture as text, made smaller on the phone first. */
 const Photo = () => applyDecorators(
   ApiPropertyOptional({ description: 'JPG data URL (data:image/jpeg;base64,...), at most ~450 KB' }), IsOptional(), IsString(), MaxLength(620_000, { message: 'The photo is too large.' }),
-  Matches(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/, { message: 'The photo must be a JPG picture.' }));
+  Matches(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/, { message: 'The photo must be a JPG picture.' }),
+  ValidateBy({ name: 'realJpeg', validator: { validate: isRealJpeg, defaultMessage: () => 'The photo must be a real picture. Take it again.' } }));
 
 class WhereDto {
   @ApiPropertyOptional({ example: 6.5244 }) @IsOptional() @IsLatitude()

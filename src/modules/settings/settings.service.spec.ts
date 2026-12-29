@@ -56,7 +56,7 @@ describe('SettingsService', () => {
     audit = { record: jest.fn() };
 
     const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org]]);
-    const manager = { getRepository: (cls: unknown) => byEntity.get(cls) };
+    const manager: any = { getRepository: (cls: unknown) => byEntity.get(cls), query: (sql: string) => dataSource.query(sql) };
     const dataSource = { transaction: (work: any) => work(manager), query: async (sql: string) => (/fee_from|delivered|requests/.test(sql) ? [open] : recorded.map((currency) => ({ currency }))) };
     recorded = [];
     open = {};

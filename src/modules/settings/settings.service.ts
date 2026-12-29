@@ -114,8 +114,18 @@ export class SettingsService {
     }
 
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
-    await claimUnchanged(this.orgSettings.manager, 'organisation_settings', { tenantId: user.tenantId }, updatedAt, updated);
-    const saved = await this.orgSettings.save(updated);
+    const switching = !!settings?.delivers && settings.delivers !== (current.settings.delivers ?? 'others');
+    // Whose goods the business delivers: looked at again and saved under a lock that every new delivery waits for (shipments.service.ts
+    // createIn), so none slips in between the look and the save.
+    const saved = await this.dataSource.transaction(async (m) => {
+      if (switching) {
+        await m.query('SELECT 1 FROM organisation_settings WHERE tenant_id = $1 FOR UPDATE', [user.tenantId]);
+        const open = await stillOpen(m, user.tenantId);
+        if (open.length) throw SettingsErrors.deliversOpen(open);
+      }
+      await claimUnchanged(m, 'organisation_settings', { tenantId: user.tenantId }, updatedAt, updated);
+      return m.getRepository(OrganisationSettings).save(updated);
+    });
     await this.audit.record({
       tenantId: user.tenantId,
       actorUserId: user.userId,
