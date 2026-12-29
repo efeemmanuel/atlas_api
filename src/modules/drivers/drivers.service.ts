@@ -5,6 +5,7 @@
  *  - Everything is filtered by the caller's business, and by branch scope
  *    (a driver outside the caller's branches looks like "not found").
  *  - Codes are given by the system (DRV-00001). Licence numbers are unique within a business.
+ *  - Whether a licence is needed follows the kind of business (settings/form-fields.ts). Without one nothing is checked; an expired one always stops.
  *  - Phone is required (delivery links go to it) and saved in international format.
  *  - Suspending needs a reason. "On trip" is set by Shipments, never by hand.
  *  - assertAssignable() is what Shipments will call before giving a driver a trip.
@@ -14,7 +15,7 @@ import { statusCounts } from '../../common/summary/status-counts';
 import { claimUnchanged } from '../../common/unchanged';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, FindOptionsWhere, ILike, In, LessThanOrEqual, MoreThanOrEqual, QueryFailedError, Raw, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, ILike, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Or, QueryFailedError, Raw, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { SequencesService } from '../../common/sequences/sequences';
@@ -102,7 +103,7 @@ export class DriversService {
       ...branchWhere(scope, query.branchId),
       status: DriverStatus.ACTIVE,
       availability: query.onTripToo === 'true' ? In([DriverAvailability.AVAILABLE, DriverAvailability.ON_TRIP]) : DriverAvailability.AVAILABLE,
-      licenceExpiresAt: MoreThanOrEqual(query.date ?? isoDay()),
+      licenceExpiresAt: Or(IsNull(), MoreThanOrEqual(query.date ?? isoDay())),
     };
     return this.drivers.find({ where: searchWhere(base, query.q, hidden), order: { fullName: 'ASC' }, take: query.limit });
   }
@@ -117,7 +118,7 @@ export class DriversService {
   async assertAssignable(tenantId: string, id: string, date = isoDay(), later = false): Promise<Driver> {
     const d = await this.get(tenantId, id);
     if (d.status !== DriverStatus.ACTIVE) throw DriverErrors.notActive(d.fullName, d.status, d.suspensionReason);
-    if (d.licenceExpiresAt < date) throw DriverErrors.licenceExpired(d.fullName, d.licenceExpiresAt);
+    if (d.licenceExpiresAt && d.licenceExpiresAt < date) throw DriverErrors.licenceExpired(d.fullName, d.licenceExpiresAt);
     if (d.availability === DriverAvailability.ON_TRIP && !later) throw DriverErrors.onTrip(d.fullName);
     if (d.availability === DriverAvailability.OFF_DUTY) throw DriverErrors.offDuty(d.fullName);
     return d;
@@ -131,8 +132,9 @@ export class DriversService {
 
   async create(user: AuthUser, dto: CreateDriverDto, scope: BranchScope = 'all'): Promise<Driver> {
     await this.assertBranchUsable(user.tenantId, dto.branchId, scope);
+    await this.settings.assertFields(user.tenantId, 'rider', dto);
     assertDates(dto.licenceIssuedAt, dto.licenceExpiresAt);
-    await this.assertLicenceFree(user.tenantId, dto.licenceNumber);
+    if (dto.licenceNumber) await this.assertLicenceFree(user.tenantId, dto.licenceNumber);
     const phone = await this.phone(user.tenantId, dto.phone);
     const emergencyPhone = dto.emergencyContactPhone ? await this.phone(user.tenantId, dto.emergencyContactPhone) : null;
 
@@ -144,10 +146,10 @@ export class DriversService {
         fullName: dto.fullName,
         phone: phone!,
         email: dto.email || null,
-        licenceNumber: dto.licenceNumber,
+        licenceNumber: dto.licenceNumber || null,
         licenceClass: dto.licenceClass || null,
         licenceIssuedAt: dto.licenceIssuedAt ?? null,
-        licenceExpiresAt: dto.licenceExpiresAt,
+        licenceExpiresAt: dto.licenceExpiresAt || null,
         employmentType: dto.employmentType,
         emergencyContactName: dto.emergencyContactName || null,
         emergencyContactPhone: emergencyPhone,
@@ -163,6 +165,7 @@ export class DriversService {
     const changes = withoutUndefined(dto);
 
     if (changes.branchId && changes.branchId !== driver.branchId) await this.assertBranchUsable(user.tenantId, changes.branchId, scope);
+    await this.settings.assertFields(user.tenantId, 'rider', { ...driver, ...changes }, changes);
     assertDates(changes.licenceIssuedAt ?? driver.licenceIssuedAt, changes.licenceExpiresAt ?? driver.licenceExpiresAt);
     if (changes.licenceNumber && changes.licenceNumber !== driver.licenceNumber) await this.assertLicenceFree(user.tenantId, changes.licenceNumber);
     if (changes.phone) changes.phone = (await this.phone(user.tenantId, changes.phone)) ?? undefined;
@@ -243,7 +246,7 @@ export class DriversService {
     try {
       return await this.drivers.save(driver);
     } catch (err) {
-      if (err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION) throw DriverErrors.licenceTaken(driver.licenceNumber);
+      if (err instanceof QueryFailedError && (err as any).driverError?.code === PG_UNIQUE_VIOLATION) throw DriverErrors.licenceTaken(driver.licenceNumber ?? '');
       throw err;
     }
   }
@@ -263,8 +266,8 @@ function branchWhere(scope: BranchScope, branchId?: string): FindOptionsWhere<Dr
   return { branchId: In(branchId ? scope.filter((id) => id === branchId) : scope) };
 }
 
-function assertDates(issued: string | null | undefined, expires: string) {
-  if (issued && expires <= issued) throw DriverErrors.licenceDatesInvalid();
+function assertDates(issued: string | null | undefined, expires: string | null | undefined) {
+  if (issued && expires && expires <= issued) throw DriverErrors.licenceDatesInvalid();
 }
 
 /** PATCH bodies: drop keys that weren't sent (class-transformer creates them as undefined). */

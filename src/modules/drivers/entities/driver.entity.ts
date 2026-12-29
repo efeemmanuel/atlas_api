@@ -46,9 +46,9 @@ export class Driver extends TenantBaseEntity {
   @Column({ type: 'varchar', length: 254, nullable: true })
   email: string | null;
 
-  /** Uppercase, no spaces. */
-  @Column({ name: 'licence_number', length: 30 })
-  licenceNumber: string;
+  /** Uppercase, no spaces. Null: not filled in, where the forms don't ask for it (settings/form-fields.ts). */
+  @Column({ name: 'licence_number', type: 'varchar', length: 30, nullable: true })
+  licenceNumber: string | null;
 
   @Column({ name: 'licence_class', type: 'varchar', length: 20, nullable: true })
   licenceClass: string | null;
@@ -56,9 +56,9 @@ export class Driver extends TenantBaseEntity {
   @Column({ name: 'licence_issued_at', type: 'date', nullable: true })
   licenceIssuedAt: string | null;
 
-  /** YYYY-MM-DD. An expired licence can't be assigned to a trip. */
-  @Column({ name: 'licence_expires_at', type: 'date' })
-  licenceExpiresAt: string;
+  /** YYYY-MM-DD. An expired licence can't be assigned to a trip; one that isn't filled in doesn't stop anybody. */
+  @Column({ name: 'licence_expires_at', type: 'date', nullable: true })
+  licenceExpiresAt: string | null;
 
   @Column({ name: 'employment_type', type: 'enum', enum: EmploymentType, default: EmploymentType.EMPLOYEE })
   employmentType: EmploymentType;

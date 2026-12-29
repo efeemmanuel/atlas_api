@@ -8,6 +8,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { BulkJobStatus, BulkRowStatus } from '../../common/bulk/bulk-job.entity';
 import { BulkJobsService } from '../../common/bulk/bulk-jobs.service';
 import { BranchStatus } from '../branches/entities/branch.entity';
+import { rulesOf } from '../settings/form-fields';
 import { SettingsService } from '../settings/settings.service';
 import { BulkDriversService } from './bulk/bulk-drivers.service';
 import { DriversService } from './drivers.service';
@@ -17,6 +18,8 @@ function matches(row: any, where: any = {}): boolean {
   return Object.entries(where).every(([k, v]) => {
     if (v instanceof FindOperator) {
       const val: any = (v as any).value;
+      if (v.type === 'or') return val.some((w: any) => matches(row, { [k]: w }));
+      if (v.type === 'isNull') return row[k] == null;
       if (v.type === 'in') return val.includes(row[k]);
       if (v.type === 'lessThanOrEqual') return row[k] <= val;
       if (v.type === 'moreThanOrEqual') return row[k] >= val;
@@ -81,7 +84,7 @@ describe('DriversService', () => {
     };
     const counters = new Map<string, number>();
     const sequences = { next: async (t: string, p: string) => { const n = (counters.get(t + p) ?? 0) + 1; counters.set(t + p, n); return `${p}-${String(n).padStart(5, '0')}`; } };
-    settings = { getOrganisation: async (t: string) => ({ country: t === 't-2' ? 'GH' : 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    settings = { getOrganisation: async (t: string) => ({ country: t === 't-2' ? 'GH' : 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone, fieldRules: async (t: string) => rulesOf(t === 't-1' ? 'others' : 'own'), assertFields: SettingsService.prototype.assertFields };
     service = new DriversService(drivers as any, branches as any, sequences as any, settings, { record: jest.fn() } as unknown as AuditService);
   });
 
@@ -94,6 +97,22 @@ describe('DriversService', () => {
     expect(d).toMatchObject({ code: 'DRV-00001', phone: '+2348031234567' });
     await expectError(service.create(ada, musa({ fullName: 'Copy' })), 'LICENCE_NUMBER_TAKEN', 'Licence ABC123 is already registered to Musa Bello.');
     await expect(service.create(kofi, musa({ branchId: '00000000-0000-4000-8000-000000000004', phone: '024 123 4567' }))).resolves.toMatchObject({ code: 'DRV-00001' });
+  });
+
+  it('needs a licence where the forms ask for it, and only there', async () => {
+    const none = { licenceNumber: undefined, licenceExpiresAt: undefined };
+    await expectError(service.create(ada, musa(none)), 'FIELD_REQUIRED', 'Fill this in too: licence number and expiry date.');
+    const accra = { branchId: '00000000-0000-4000-8000-000000000004', phone: '024 123 4567' };
+    const d = await service.create(kofi, musa({ ...accra, ...none }));
+    await service.create(kofi, musa({ ...accra, ...none, fullName: 'Yaw Mensah' }));
+    expect(d).toMatchObject({ licenceNumber: null, licenceExpiresAt: null });
+    await expect(service.assertAssignable('t-2', d.id)).resolves.toMatchObject({ id: d.id });
+    // One that is filled in still counts, and a dispatch company can't empty it again.
+    await service.update(kofi, d.id, { licenceNumber: 'OLD1', licenceExpiresAt: '2020-01-01' });
+    await expectError(service.assertAssignable('t-2', d.id), 'LICENCE_EXPIRED');
+    const m = await service.create(ada, musa());
+    await expectError(service.update(ada, m.id, { licenceNumber: null }), 'FIELD_REQUIRED');
+    await expect(service.update(ada, m.id, { fullName: 'Musa B. Bello' })).resolves.toMatchObject({ fullName: 'Musa B. Bello' });
   });
 
   it('searches who can take a trip, and gives no more than asked for', async () => {

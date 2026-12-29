@@ -57,7 +57,7 @@ export class RidersService {
           WHERE s.tenant_id = $1 AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND (d.branch_id = $3 OR s.branch_id = $3) AND s.id IS DISTINCT FROM $4
           GROUP BY 1, 2, 3, 4, 5 ORDER BY 2 LIMIT 60`, [tenantId, own, branchId, q.shipmentId ?? null]),
       this.db.query(
-        `SELECT x.id AS "driverId", x.full_name AS driver FROM drivers x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND x.availability::text = 'available' AND x.licence_expires_at >= $3::date
+        `SELECT x.id AS "driverId", x.full_name AS driver FROM drivers x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND x.availability::text = 'available' AND (x.licence_expires_at IS NULL OR x.licence_expires_at >= $3::date)
             AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.tenant_id = $1 AND s.driver_id = x.id AND s.status IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND s.id IS DISTINCT FROM $4) ORDER BY x.full_name LIMIT 60`, [tenantId, branchId, day, q.shipmentId ?? null]),
       this.vehicles.assignable(tenantId, { branchId, date: day, limit: 100 }, scope),
     ]);

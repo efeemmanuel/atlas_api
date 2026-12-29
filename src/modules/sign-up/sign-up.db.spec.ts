@@ -5,6 +5,7 @@ import { DataSource } from 'typeorm';
 import { AuditLog } from '../../common/audit/audit-log.entity';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { FormRules } from '../settings/entities/form-rules.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { AccessService } from '../access/access.service';
 import { RoleAssignment } from '../access/entities/role-assignment.entity';
@@ -53,7 +54,7 @@ describe('Self sign-up', () => {
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    db = await openTestDb('atlas_test_sign_up', [SignUp, SignUpSettings, PlatformAdmin, PlatformRole, Plan, TenantSetup, Tenant, User, RefreshToken, KnownDevice, SignInCode, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, Consent, ConsentText, BillingAccount, MessageTemplate]);
+    db = await openTestDb('atlas_test_sign_up', [FormRules, SignUp, SignUpSettings, PlatformAdmin, PlatformRole, Plan, TenantSetup, Tenant, User, RefreshToken, KnownDevice, SignInCode, PasswordResetToken, Role, RoleAssignment, Branch, Invitation, OrganisationSettings, AuditLog, Consent, ConsentText, BillingAccount, MessageTemplate]);
     const r = db.getRepository.bind(db);
     const config = { get: (k: string) => env[k], getOrThrow: () => 'secret-for-tests' } as any;
     const mail = { email: async (_t: string, to: string, subject: string, html: string) => (mailWorks && mails.push({ to, subject, html }), { sent: mailWorks }), emailLater: async (_t: string, to: string, subject: string, html: string) => mails.push({ to, subject, html }) } as any;
@@ -100,6 +101,13 @@ describe('Self sign-up', () => {
     const mine: any = await signUps.confirm(s.id, theCode());
     const b = await settings.branding(mine.tenant.id);
     expect(b).toMatchObject({ tellReceivers: true, feeFrom: 'receiver', switches: { clients: false, clientPages: false, clientRequests: false, customerLinks: false, cashAtDoor: true } });
+    // Its forms are short, until the Atlas team decides otherwise; dispatch companies keep theirs.
+    expect(b.fields).toMatchObject({ 'rider.licence': 'optional', 'rider.emergency': 'off', 'vehicle.odometer': 'off' });
+    await settings.saveFormRules(efe, 'own', { 'rider.licence': 'required', 'vehicle.odometer': 'optional' });
+    expect((await settings.branding(mine.tenant.id)).fields).toMatchObject({ 'rider.licence': 'required', 'rider.emergency': 'off', 'vehicle.odometer': 'optional' });
+    expect((await settings.formRules()).rules.others).toMatchObject({ 'rider.licence': 'required', 'rider.emergency': 'optional' });
+    for (const wrong of [{ 'rider.phone': 'off' }, { 'rider.email': 'maybe' }, { 'vehicle.odometer': 'required' }]) await expect(settings.saveFormRules(efe, 'own', wrong)).rejects.toMatchObject({ response: { code: 'FIELD_RULE_WRONG' } });
+    await expect(settings.assertFields(mine.tenant.id, 'rider', { fullName: 'Musa Bello' })).rejects.toMatchObject({ response: { code: 'FIELD_REQUIRED' } });
   });
 
   it('five wrong tries end a code, also when they come all at once', async () => {

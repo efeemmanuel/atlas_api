@@ -169,6 +169,7 @@ export class ShipmentsService {
     const t = user.tenantId;
     if (!!dto.driverId !== !!dto.vehicleId || (dto.rider && dto.driverId)) throw ShipmentErrors.assignmentIncomplete();
     await this.assertBranch(t, dto.branchId, scope);
+    await this.settings.assertFields(t, 'delivery', dto);
     const id = await this.dataSource.transaction(async (manager) => {
       const s = await this.createIn(manager, user, dto);
       if (dto.rider) await this.assignIn(manager, user, s, { provision: Provision.EXTERNAL, ...dto.rider });

@@ -2,6 +2,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { DataSource } from 'typeorm';
+import { FormRules } from './entities/form-rules.entity';
 import { openTestDb } from '../../common/testing/test-db';
 import { Tenant, TenantStatus } from '../auth/entities/tenant.entity';
 import { lookOf } from '../templates/mail';
@@ -18,7 +19,7 @@ describe("A business's own look (real database)", () => {
   let db: DataSource, settings: SettingsService, logos: LogoController, A: string, B: string;
   const user = (tenantId: string) => ({ userId: '00000000-0000-4000-8000-0000000000a1', tenantId, email: 'ada@example.com' });
   beforeAll(async () => {
-    db = await openTestDb('atlas_test_logo', [Tenant, OrganisationSettings, BusinessLogo]);
+    db = await openTestDb('atlas_test_logo', [FormRules, Tenant, OrganisationSettings, BusinessLogo]);
     settings = new SettingsService(db.getRepository(OrganisationSettings), db.getRepository(Tenant), db, { record: jest.fn() } as any);
     logos = new LogoController(new LogoService(db.getRepository(BusinessLogo), settings));
     [A, B] = await Promise.all([['Adebayo Dispatch', 'adebayo'], ['Swift Riders', 'swift']].map(async ([name, slug]) => {

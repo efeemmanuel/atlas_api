@@ -12,6 +12,7 @@ const DID: Record<string, string> = {
   'platform.tenant_created': 'brought in {biz}',
   'platform.sign_up_approved': 'approved {biz}, which signed up by itself',
   'platform.sign_up_declined': 'declined a company that signed up by itself',
+  'platform.form_fields_changed': 'changed what the forms ask for',
   'platform.sign_up_settings_changed': 'changed how companies sign up',
   'platform.setup_changed': 'changed what {biz} has',
   'platform.tenant_suspended': 'suspended {biz}',

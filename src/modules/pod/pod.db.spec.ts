@@ -59,7 +59,7 @@ describe('Proof of delivery (real database)', () => {
     });
     const audit = { record: jest.fn() } as unknown as AuditService;
     const settings = {
-      getOperational: async () => ops,
+      assertFields: async () => {}, getOperational: async () => ops,
       getOrganisation: async () => ({ country: 'NG', currency: 'NGN', tradingName: 'Horizon Dispatch' }),
       normalisePhone: SettingsService.prototype.normalisePhone,
     };

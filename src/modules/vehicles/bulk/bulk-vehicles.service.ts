@@ -8,7 +8,7 @@
  *
  * Each row is checked with the same rules as POST /vehicles, then created with VehiclesService.create.
  */
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { HttpException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -75,8 +75,12 @@ export class BulkVehiclesService implements OnModuleInit {
     if (!branch) return { code: 'BRANCH_NOT_FOUND', message: `Branch code ${d.branch || '(empty)'} not found.` };
     if (branch.status !== BranchStatus.ACTIVE) return { code: 'BRANCH_INACTIVE', message: `${branch.name} is inactive.` };
 
-    const errors = await validate(plainToInstance(CreateVehicleDto, toDto(d, branch.id)), { whitelist: true });
+    const dto = plainToInstance(CreateVehicleDto, toDto(d, branch.id));
+    const errors = await validate(dto, { whitelist: true });
     if (errors.length) return { code: 'ROW_INVALID', message: Object.values(errors[0].constraints ?? {})[0] ?? 'Invalid row.' };
+
+    const missing = await this.vehicles.assertFilledIn(tenantId, dto).then(() => null, (e: HttpException) => e.getResponse() as Problem);
+    if (missing) return missing;
 
     const reg = d.registration_number;
     if (seen.has(reg)) return { code: 'ROW_DUPLICATE_IN_FILE', message: `${reg} appears more than once in this file.` };

@@ -65,7 +65,7 @@ describe("A rider's page, and a phone without network (real database)", () => {
     [musa, sani] = [await rider('Musa Bello', 1), await rider('Sani Musa', 2)];
     plate = randomUUID();
     const audit = { record: jest.fn() } as unknown as AuditService, config = { get: () => undefined } as unknown as ConfigService;
-    const settings = { getOperational: async () => ops, getOrganisation: async () => ({ country: 'NG', currency: 'NGN', tradingName: 'Horizon Dispatch' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings = { assertFields: async () => {}, getOperational: async () => ops, getOrganisation: async () => ({ country: 'NG', currency: 'NGN', tradingName: 'Horizon Dispatch' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const crew = { assertAssignable: async () => undefined, get: async () => ({ fullName: 'Musa Bello', registrationNumber: 'LND-482-XA' }), markOnTrip: async () => undefined, markAvailable: async () => undefined };
     const none = { tell: async () => undefined } as any;
     shipments = new ShipmentsService(db, db.getRepository(Shipment), db.getRepository(ShipmentLine), db.getRepository(ShipmentEvent), db.getRepository(ShipmentReason), crew as any, crew as any, settings as any, new SequencesService(db), audit, none);
