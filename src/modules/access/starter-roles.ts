@@ -9,7 +9,7 @@ export const STARTER_ROLES: { name: string; description: string; permissions: st
     permissions: ['dashboard.view', 'partners.view', 'partners.manage', 'shipments.view', 'shipments.manage', 'shipments.dispatch', 'fleet.view', 'fleet.manage', 'cash.view', 'cash.receive', 'private.contacts', 'private.prices'],
   },
   {
-    name: 'Accounts', description: 'Writes down what clients pay, counts cash a second time and pays clients and riders. Somebody else lets off or takes back a payment.',
+    name: 'Accounts', description: 'Writes down payments, counts cash a second time and pays out what is owed. Somebody else lets off or takes back a payment.',
     permissions: ['dashboard.view', 'partners.view', 'fleet.view', 'shipments.view', 'cash.view', 'cash.confirm', 'cash.payout', 'invoices.view', 'invoices.manage', 'private.contacts', 'private.prices'],
   },
   {
