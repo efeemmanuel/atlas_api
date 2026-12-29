@@ -53,6 +53,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ description: 'Clients have a page of their own' }) @IsOptional() @IsBoolean() clientPages?: boolean;
   @ApiPropertyOptional({ description: 'Clients can send deliveries from it' }) @IsOptional() @IsBoolean() clientRequests?: boolean;
   @ApiPropertyOptional({ description: 'Clients can pass on a page of one delivery' }) @IsOptional() @IsBoolean() customerLinks?: boolean;
+  @ApiPropertyOptional({ description: 'Whoever waits for a delivery sees the rider on a map, once it is their turn' }) @IsOptional() @IsBoolean() riderOnMap?: boolean;
   @ApiPropertyOptional({ description: 'A photo at every delivery' }) @IsOptional() @IsBoolean() photoAlways?: boolean;
   @ApiPropertyOptional({ description: 'Money is collected at the door; off only once it is all settled' }) @IsOptional() @IsBoolean() cashAtDoor?: boolean;
   @ApiPropertyOptional({ description: 'The page that closes the day' }) @IsOptional() @IsBoolean() closeDay?: boolean;

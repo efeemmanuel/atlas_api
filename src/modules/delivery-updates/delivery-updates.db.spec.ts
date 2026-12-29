@@ -446,6 +446,28 @@ describe('Customer updates (real database)', () => {
     expect((await messages(cut))[0]).toMatchObject({ status: 'failed', problem: expect.stringContaining('may not have gone') });
   });
 
+  it('shows the rider on the map only once it is their turn, and only when the business wants that', async () => {
+    const first = await trip(), last = await trip();
+    await repo(Shipment).update(last.id, { vehicleId: first.vehicleId });
+    await arrives(first, 10);
+    await arrives(last, 40);
+    await repo(ShipmentArrival).update(last.id, { stopsBefore: 1 });
+    const see = async (x: Shipment) => updates.page((await updates.link(user(), x.id, 'all')).url.split('/t/')[1]);
+    expect(await see(first)).toMatchObject({ position: { latitude: 6.45 }, mapLater: false });
+    // Where the rider is now says where the first customer lives: the last one gets the time and their number, no place and no road.
+    const waits = await see(last);
+    expect(waits).toMatchObject({ position: null, route: null, mapLater: true, arrival: { before: 1 } });
+    expect(JSON.stringify(waits)).not.toContain('6.45');
+    // No order known: not while there is something else on the trip.
+    await repo(ShipmentArrival).delete(last.id);
+    expect(await see(last)).toMatchObject({ position: null, mapLater: true });
+    await repo(Shipment).update(first.id, { status: 'delivered', deliveredAt: new Date() });
+    expect(await see(last)).toMatchObject({ position: { latitude: 6.45 }, mapLater: false });
+    await arrives(last, 20);
+    await settings({ riderOnMap: false });
+    expect(await see(last)).toMatchObject({ position: null, route: null, mapLater: false, arrival: { before: 0 } });
+  });
+
   it('shows the customer only what they need, and closes after the delivery', async () => {
     const s = await trip();
     await arrives(s, 30);
