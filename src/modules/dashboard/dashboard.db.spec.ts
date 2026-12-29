@@ -95,11 +95,14 @@ describe('Dashboard and reports (real database)', () => {
 
   it('tells a new business what to do first, and stays quiet once it is going', async () => {
     const start = async (t: string, ...may: string[]) => (await dashboard.get(t, ADA, 'all', {}, (k) => may.includes(k)) as any).start;
-    const N = '00000000-0000-4000-8000-0000000000a9', all = ['fleet.manage', 'partners.manage', 'shipments.manage'];
+    const N = '00000000-0000-4000-8000-0000000000a9', all = ['settings.manage', 'fleet.manage', 'partners.manage', 'shipments.manage'];
     await db.getRepository(Partner).save({ tenantId: N, code: 'CUS-1', name: 'Ngozi Shoes' } as any);
     expect(await start(N, ...all)).toEqual(['vehicle', 'driver', 'client', 'delivery'].map((key) => ({ key, done: key === 'client' })));
     expect((await start(N, 'shipments.manage')).map((x: any) => x.key)).toEqual(['delivery']); // only what they may do
     expect(await start(N, 'partners.manage')).toBeNull();
+    // A shop has no clients; it says where its goods leave from.
+    await db.query(`INSERT INTO organisation_settings (tenant_id, trading_name, country, currency, timezone, date_format, settings) VALUES ($1, 'Zuri Fashion', 'NG', 'NGN', 'Africa/Lagos', 'DD/MM/YYYY', '{"delivers":"own"}') ON CONFLICT (tenant_id) DO UPDATE SET settings = EXCLUDED.settings`, [N]);
+    expect((await start(N, ...all)).map((x: any) => [x.key, x.done])).toEqual([['place', false], ['vehicle', false], ['driver', false], ['delivery', false]]);
     expect(await start(T, ...all)).toBeNull(); // has deliveries
   });
 

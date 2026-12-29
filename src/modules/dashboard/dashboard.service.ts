@@ -80,8 +80,10 @@ export class DashboardService {
   }
 
   /** What a new business still has to do, in order: only what this person may do. Null once there is a first delivery, so nobody who is up and running sees it. */
+  // A shop's goods always leave from its own address; a dispatch company picks up somewhere else each time.
   private async start(tenantId: string, can: (key: string) => boolean) {
     const steps: [key: string, permission: string, done: string][] = [
+      ['place', 'settings.manage', `SELECT 1 FROM branches WHERE tenant_id = $1 AND address->>'latitude' IS NOT NULL`],
       ['vehicle', 'fleet.manage', 'SELECT 1 FROM vehicles WHERE tenant_id = $1'],
       ['driver', 'fleet.manage', 'SELECT 1 FROM drivers WHERE tenant_id = $1'],
       ['client', 'partners.manage', 'SELECT 1 FROM partners WHERE tenant_id = $1'],
@@ -89,7 +91,7 @@ export class DashboardService {
     ];
     if (!can('shipments.manage')) return null;
     const [{ own }] = await this.q(`SELECT EXISTS (SELECT 1 FROM organisation_settings WHERE tenant_id = $1 AND settings->>'delivers' = 'own') AS own`, [tenantId]);
-    const mine = steps.filter(([key, permission]) => can(permission) && !(own && key === 'client'));
+    const mine = steps.filter(([key, permission]) => can(permission) && key !== (own ? 'client' : 'place'));
     const [found] = await this.q(`SELECT ${mine.map(([key, , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
     return found.delivery ? null : mine.map(([key]) => ({ key, done: found[key] as boolean }));
   }
