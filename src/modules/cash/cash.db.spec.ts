@@ -56,7 +56,7 @@ describe('Cash on delivery (real database)', () => {
     const audit: any = { record: async () => undefined }, sequences = new SequencesService(db);
     const crew: any = { get: async (_t: string, id: string) => ({ id, fullName: 'x', registrationNumber: 'x' }), assertAssignable: async () => undefined, markOnTrip: async () => undefined, markAvailable: async () => undefined };
     shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), crew, crew,
-      { getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }) } as any, sequences, audit, ...([] as unknown as [any]));
+      { assertFields: async () => {}, getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }) } as any, sequences, audit, ...([] as unknown as [any]));
     // Two at one door would be a different story; here only money matters.
     Object.assign(shipments, { assertFree: async () => undefined, freeCrew: async () => undefined, tellFollower: async () => undefined });
     cash = new CashService(db, { getAccess: async (_t: string, u: string) => held.get(u) } as any, sequences, { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) } as any, audit);

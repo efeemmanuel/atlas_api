@@ -16,6 +16,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, ILike, In, QueryFailedError, Repository } from 'typeorm';
 import { AuditService } from '../../common/audit/audit.service';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
+import { SettingsService } from '../settings/settings.service';
 import { SequencesService } from '../../common/sequences/sequences';
 import { BranchScope } from '../access/access.service';
 import { BranchErrors } from '../branches/branches.errors';
@@ -36,6 +37,7 @@ export class VehiclesService {
     private readonly branches: BranchesService,
     private readonly sequences: SequencesService,
     private readonly audit: AuditService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ================================================================== reads
@@ -108,8 +110,14 @@ export class VehiclesService {
 
   // ================================================================= writes
 
+  /** For a list from a file, before anything is saved. */
+  assertFilledIn(tenantId: string, dto: CreateVehicleDto) {
+    return this.settings.assertFields(tenantId, 'vehicle', dto);
+  }
+
   async create(user: AuthUser, dto: CreateVehicleDto, scope: BranchScope = 'all'): Promise<Vehicle> {
     await this.assertBranchUsable(user.tenantId, dto.branchId, scope);
+    await this.settings.assertFields(user.tenantId, 'vehicle', dto);
     await this.assertRegistrationFree(user.tenantId, dto.registrationNumber);
 
     const vehicle = await this.save(
@@ -145,6 +153,7 @@ export class VehiclesService {
     if (changes.odometerKm !== undefined && changes.odometerKm < vehicle.odometerKm) {
       throw VehicleErrors.odometerDecreased(changes.odometerKm, vehicle.odometerKm);
     }
+    await this.settings.assertFields(user.tenantId, 'vehicle', { ...vehicle, ...changes }, changes);
     const before = { odometerKm: vehicle.odometerKm };
     await claimUnchanged(this.vehicles.manager, 'vehicles', { id, tenantId: user.tenantId }, updatedAt, vehicle);
     Object.assign(vehicle, changes);

@@ -9,7 +9,7 @@
  *   GET  /tenants/:id/people   POST /tenants/:id/people/:personId/reset-password, /unlock
  *   POST, DELETE /tenants/:id/invitations/:invitationId(/resend)
  */
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -17,11 +17,13 @@ import { Platform, PlatformCan } from '../../common/decorators/platform.decorato
 import { Public } from '../../common/decorators/public.decorator';
 import {
   ActivityFilters, ActivityQuery, ExportActivityQuery, CreatePlanDto, CreateTenantDto, FirstAdminDto, InsightsQuery, ListTenantsQuery, OrderDto, PeopleQuery, PlatformLoginDto, PlatformSetUpDto, PlatformTokenDto, SetupDto, SuspendDto,
-  UpdatePlanDto,
+  UpdatePlanDto, FormFieldsDto,
 } from './dto/platform.dto';
 import { PlatformAuthService } from './platform-auth.service';
 import { PlatformCatalogService } from './platform-catalog.service';
 import { COUNTRIES } from '../settings/catalog';
+import type { Delivers } from '../settings/entities/organisation-settings.entity';
+import { SettingsService } from '../settings/settings.service';
 import { PlatformTenantsService } from './platform-tenants.service';
 import { download } from '../../common/bulk/bulk-routes';
 import { PlatformActivityService } from './platform-activity.service';
@@ -41,6 +43,7 @@ export class PlatformController {
     private readonly tenants: PlatformTenantsService,
     private readonly insights: TenantInsightsService,
     private readonly activityLog: PlatformActivityService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ------------------------------------------------------------------ sign-in
@@ -136,6 +139,15 @@ export class PlatformController {
   @ApiOperation({ summary: 'How it is doing: figures over time against the period before, health, branches and people' })
   insightsOf(@Id() id: string, @Query() q: InsightsQuery) {
     return this.insights.get(id, q);
+  }
+  @PlatformCan('businesses.view') @Get('form-fields')
+  @ApiOperation({ summary: 'What the forms ask for, per kind of business' })
+  formFields() {
+    return this.settings.formRules();
+  }
+  @PlatformCan('businesses.setup') @Put('form-fields/:kind')
+  saveFormFields(@CurrentUser() user: AuthUser, @Param('kind', new ParseEnumPipe({ others: 'others', own: 'own' })) kind: Delivers, @Body() dto: FormFieldsDto) {
+    return this.settings.saveFormRules(user, kind, dto.fields);
   }
   @PlatformCan('businesses.setup') @Put('tenants/:id/setup')
   @ApiOperation({ summary: 'Its plan and own limits (the whole set)' })

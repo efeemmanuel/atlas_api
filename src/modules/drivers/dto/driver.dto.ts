@@ -24,10 +24,11 @@ export class CreateDriverDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   email?: string;
 
-  @ApiProperty({ example: 'ABC12345AA01', description: 'Saved in uppercase without spaces' })
+  @ApiPropertyOptional({ example: 'ABC12345AA01', description: 'Saved in uppercase without spaces. Whether it is needed: settings/form-fields.ts' })
+  @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.replace(/\s+/g, '').toUpperCase() : value))
   @Matches(/^[A-Z0-9/-]{4,30}$/, { message: 'Licence number must be 4 to 30 letters, numbers, dashes or slashes.' })
-  licenceNumber: string;
+  licenceNumber?: string | null;
 
   @ApiPropertyOptional({ example: 'E' })
   @IsOptional() @IsString() @MaxLength(20) @Transform(trim)
@@ -37,9 +38,9 @@ export class CreateDriverDto {
   @IsOptional() @IsDateString(date, { message: 'licenceIssuedAt must be a date like 2023-01-15.' })
   licenceIssuedAt?: string;
 
-  @ApiProperty({ example: '2028-01-14' })
+  @ApiPropertyOptional({ example: '2028-01-14' }) @IsOptional()
   @IsDateString(date, { message: 'licenceExpiresAt must be a date like 2028-01-14.' })
-  licenceExpiresAt: string;
+  licenceExpiresAt?: string | null;
 
   @ApiPropertyOptional({ enum: EmploymentType, default: EmploymentType.EMPLOYEE })
   @IsOptional() @IsEnum(EmploymentType)

@@ -64,7 +64,7 @@ describe("A client's own page (real database)", () => {
     amaka = (await repo(User).save({ tenantId: T, fullName: 'Amaka Eze', email: 'amaka@example.com', passwordHash: 'x', status: 'active' })).id;
     const role = await repo(Role).save({ tenantId: T, name: 'Owner', isSystem: true, permissions: [] });
     await repo(RoleAssignment).save({ tenantId: T, userId: amaka, roleId: role.id, scopeType: 'tenant', branchIds: [] });
-    const settings: any = { getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings: any = { assertFields: async () => {}, getOperational: async () => ({ proofOfDeliveryRequired: false }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
     const audit: any = { record: async () => undefined }, notices: any = { tell: async (_t: string, ids: string[], what: any) => void told.push({ ids, ...what }) };
     const crew: any = {};
     shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), crew, crew, settings, new SequencesService(db), audit, notices);

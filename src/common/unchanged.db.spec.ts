@@ -16,7 +16,7 @@ describe('Two people editing (real database)', () => {
     const branch = await db.getRepository(Branch).save({ tenantId: T, code: 'IKJ', name: 'Ikeja', status: 'active' } as any);
     id = (await db.getRepository(Driver).save({ tenantId: T, branchId: branch.id, code: 'DRV-1', fullName: 'Kunle Ade', phone: '+2348030000000', licenceNumber: 'L1', licenceExpiresAt: '2030-01-01', employmentType: 'employee' } as any)).id;
     const none: any = {};
-    drivers = new DriversService(db.getRepository(Driver), none, none, none, { record: jest.fn() } as any);
+    drivers = new DriversService(db.getRepository(Driver), none, none, { assertFields: jest.fn() } as any, { record: jest.fn() } as any);
   });
   afterAll(() => db?.destroy());
 

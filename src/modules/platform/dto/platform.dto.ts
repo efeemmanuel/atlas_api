@@ -4,7 +4,7 @@ import { DELIVERS, Delivers } from '../../settings/entities/organisation-setting
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsOptional, IsString, IsTimeZone, IsUrl,
-  IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested, IsObject,
 } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../../auth/dto/auth.dto';
 import { TEAM_SIZES, TeamSize } from '../../access/approvals';
@@ -226,4 +226,9 @@ export class ActivityQuery extends IntersectionType(PageDto, ActivityFilters) {
 export class ExportActivityQuery extends ActivityFilters {
   @ApiPropertyOptional({ enum: ['csv', 'xlsx'], default: 'xlsx' }) @IsOptional() @IsIn(['csv', 'xlsx'])
   format?: 'csv' | 'xlsx';
+}
+
+export class FormFieldsDto {
+  @ApiProperty({ description: 'Field to off, optional or required', example: { 'rider.email': 'off' } }) @IsObject()
+  fields: Record<string, unknown>;
 }

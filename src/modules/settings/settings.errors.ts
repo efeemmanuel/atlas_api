@@ -19,4 +19,8 @@ export const SettingsErrors = {
   logoNotPicture: () => new BadRequestException({ code: 'LOGO_NOT_PICTURE', message: "This picture can't be read. Choose a JPG or PNG." }),
 
   invalidTimezone: (tz: string) => new BadRequestException({ code: 'INVALID_TIMEZONE', message: `Unknown time zone: ${tz}.` }),
+
+  fieldMissing: (label: string) => new BadRequestException({ code: 'FIELD_REQUIRED', message: `Fill this in too: ${label.toLowerCase()}.` }),
+
+  fieldWrong: (label: string) => new BadRequestException({ code: 'FIELD_RULE_WRONG', message: `${label} can't be set like that.` }),
 };

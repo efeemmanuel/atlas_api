@@ -74,7 +74,7 @@ describe('VehiclesService', () => {
     schedules = new FakeRepo();
     records = new FakeRepo();
     const audit = { record: jest.fn() } as unknown as AuditService;
-    const settings = { getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }) };
+    const settings = { getOrganisation: async () => ({ country: 'NG', currency: 'NGN' }), assertFields: async () => {} };
     const branches = {
       get: async (tenantId: string, id: string, scope: 'all' | string[] = 'all') => {
         const b = branchRows.find((r) => r.id === id && r.tenantId === tenantId);
@@ -85,7 +85,7 @@ describe('VehiclesService', () => {
     let n = 0;
     const sequences = { next: async (_t: string, p: string) => `${p}-${String(++n).padStart(5, '0')}` };
     maintenance = new MaintenanceService(vehicles as any, types as any, docs as any, schedules as any, records as any, settings as any, audit);
-    service = new VehiclesService(vehicles as any, maintenance, branches as any, sequences as any, audit);
+    service = new VehiclesService(vehicles as any, maintenance, branches as any, sequences as any, audit, settings as any);
   });
 
   const truck = (extra: object = {}) => ({ branchId: LAG, registrationNumber: 'KJA-123-XY', type: VehicleType.TRUCK, odometerKm: 52300, ...extra });

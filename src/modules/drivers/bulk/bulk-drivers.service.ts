@@ -22,6 +22,7 @@ import { AuthUser } from '../../../common/decorators/current-user.decorator';
 import { BranchScope } from '../../access/access.service';
 import { Branch, BranchStatus } from '../../branches/entities/branch.entity';
 import { SettingsService } from '../../settings/settings.service';
+import { FieldRules, missingField } from '../../settings/form-fields';
 import { CreateDriverDto } from '../dto/driver.dto';
 import { DriversService } from '../drivers.service';
 
@@ -29,7 +30,7 @@ export const DRIVER_COLUMNS = [
   'branch', 'full_name', 'phone', 'email', 'licence_number', 'licence_class', 'licence_issued_at', 'licence_expires_at',
   'employment_type', 'emergency_contact_name', 'emergency_contact_phone',
 ];
-const REQUIRED_COLUMNS = ['branch', 'full_name', 'phone', 'licence_number', 'licence_expires_at'];
+const REQUIRED_COLUMNS = ['branch', 'full_name', 'phone'];
 const TYPE = 'drivers';
 
 const EXAMPLES: SheetRow[] = [
@@ -63,14 +64,15 @@ export class BulkDriversService implements OnModuleInit {
   async upload(user: AuthUser, file: UploadedSheet | undefined, scope: BranchScope): Promise<BulkJob> {
     const rows = await this.bulk.readSheet(file, DRIVER_COLUMNS, REQUIRED_COLUMNS);
     const branches = await this.branchMap(user.tenantId, scope);
+    const rules = await this.settings.fieldRules(user.tenantId);
     const country = (await this.settings.getOrganisation(user.tenantId)).country;
     const seen = new Set<string>();
 
     const checked: CheckedRow[] = [];
     for (const [i, data] of rows.entries()) {
       data.branch = data.branch.toUpperCase();
-      data.licence_number = data.licence_number.replace(/\s+/g, '').toUpperCase();
-      const problem = await this.checkRow(user.tenantId, data, branches, country, seen);
+      data.licence_number = (data.licence_number ?? '').replace(/\s+/g, '').toUpperCase();
+      const problem = await this.checkRow(user.tenantId, data, branches, country, seen, rules);
       checked.push({
         rowNumber: i + 2, // header is row 1
         data,
@@ -88,6 +90,7 @@ export class BulkDriversService implements OnModuleInit {
     branches: Map<string, Branch>,
     country: string,
     seen: Set<string>,
+    rules: FieldRules,
   ): Promise<Problem> {
     const branch = branches.get(d.branch);
     if (!branch) return { code: 'BRANCH_NOT_FOUND', message: `Branch code ${d.branch || '(empty)'} not found.` };
@@ -96,7 +99,9 @@ export class BulkDriversService implements OnModuleInit {
     const dto = plainToInstance(CreateDriverDto, toDto(d, branch.id));
     const errors = await validate(dto, { whitelist: true });
     if (errors.length) return { code: 'ROW_INVALID', message: Object.values(errors[0].constraints ?? {})[0] ?? 'Invalid row.' };
-    if (dto.licenceIssuedAt && dto.licenceExpiresAt <= dto.licenceIssuedAt) {
+    const missing = missingField(rules, 'rider', dto);
+    if (missing) return { code: 'FIELD_REQUIRED', message: `Fill this in too: ${missing.toLowerCase()}.` };
+    if (dto.licenceIssuedAt && dto.licenceExpiresAt && dto.licenceExpiresAt <= dto.licenceIssuedAt) {
       return { code: 'LICENCE_DATES_INVALID', message: 'The licence expiry date must be after the issue date.' };
     }
     try {
@@ -107,6 +112,7 @@ export class BulkDriversService implements OnModuleInit {
       return { code: body.code ?? 'INVALID_PHONE', message: String(body.message ?? 'Invalid phone number.') };
     }
 
+    if (!d.licence_number) return null;
     if (seen.has(d.licence_number)) return { code: 'ROW_DUPLICATE_IN_FILE', message: `Licence ${d.licence_number} appears more than once in this file.` };
     seen.add(d.licence_number);
     const existing = await this.drivers.findByLicence(tenantId, d.licence_number);
@@ -162,10 +168,10 @@ function toDto(d: SheetRow, branchId: string) {
     fullName: d.full_name,
     phone: d.phone,
     email: d.email || undefined,
-    licenceNumber: d.licence_number,
+    licenceNumber: d.licence_number || undefined,
     licenceClass: d.licence_class || undefined,
     licenceIssuedAt: d.licence_issued_at || undefined,
-    licenceExpiresAt: d.licence_expires_at,
+    licenceExpiresAt: d.licence_expires_at || undefined,
     employmentType: d.employment_type ? d.employment_type.toLowerCase() : undefined,
     emergencyContactName: d.emergency_contact_name || undefined,
     emergencyContactPhone: d.emergency_contact_phone || undefined,

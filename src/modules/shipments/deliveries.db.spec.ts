@@ -62,7 +62,7 @@ describe('Deliveries (real database)', () => {
     ngozi = (await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi', type: 'business', status: 'active' })).id;
     theirs = (await repo(Partner).save({ tenantId: OTHER, code: 'CUS-1', name: 'Not ours', type: 'business', status: 'active' })).id;
     [{ today }] = await db.query(`SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS today`);
-    const settings = { getOperational: async () => ({ proofOfDeliveryRequired: proof }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    const settings = { assertFields: async () => {}, getOperational: async () => ({ proofOfDeliveryRequired: proof }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
     shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), crew(Driver) as any, crew(Vehicle) as any, settings as any, new SequencesService(db), { record: jest.fn() } as any, { tell: async () => undefined } as any);
     deliveries = new DeliveriesService(db, settings as any);
     riders = new RidersService(db, { assignable: () => repo(Vehicle).find({ where: { tenantId: T, availability: 'available' }, order: { registrationNumber: 'ASC' } }) } as any);
@@ -146,7 +146,7 @@ describe('Deliveries (real database)', () => {
   });
 
   it('the same rider at once: dispatching, delivering and moving vehicles never deadlock', async () => {
-    const vehicles = new VehiclesService(repo(Vehicle), {} as any, {} as any, {} as any, { record: jest.fn() } as any);
+    const vehicles = new VehiclesService(repo(Vehicle), {} as any, {} as any, {} as any, { record: jest.fn() } as any, { assertFields: jest.fn() } as any);
     for (let round = 0; round < 15; round++) {
       const [a, b] = [await make({ driverId: musa, vehicleId: bike }), await make({ driverId: musa, vehicleId: bike })];
       await shipments.dispatch(user, a.id, undefined);
@@ -165,7 +165,7 @@ describe('Deliveries (real database)', () => {
 
   it('gives a vehicle to one driver to keep, and moves them only when asked', async () => {
     const audit = { record: jest.fn() } as any, none: any = {};
-    const service = new VehiclesService(repo(Vehicle), none, none, none, audit);
+    const service = new VehiclesService(repo(Vehicle), none, none, none, audit, { assertFields: jest.fn() } as any);
     const all = { has: () => true };
     const has = async () => (await withAssigned(db, T, 'vehicle', [{ id: bike }, { id: van }], all)).map((x: any) => x.assigned?.name ?? null);
     expect(await has()).toEqual([null, null]);
@@ -186,7 +186,7 @@ describe('Deliveries (real database)', () => {
     await expect(service.assignDriver({ ...user, tenantId: OTHER }, bike, { driverId: musa })).rejects.toMatchObject(code('VEHICLE_NOT_FOUND'));
     // Somebody who left keeps nothing, and can't be given one.
     await service.assignDriver(user, bike, { driverId: emeka, move: true });
-    const drivers = new DriversService(repo(Driver), none, none, none, audit);
+    const drivers = new DriversService(repo(Driver), none, none, { assertFields: jest.fn() } as any, audit);
     await drivers.deactivate(user, emeka);
     expect((await has())[0]).toBeNull();
     await expect(service.assignDriver(user, bike, { driverId: emeka })).rejects.toMatchObject(code('DRIVER_NOT_ACTIVE'));

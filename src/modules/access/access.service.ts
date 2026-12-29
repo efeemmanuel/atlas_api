@@ -129,7 +129,7 @@ export class AccessService implements OnModuleInit {
     const scopes = [...(await this.getAccess(user.tenantId, user.userId)).values()];
     const mine = scopes.includes('all') ? null : [...new Set(scopes.flat())];
     const rows = await this.branches.find({ where: { tenantId: user.tenantId, ...(mine && { id: In(mine) }) }, order: { isDefault: 'DESC', name: 'ASC' } });
-    return rows.map(({ id, code, name, status, isDefault, address }) => ({ id, code, name, status, isDefault, latitude: address?.latitude ?? null, longitude: address?.longitude ?? null }));
+    return rows.map(({ id, code, name, status, isDefault, address }) => ({ id, code, name, status, isDefault, latitude: address?.latitude ?? null, longitude: address?.longitude ?? null, line1: address?.line1 ?? null, city: address?.city ?? null, state: address?.state ?? null }));
   }
 
   // ==================================================================== roles

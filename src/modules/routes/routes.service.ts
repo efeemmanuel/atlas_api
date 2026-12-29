@@ -219,7 +219,7 @@ export class RoutesService {
     const NOT_BUSY = (who: string) => `NOT EXISTS (SELECT 1 FROM shipments s LEFT JOIN routes r ON r.id = s.route_id WHERE s.tenant_id = $1 AND s.${who} = x.id AND s.status::text IN ('assigned','ready','dispatched','in_transit','delivery_failed') AND (s.route_id IS NULL OR r.day = $3::date))`;
     const [all, drivers]: [{ id: string; name: string; type: string; driverId: string | null }[], { id: string; name: string }[]] = await Promise.all([
       this.db.query(`SELECT x.id, x.registration_number AS name, x.type::text AS type, x.assigned_driver_id AS "driverId" FROM vehicles x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND ${NOT_BUSY('vehicle_id')} ORDER BY x.registration_number LIMIT ${MOST_CREWS}`, [tenantId, branchId, day]),
-      this.db.query(`SELECT x.id, x.full_name AS name FROM drivers x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND x.licence_expires_at >= $3::date AND x.availability::text <> 'off_duty' AND ($4 OR x.availability::text <> 'on_trip') AND ${NOT_BUSY('driver_id')} ORDER BY x.full_name LIMIT ${MOST_CREWS}`, [tenantId, branchId, day, later]),
+      this.db.query(`SELECT x.id, x.full_name AS name FROM drivers x WHERE x.tenant_id = $1 AND x.branch_id = $2 AND x.status = 'active' AND (x.licence_expires_at IS NULL OR x.licence_expires_at >= $3::date) AND x.availability::text <> 'off_duty' AND ($4 OR x.availability::text <> 'on_trip') AND ${NOT_BUSY('driver_id')} ORDER BY x.full_name LIMIT ${MOST_CREWS}`, [tenantId, branchId, day, later]),
     ]);
     const ok = await Promise.all(all.map((v) => this.vehicles.assertAssignable(tenantId, v.id, day, later).then(() => true, () => false)));
     const vehicles = all.filter((_, i) => ok[i]);

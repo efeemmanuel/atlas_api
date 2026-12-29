@@ -57,7 +57,7 @@ describe('SettingsService', () => {
 
     const byEntity = new Map<unknown, FakeRepo>([[OrganisationSettings, org]]);
     const manager = { getRepository: (cls: unknown) => byEntity.get(cls) };
-    const dataSource = { transaction: (work: any) => work(manager), query: async (sql: string) => (sql.includes('fee_from') ? [open] : recorded.map((currency) => ({ currency }))) };
+    const dataSource = { transaction: (work: any) => work(manager), query: async (sql: string) => (/fee_from|delivered|requests/.test(sql) ? [open] : recorded.map((currency) => ({ currency }))) };
     recorded = [];
     open = {};
 
@@ -125,6 +125,14 @@ describe('SettingsService', () => {
       open = {};
       expect((await service.updateOrganisation(owner, { settings: { cashAtDoor: false } })).settings).toMatchObject({ cashAtDoor: false, feeFrom: 'client' });
       expect((await service.updateOrganisation(owner, { settings: { cashAtDoor: true } })).settings).toMatchObject({ cashAtDoor: true });
+    });
+
+    it('changes what a business delivers only while nothing is open, and the rest follows', async () => {
+      open = { deliveries: 1 };
+      await expectError(service.updateOrganisation(owner, { settings: { delivers: 'own' } }), 'DELIVERS_STILL_OPEN');
+      open = {};
+      expect((await service.updateOrganisation(owner, { settings: { delivers: 'own' } })).settings).toMatchObject({ delivers: 'own', tellReceivers: true, clientPages: false });
+      expect((await service.updateOrganisation(owner, { settings: { delivers: 'others' } })).settings).toMatchObject({ delivers: 'others', clientPages: true });
     });
 
     it('merges nested settings instead of wiping them', async () => {

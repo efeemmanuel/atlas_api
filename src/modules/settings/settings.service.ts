@@ -18,9 +18,11 @@ import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings, OWN_FEE_FROM, OWN_GOODS, SWITCHES } from './entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings, OWN_FEE_FROM, OWN_GOODS, SWITCHES, DELIVERS, Delivers } from './entities/organisation-settings.entity';
 import { checkRate } from '../rider-pay/rider-pay.errors';
 import { cashStillOpen, stillOpen } from '../cash/still-open';
+import { FormRules } from './entities/form-rules.entity';
+import { FIELD_KEYS, FIELD_STATES, FieldKey, FieldRules, FORM_FIELDS, missingField, rulesOf } from './form-fields';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
@@ -215,6 +217,37 @@ export class SettingsService {
   }
 
   /** What the app needs for every user to paint the screens: name, colour, logo, money, time zone, switches and approvals. */
+  /** What the forms of this business ask for (form-fields.ts). */
+  async fieldRules(tenantId: string): Promise<FieldRules> {
+    const { delivers } = await this.getOperational(tenantId);
+    return rulesOf(delivers, (await this.dataSource.getRepository(FormRules).findOneBy({ kind: delivers }))?.fields);
+  }
+
+  /** Refuses a record without something this kind of business must fill in. `changed`: only what was sent. */
+  async assertFields(tenantId: string, form: 'rider' | 'vehicle' | 'delivery', record: object, changed?: object) {
+    const missing = missingField(await this.fieldRules(tenantId), form, record, changed);
+    if (missing) throw SettingsErrors.fieldMissing(missing);
+  }
+
+  /** For the Atlas team: every field, and what counts for each kind of business. */
+  async formRules() {
+    const saved = await this.dataSource.getRepository(FormRules).find();
+    const fields = FIELD_KEYS.map((key) => ({ key, label: FORM_FIELDS[key].label, mayRequire: !('filled' in FORM_FIELDS[key]) }));
+    return { fields, rules: Object.fromEntries(DELIVERS.map((k) => [k, rulesOf(k, saved.find((r) => r.kind === k)?.fields)])) as Record<Delivers, FieldRules> };
+  }
+
+  async saveFormRules(user: AuthUser, kind: Delivers, fields: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(fields)) {
+      const f = (FIELD_KEYS as string[]).includes(k) ? FORM_FIELDS[k as FieldKey] : null;
+      if (!f || !(FIELD_STATES as readonly unknown[]).includes(v) || (v === 'required' && 'filled' in f)) throw SettingsErrors.fieldWrong(f?.label ?? 'This field');
+    }
+    const before = (await this.formRules()).rules[kind], after = { ...before, ...(fields as Partial<FieldRules>) };
+    await this.dataSource.getRepository(FormRules).save({ kind, fields: after });
+    const changed = FIELD_KEYS.filter((k) => before[k] !== after[k]);
+    if (changed.length) await this.audit.record({ actorUserId: user.userId, action: 'platform.form_fields_changed', entityType: 'platform', details: { kind, before: Object.fromEntries(changed.map((k) => [k, before[k]])), after: Object.fromEntries(changed.map((k) => [k, after[k]])) } });
+    return this.formRules();
+  }
+
   async branding(tenantId: string) {
     const [o, rules] = await Promise.all([this.getOrganisation(tenantId), this.getOperational(tenantId)]);
     return {
@@ -233,6 +266,8 @@ export class SettingsService {
       tellReceivers: rules.tellReceivers,
       /** Parts of Atlas this business has on; the others stay out of the screens. */
       switches: { ...Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])), clients: rules.delivers !== 'own' },
+      /** What the forms ask for: off, optional or required. */
+      fields: await this.fieldRules(tenantId),
       /** When a second person has to agree: none, important or all. */
       approvals: await this.approvals(tenantId),
     };
