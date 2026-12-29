@@ -49,6 +49,8 @@ export interface OperationalSettings {
   approvals: ApprovalChoice;
   /** In a small team cash is counted by a second person from this amount on, or when it is short. 0 = always. */
   cashSecondCountFrom: number;
+  /** Whose goods this business delivers: of its clients, or its own (a shop with its own riders: no clients, and the money at the door is its own). */
+  delivers: Delivers;
   /** A delivery is only closed with the code the receiver has. */
   deliveryCode: boolean;
   /**
@@ -84,6 +86,13 @@ export interface OperationalSettings {
 export const SWITCHES = ['clientPages', 'clientRequests', 'customerLinks', 'cashAtDoor', 'closeDay', 'askAtlas', 'suggestRiders'] as const;
 export type Switch = (typeof SWITCHES)[number];
 
+export const DELIVERS = ['others', 'own'] as const;
+export type Delivers = (typeof DELIVERS)[number];
+/** What follows from delivering your own goods: there is no client to tell, to give a page or to bill. */
+export const OWN_GOODS = { delivers: 'own', tellReceivers: true, clientPages: false, clientRequests: false, customerLinks: false } as const;
+/** Who can pay for a delivery then: the customer at the door, or they did already. */
+export const OWN_FEE_FROM = ['receiver', 'paid'];
+
 export const UPDATE_MOMENTS = ['ready', 'on_the_way', 'delayed', 'nearby', 'delivered', 'failed'] as const;
 export type UpdateMoment = (typeof UPDATE_MOMENTS)[number];
 export const UPDATE_WAYS = ['email', 'sms', 'whatsapp'] as const;
@@ -111,6 +120,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   teamSize: null,
   approvals: 'auto',
   cashSecondCountFrom: 0,
+  delivers: 'others',
   deliveryCode: true,
   tellReceivers: false,
   customerUpdates: true,

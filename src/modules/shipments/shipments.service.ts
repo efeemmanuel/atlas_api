@@ -251,8 +251,9 @@ export class ShipmentsService {
   private async doorMoney(tenantId: string, dto: UpdateDeliveryDto, keep?: Shipment | null) {
     if (keep) return { charge: keep.charge, collectGoods: keep.collectGoods, feeFrom: keep.feeFrom };
     const money = { charge: dto.charge || null, collectGoods: dto.collectGoods || null, feeFrom: dto.feeFrom ?? null };
-    if ((money.collectGoods || money.feeFrom === 'receiver' || money.feeFrom === 'goods') && !((await this.settings.getOperational(tenantId)).cashAtDoor ?? true)) throw CashErrors.off();
-    checkTerms({ ...money, customerPartnerId: dto.customerId ?? null });
+    const { cashAtDoor, delivers } = await this.settings.getOperational(tenantId);
+    if ((money.collectGoods || money.feeFrom === 'receiver' || money.feeFrom === 'goods') && !(cashAtDoor ?? true)) throw CashErrors.off();
+    checkTerms({ ...money, customerPartnerId: dto.customerId ?? null }, delivers);
     return money;
   }
 

@@ -18,9 +18,9 @@ import { oncePerRequest } from '../../common/request-cache';
 import { Tenant } from '../auth/entities/tenant.entity';
 import { FALLBACK_COUNTRY, findCountry } from './catalog';
 import { UpdateAppearanceDto, UpdateOrganisationDto } from './dto/settings.dto';
-import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings, SWITCHES } from './entities/organisation-settings.entity';
+import { DEFAULT_OPERATIONAL_SETTINGS, OperationalSettings, OrganisationSettings, OWN_FEE_FROM, OWN_GOODS, SWITCHES } from './entities/organisation-settings.entity';
 import { checkRate } from '../rider-pay/rider-pay.errors';
-import { cashStillOpen } from '../cash/still-open';
+import { cashStillOpen, stillOpen } from '../cash/still-open';
 import { SettingsErrors } from './settings.errors';
 
 // Lists of valid codes built into Node (no extra package needed).
@@ -92,13 +92,23 @@ export class SettingsService {
 
     if (settings?.riderPay || settings?.riderPayValue !== undefined) checkRate(updated.settings.riderPay ?? 'none', updated.settings.riderPayValue ?? 0);
 
+    if (settings?.delivers && settings.delivers !== (current.settings.delivers ?? 'others')) {
+      const open = await stillOpen(this.dataSource, user.tenantId);
+      if (open.length) throw SettingsErrors.deliversOpen(open);
+      if (settings.delivers === 'others') Object.assign(updated.settings, { tellReceivers: false, clientPages: true, clientRequests: true, customerLinks: true }, withoutUndefined(settings));
+    }
+    if (updated.settings.delivers === 'own') {
+      Object.assign(updated.settings, OWN_GOODS);
+      if (!OWN_FEE_FROM.includes(updated.settings.feeFrom)) updated.settings.feeFrom = 'paid';
+    }
+
     if (updated.settings.cashAtDoor === false && settings) {
       if (settings.cashAtDoor === false && current.settings.cashAtDoor !== false) {
         const open = await cashStillOpen(this.dataSource, user.tenantId);
         if (open.length) throw SettingsErrors.cashOpen(open);
       }
       // Nobody pays at the door any more, so a new delivery can't start with that either.
-      if (['receiver', 'goods'].includes(updated.settings.feeFrom)) updated.settings.feeFrom = 'client';
+      if (['receiver', 'goods'].includes(updated.settings.feeFrom)) updated.settings.feeFrom = updated.settings.delivers === 'own' ? 'paid' : 'client';
     }
 
     const rules = changedRules({ ...DEFAULT_OPERATIONAL_SETTINGS, ...current.settings }, { ...DEFAULT_OPERATIONAL_SETTINGS, ...updated.settings });
@@ -222,7 +232,7 @@ export class SettingsService {
       /** Messages about deliveries go to the receiver; otherwise to the client. */
       tellReceivers: rules.tellReceivers,
       /** Parts of Atlas this business has on; the others stay out of the screens. */
-      switches: Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])),
+      switches: { ...Object.fromEntries(SWITCHES.map((k) => [k, rules[k]])), clients: rules.delivers !== 'own' },
       /** When a second person has to agree: none, important or all. */
       approvals: await this.approvals(tenantId),
     };

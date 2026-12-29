@@ -1,5 +1,6 @@
 /** A company that is signing up by itself, and how the Atlas team has set that up. */
 import { Column, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm';
+import type { Delivers } from '../settings/entities/organisation-settings.entity';
 import { BaseEntity } from '../../common/entities/base.entity';
 
 /** One try. The business is made only once the code is right (and approved, when that is on); then the row goes. */
@@ -9,6 +10,8 @@ export class SignUp extends BaseEntity {
   @Column({ name: 'business_name', length: 150 }) businessName: string;
   @Column({ name: 'full_name', length: 150 }) fullName: string;
   @Column({ length: 254 }) email: string;
+  /** Whose goods they deliver. */
+  @Column({ type: 'varchar', length: 10, default: 'others' }) delivers: Delivers;
   /** Asked, never checked. */
   @Column({ type: 'varchar', length: 20, nullable: true }) phone: string | null;
   @Column({ name: 'password_hash', length: 100, select: false }) passwordHash: string;

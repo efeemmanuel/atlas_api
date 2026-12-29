@@ -19,3 +19,17 @@ export async function cashStillOpen(db: Pick<EntityManager, 'query'>, tenantId: 
     r.short && `${many(r.short, 'count', 'counts')} with money missing`, r.clients && `${many(r.clients, 'client', 'clients')} to pay`,
   ].filter((x): x is string => !!x);
 }
+
+/** Everything that would be read in another way when a business starts, or stops, delivering for clients: deliveries on their way, money of the door, and bills. */
+export async function stillOpen(db: Pick<EntityManager, 'query'>, tenantId: string): Promise<string[]> {
+  const [[r], money] = await Promise.all([
+    db.query(
+      `SELECT (SELECT count(*)::int FROM shipments WHERE tenant_id = $1 AND status NOT IN ('delivered','returned','cancelled')) AS deliveries,
+              (SELECT count(*)::int FROM delivery_requests WHERE tenant_id = $1 AND status = 'waiting') AS asked`, [tenantId]),
+    cashStillOpen(db, tenantId),
+  ]);
+  return [
+    r.deliveries && `${many(r.deliveries, 'delivery', 'deliveries')} not finished`, r.asked && `${many(r.asked, 'request', 'requests')} of clients`,
+    ...money.filter((x) => !/still to collect money for$|of clients with money/.test(x)),
+  ].filter((x): x is string => !!x);
+}

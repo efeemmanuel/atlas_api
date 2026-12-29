@@ -88,7 +88,8 @@ export class DashboardService {
       ['delivery', 'shipments.manage', 'SELECT 1 FROM shipments WHERE tenant_id = $1'],
     ];
     if (!can('shipments.manage')) return null;
-    const mine = steps.filter(([, permission]) => can(permission));
+    const [{ own }] = await this.q(`SELECT EXISTS (SELECT 1 FROM organisation_settings WHERE tenant_id = $1 AND settings->>'delivers' = 'own') AS own`, [tenantId]);
+    const mine = steps.filter(([key, permission]) => can(permission) && !(own && key === 'client'));
     const [found] = await this.q(`SELECT ${mine.map(([key, , sql]) => `EXISTS (${sql}) AS "${key}"`).join(', ')}`, [tenantId]);
     return found.delivery ? null : mine.map(([key]) => ({ key, done: found[key] as boolean }));
   }
