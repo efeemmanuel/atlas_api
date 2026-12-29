@@ -12,5 +12,5 @@ export const RouteErrors = {
   branchNotFound: () => new NotFoundException({ code: 'BRANCH_NOT_FOUND', message: 'Branch not found, or it is closed.' }),
   inPast: () => new BadRequestException({ code: 'ROUTE_IN_PAST', message: 'Choose today or a later day.' }),
   left: (number: string) => new ConflictException({ code: 'ROUTE_LEFT', message: `${number} has already left or was cancelled, so it can't be changed.` }),
-  notToday: (number: string, day: string) => new ConflictException({ code: 'ROUTE_OTHER_DAY', message: `${number} is planned for ${day}. Change its day to send it out now.` }),
+  notToday: (number: string, day: string) => new ConflictException({ code: 'ROUTE_OTHER_DAY', message: `${number} is planned for ${new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}. Change its day to send it out now.` }),
 };
