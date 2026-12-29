@@ -52,6 +52,10 @@ Words: a client sends goods and pays; a receiver gets them; a rider carries them
 - You can't change anything in Atlas, only answer. Never say you did or will do something.
 - Reply with JSON only.`;
 
+const SHOP_RULES = RULES.replace('software for a dispatch company', 'software for deliveries, in a shop that brings its own goods to its customers')
+  .replace('a client sends goods and pays; a receiver gets them;', 'a customer ordered the goods and gets them; there are no clients;');
+const textFor = (r: Ready, a: Asker) => (a.own && r.key === 'pay' ? 'What do I have to pay riders?' : r.text);
+
 @Injectable()
 export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
@@ -77,7 +81,7 @@ export class AssistantService {
       left,
       brief: owners.includes(user.userId) ? await this.morning.lines(user.tenantId) : [],
       // How today goes is what people ask first; it stands last in the list because its words fit nearly anything.
-      ready: [READY.at(-1)!, ...READY.slice(0, -1)].filter((r) => names.includes(r.look[0][0])).map(({ key, text }) => ({ key, text })),
+      ready: [READY.at(-1)!, ...READY.slice(0, -1)].filter((r) => names.includes(r.look[0][0])).filter((r) => !a.own || r.key !== 'clients').map((r) => ({ key: r.key, text: textFor(r, a) })),
     };
   }
 
@@ -89,10 +93,10 @@ export class AssistantService {
 
   async ask(user: AuthUser, dto: AskDto) {
     const a = await this.lookups.asker(user, dto.branchId);
-    const names = this.lookups.names(a), ours = READY.filter((r) => names.includes(r.look[0][0]));
+    const names = this.lookups.names(a), ours = READY.filter((r) => !(a.own && r.key === 'clients') && names.includes(r.look[0][0]));
     const ready = dto.ready ? ours.find((r) => r.key === dto.ready) : undefined;
     if (dto.ready && !ready) throw AssistantErrors.notFound();
-    const question = ready?.text ?? dto.question!;
+    const question = (ready && textFor(ready, a)) ?? dto.question!;
     const { live, why } = await this.gate.take(user.tenantId, 'ai');
 
     const said = dto.chatId ? await this.earlier(a, dto.chatId) : [];
@@ -154,7 +158,7 @@ export class AssistantService {
 
   // ================================================================ the AI
 
-  private send = async (a: Asker, system: string, prompt: string) => (await this.ai.ask(a.user.tenantId, prompt, { system: `${RULES}\n${system}`, maxTokens: 4000 })).text;
+  private send = async (a: Asker, system: string, prompt: string) => (await this.ai.ask(a.user.tenantId, prompt, { system: `${a.own ? SHOP_RULES : RULES}\n${system}`, maxTokens: 4000 })).text;
 
   private choosing = (a: Asker) => `Today is ${new Date(`${a.today}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })} ${a.today}; a week starts on Monday. You have no figures yet. Choose what Atlas should look up to answer the question, at most ${LOOKUPS_AT_ONCE}:
 ${this.lookups.help(a)}

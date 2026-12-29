@@ -7,6 +7,7 @@ Atlas does one thing: deliveries. No stock, orders, production, haulage, passeng
 (the full version is kept on `feature/bus-driver-link`). Don't bring them back without asking the owner.
 Two kinds of business (`delivers` in Settings, chosen at sign-up): `others` delivers for clients; `own` is a shop with its own riders, without clients: `OWN_GOODS` says what follows,
 a delivery with a client is refused, and money without a client is all the business's own (`share`). It changes only while nothing is open (`stillOpen`).
+Its customers are the receivers, known by phone from earlier deliveries (`ShipmentsService.before`), never a table of their own; Ask Atlas and the templates say "customer" there.
 
 Words: the **client** (seller) sends goods and pays us; the **receiver** gets them; the **rider** is the driver of any vehicle. In code a client is a `partner`, a delivery a `shipment`.
 

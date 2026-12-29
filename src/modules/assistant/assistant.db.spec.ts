@@ -169,6 +169,23 @@ describe('Ask Atlas (real database)', () => {
     expect((await s.start(user())).left).toEqual({ of: 1, used: 1 });
   });
 
+  it('in a shop that delivers its own goods there are no clients, only customers', async () => {
+    await db.query(`UPDATE organisation_settings SET settings = settings || '{"delivers":"own"}' WHERE tenant_id = $1`, [T]);
+    try {
+      await make({ customerPartnerId: null });
+      const a = await lookups.asker(user()), { ready } = await s.start(user());
+      expect(lookups.names(a)).toEqual(expect.not.arrayContaining(['owed', 'to_clients']));
+      expect(`${lookups.help(a)} ${JSON.stringify(ready)}`).not.toMatch(/client|receiver/i);
+      expect((await run('list')).headers).toEqual(['Delivery', 'Customer', 'Town', 'Rider', 'Due', 'Where it stands']);
+      expect((await run('owed')).title).toBe('Not available');
+      expect((await run('deliveries', { by: 'client' })).rows).toEqual([]);
+      replies = [{ look: [] }, { answer: 'Fine.' }];
+      await s.ask(user(), { question: 'How are things?' } as any);
+      expect(asked[0].system).toMatch(/there are no clients/);
+      expect(asked[0].system).not.toMatch(/a client sends|software for a dispatch company/);
+    } finally { await db.query(`UPDATE organisation_settings SET settings = settings - 'delivers' WHERE tenant_id = $1`, [T]); }
+  });
+
   it('nothing goes to the AI before somebody agreed', async () => {
     await repo(Consent).createQueryBuilder().delete().execute();
     expect(await s.ask(user(), { ready: 'late' })).toMatchObject({ answer: null, found: [{ name: 'list' }, { name: 'road' }] });

@@ -19,7 +19,7 @@ import { Candidate, match } from './matcher';
 
 export interface Found { name: string; title: string; period?: string; headers: string[]; rows: string[][]; note?: string; href?: string }
 export type Args = Record<string, unknown>;
-export interface Asker { user: AuthUser; access: Map<string, BranchScope>; branchId?: string; today: string; timezone: string; currency: string }
+export interface Asker { user: AuthUser; access: Map<string, BranchScope>; branchId?: string; today: string; timezone: string; currency: string; /** Delivers its own goods: no clients, and the receiver is its customer. */ own: boolean }
 interface Lookup { needs: string[]; help: (a: Asker) => string; run: (a: Asker, args: Args) => Promise<Found> }
 interface Who { client: string | null; rider: string | null; branches: string[] | null; names: string }
 
@@ -44,6 +44,8 @@ const RIDER = `coalesce(d.full_name, s.truck_driver, s.provider_name)`;
 const num = (n: number) => new Intl.NumberFormat('en-NG', { maximumFractionDigits: 2 }).format(n);
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const like = (s: string) => `%${s.replace(/[\\%_]/g, '\\$&')}%`;
+/** What the AI may ask for in a shop: nothing about clients. */
+const shopHelp = (t: string) => t.replace(/"client"\||\|"client"|"client", /g, '').replace(/clients and riders/g, 'riders').replace(/, deliveries not invoiced yet or without a price/g, '').replace(/receiver/g, 'customer');
 const word = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 60) : null);
 
 @Injectable()
@@ -51,13 +53,13 @@ export class LookupsService {
   constructor(private readonly db: DataSource, private readonly rights: AccessService) {}
 
   async asker(user: AuthUser, branchId?: string): Promise<Asker> {
-    const [access, [o]] = await Promise.all([this.rights.getAccess(user.tenantId, user.userId), this.db.query('SELECT currency, timezone FROM organisation_settings WHERE tenant_id = $1', [user.tenantId])]);
-    return { user, access, branchId, today: todayIn(o.timezone), timezone: o.timezone, currency: o.currency };
+    const [access, [o]] = await Promise.all([this.rights.getAccess(user.tenantId, user.userId), this.db.query(`SELECT currency, timezone, coalesce(settings->>'delivers', '') = 'own' AS own FROM organisation_settings WHERE tenant_id = $1`, [user.tenantId])]);
+    return { own: o.own, user, access, branchId, today: todayIn(o.timezone), timezone: o.timezone, currency: o.currency };
   }
 
-  names = (a: Asker) => Object.keys(this.all).filter((n) => this.all[n].needs.every((k) => a.access.has(k)));
+  names = (a: Asker) => Object.keys(this.all).filter((n) => !(a.own && ['owed', 'to_clients'].includes(n)) && this.all[n].needs.every((k) => a.access.has(k)));
   /** What the AI is told it may ask for: only what this person may see. */
-  help = (a: Asker) => this.names(a).map((n) => `- {"name":"${n}"} ${this.all[n].help(a)}`).join('\n');
+  help = (a: Asker) => this.names(a).map((n) => `- {"name":"${n}"} ${a.own ? shopHelp(this.all[n].help(a)) : this.all[n].help(a)}`).join('\n');
 
   async run(a: Asker, name: string, args: Args = {}): Promise<Found> {
     if (!this.names(a).includes(name)) return { name: String(name).slice(0, 40), title: 'Not available', headers: [], rows: [], note: 'This person may not see that, or Atlas has no such figure.' };
@@ -84,7 +86,7 @@ export class LookupsService {
         const SUMS = `count(*)::int AS n, coalesce(sum(i.items), 0)::float8 AS items, count(*) FILTER (WHERE s.on_time = false)::int AS late, coalesce(sum(coalesce(s.charge, 0) + coalesce(s.waiting_charge, 0)), 0)::float8 AS price`;
         const title = `${SAID[which]}${item ? ` with "${item}"` : ''}${w.names && `: ${w.names}`}`, itemHead = item ? `Items with "${item}"` : 'Items';
         const by = { day: [`${at}::text`, 'Day'], client: ['k.name', 'Client'], rider: [RIDER, 'Rider'], town: [`s.destination_address->>'city'`, 'Town'], item: ['', 'Item'] }[String(args.by)];
-        if (by && ((args.by === 'client' && !a.access.has('partners.view')) || (args.by === 'rider' && !a.access.has('fleet.view')))) return this.no(title, 'This person may not see that list.');
+        if (by && ((args.by === 'client' && (a.own || !a.access.has('partners.view'))) || (args.by === 'rider' && !a.access.has('fleet.view')))) return this.no(title, 'This person may not see that list.');
         if (args.by === 'item') {
           const rows = await this.db.query(`SELECT lower(l.description) AS name, sum(l.quantity_planned)::float8 AS items, count(DISTINCT s.id)::int AS n, count(*) OVER ()::int AS total ${base.replace('LEFT JOIN LATERAL', 'JOIN shipment_lines l ON l.shipment_id = s.id AND ($7::text IS NULL OR l.description ILIKE $7) LEFT JOIN LATERAL')} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ${ROWS}`, p(c.from, c.to));
           return { name: '', title: `${title}, per item`, period: this.span(c), headers: ['Item', 'How many', 'Deliveries'], rows: rows.map((r: any) => [r.name ?? 'No description', num(r.items), num(r.n)]), href: '/shipments', ...this.first(rows) };
@@ -114,9 +116,9 @@ export class LookupsService {
             WHERE s.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND (${sql}) AND ($3::uuid IS NULL OR s.customer_partner_id = $3) AND ($4::uuid IS NULL OR s.driver_id = $4) AND ($5::text IS NULL OR s.number ILIKE $5 OR s.receiver_name ILIKE $5)
             ORDER BY ${find ? 's.created_at DESC' : 's.expected_delivery_to NULLS LAST, s.number'} LIMIT ${ROWS}`,
           [a.user.tenantId, this.within(a, w, 'shipments.view'), w.client, w.rider, find && like(find)]);
-        const [clients, riders] = [a.access.has('partners.view'), a.access.has('fleet.view')];
+        const [clients, riders] = [!a.own && a.access.has('partners.view'), a.access.has('fleet.view')];
         return {
-          name: '', title: `${title}${w.names && `: ${w.names}`}`, href: rows.length === 1 ? `/shipments/${rows[0].id}` : '/shipments', headers: ['Delivery', ...(clients ? ['Client'] : []), 'Receiver', 'Town', ...(riders ? ['Rider'] : []), 'Due', 'Where it stands'],
+          name: '', title: `${title}${w.names && `: ${w.names}`}`, href: rows.length === 1 ? `/shipments/${rows[0].id}` : '/shipments', headers: ['Delivery', ...(clients ? ['Client'] : []), a.own ? 'Customer' : 'Receiver', 'Town', ...(riders ? ['Rider'] : []), 'Due', 'Where it stands'],
           rows: rows.map((r) => [r.number, ...(clients ? [r.client ?? ''] : []), r.receiver ?? '', r.town ?? '', ...(riders ? [r.rider ?? 'none'] : []), r.due ? day(r.due) : '', `${STATUS[r.status]}${r.late ? ', late' : ''}`]), note: rows.length ? `${num(rows[0].total)} in all.` : 'There are none.',
         };
       },
@@ -130,7 +132,7 @@ export class LookupsService {
         const scope = this.within(a, null, 'shipments.view');
         const h = x && (await holderOf(this.db, a.user.tenantId, x.id, scope ?? 'all', { money: a.access.has('cash.view') && a.access.has('private.prices'), riders: a.access.has('fleet.view'), clients: a.access.has('partners.view') }));
         if (!h) return this.no(title, 'There is no delivery with that number.');
-        const WITH: Record<string, string> = { client: 'the client', office: 'the office', rider: 'the rider', receiver: 'the receiver', counting: 'the office, being counted a second time', bank: 'sent by transfer, not seen in the bank yet' };
+        const WITH: Record<string, string> = { client: 'the client', office: 'the office', rider: 'the rider', receiver: a.own ? 'the customer' : 'the receiver', counting: 'the office, being counted a second time', bank: 'sent by transfer, not seen in the bank yet' };
         const at = (d: Date) => new Date(d).toLocaleString('en-GB', { timeZone: a.timezone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
         return { name: '', title: `${title}: ${x.number}`, href: `/shipments/${x.id}`, headers: ['What', 'With', 'Name', 'Since', 'Amount'], rows: [...(h.goods ? [['Goods', WITH[h.goods.with], h.goods.name ?? '', h.goods.since ? at(h.goods.since) : '', '']] : []), ...(h.money ? [['Money', WITH[h.money.with], h.money.name ?? '', '', h.money.amount === null ? '' : this.money(a, h.money.amount)]] : [])], ...(h.goods?.sure === false && { note: 'The rider has not said on their page that they have the goods.' }) };
       },
@@ -152,9 +154,9 @@ export class LookupsService {
       needs: ['cash.view', 'private.prices'],
       help: () => 'Money that waits for the office right now: cash counts, transfers to see in the bank, what clients and riders are to be paid, deliveries not invoiced yet or without a price.',
       run: async (a) => {
-        const pay = a.access.has('cash.payout'), bills = a.access.has('invoices.view');
+        const pay = a.access.has('cash.payout'), bills = !a.own && a.access.has('invoices.view');
         const o = await openOf(this.db, a.user.tenantId, this.where(a, 'cash.view', 'private.prices', ...(pay ? ['cash.payout'] : []), ...(bills ? ['invoices.view'] : [])));
-        const all: [string, number, number | null][] = [['To pay to clients', o.clients, o.clientSum], ...(pay ? [['To pay to riders', o.riders, o.riderSum] as [string, number, number]] : []), ['Transfers to see in the bank', o.transfers, o.transferSum], ['Cash counts waiting for a second person', o.counts, null], ...(bills ? [['Deliveries not on an invoice yet', o.bills, o.billSum], ['Deliveries done without a price', o.unpriced, null]] as [string, number, number | null][] : [])];
+        const all: [string, number, number | null][] = [...(a.own ? [] : [['To pay to clients', o.clients, o.clientSum] as [string, number, number]]), ...(pay ? [['To pay to riders', o.riders, o.riderSum] as [string, number, number]] : []), ['Transfers to see in the bank', o.transfers, o.transferSum], ['Cash counts waiting for a second person', o.counts, null], ...(bills ? [['Deliveries not on an invoice yet', o.bills, o.billSum], ['Deliveries done without a price', o.unpriced, null]] as [string, number, number | null][] : [])];
         return { name: '', title: 'Money that waits for you', href: '/today/close', headers: ['What', 'How many', 'Amount'], rows: all.filter((x) => x[1]).map(([t, n, m]) => [t, num(n), m === null ? '' : this.money(a, m)]), note: all.some((x) => x[1]) ? undefined : 'Nothing waits.' };
       },
     },
@@ -208,13 +210,13 @@ export class LookupsService {
       run: async (a, args) => {
         const w = await this.about(a, args), c = this.period(a, args);
         if ('problem' in w) return w.problem;
-        const by = args.by === 'rider' && a.access.has('fleet.view') ? [RIDER, 'Rider'] : args.by === 'client' && a.access.has('partners.view') ? ['k.name', 'Client'] : ['f.reason', 'Reason'];
+        const by = args.by === 'rider' && a.access.has('fleet.view') ? [RIDER, 'Rider'] : args.by === 'client' && !a.own && a.access.has('partners.view') ? ['k.name', 'Client'] : ['f.reason', 'Reason'];
         const rows = await this.db.query(
           `SELECT ${by[0]} AS name, count(*)::int AS n, count(*) FILTER (WHERE f.came = false)::int AS never, count(*) FILTER (WHERE s.status = 'delivered')::int AS later, sum(count(*)) OVER ()::int AS sum, count(*) OVER ()::int AS total
              FROM failed_visits f JOIN shipments s ON s.id = f.shipment_id LEFT JOIN partners k ON k.id = s.customer_partner_id LEFT JOIN drivers d ON d.id = f.driver_id
             WHERE f.tenant_id = $1 AND ($2::uuid[] IS NULL OR s.branch_id = ANY($2)) AND (f.at AT TIME ZONE $5)::date BETWEEN $3::date AND $4::date AND ($6::uuid IS NULL OR s.customer_partner_id = $6) AND ($7::uuid IS NULL OR f.driver_id = $7) GROUP BY 1 ORDER BY n DESC, 1 LIMIT ${ROWS}`,
           [a.user.tenantId, this.within(a, w, 'shipments.view'), c.from, c.to, a.timezone, w.client, w.rider]);
-        return { name: '', title: `Failed visits${w.names && `: ${w.names}`}`, period: this.span(c), href: '/shipments?status=delivery_failed', headers: [by[1], 'Failed visits', 'Receiver says nobody came', 'Delivered later'], rows: rows.map((r: any) => [r.name ?? 'Not written down', num(r.n), num(r.never), num(r.later)]), note: rows.length ? `${num(rows[0].sum)} in all. What a receiver says is not proof: call them both.` : 'No visit failed.' };
+        return { name: '', title: `Failed visits${w.names && `: ${w.names}`}`, period: this.span(c), href: '/shipments?status=delivery_failed', headers: [by[1], 'Failed visits', a.own ? 'Customer says nobody came' : 'Receiver says nobody came', 'Delivered later'], rows: rows.map((r: any) => [r.name ?? 'Not written down', num(r.n), num(r.never), num(r.later)]), note: rows.length ? `${num(rows[0].sum)} in all. What a receiver says is not proof: call them both.` : 'No visit failed.' };
       },
     },
     road: {

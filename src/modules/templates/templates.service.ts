@@ -51,11 +51,12 @@ export class TemplatesService {
     const standard = new Map<string, string>(w.atlas ? [] : (await this.db.query(`SELECT kind, name FROM message_templates WHERE tenant_id = $1 AND in_use`, [ATLAS])).map((r: Row) => [r.kind, r.name]));
     const kinds: object[] = [];
     const rules = w.atlas ? null : await this.settings.getOperational(w.ws);
+    const shop = rules?.delivers === 'own', say = shop ? shopWords : (t: string) => t;
     for (const k of KINDS) {
-      if (!(await this.shown(w, k))) continue;
+      if (!(await this.shown(w, k)) || (shop && k.area === 'Clients')) continue;
       const mine = rows.filter((r) => r.kind === k.key);
       const own = mine.find((r) => r.inUse) ?? (k.general ? rows.find((r) => r.kind === k.general && r.inUse) : undefined);
-      kinds.push({ key: k.key, by: k.by, channel: k.channel, area: k.area, name: k.name, when: k.when, to: k.to, templates: mine.length, inUse: own ? { id: own.id, name: own.name, general: own.kind !== k.key } : null, standard: standard.has(k.key) || (!!k.general && standard.has(k.general)), off: offBecause(k.key, rules) });
+      kinds.push({ key: k.key, by: k.by, channel: k.channel, area: say(k.area), name: say(k.name), when: say(k.when), to: say(k.to), templates: mine.length, inUse: own ? { id: own.id, name: own.name, general: own.kind !== k.key } : null, standard: standard.has(k.key) || (!!k.general && standard.has(k.general)), off: offBecause(k.key, rules) });
     }
     return { kinds, own: rows.filter((r) => r.kind === FREE), ready: await this.ready(w) };
   }
@@ -64,13 +65,13 @@ export class TemplatesService {
   async kind(w: Whose, key: string) {
     const k = await this.known(w, key);
     const templates: Row[] = await this.db.query(`${SELECT} WHERE t.tenant_id = $1 AND t.kind = $2 ORDER BY t.in_use DESC, t.updated_at DESC`, [w.ws, key]);
-    const start = await this.start(w, k);
+    const start = await this.start(w, k), rules = w.atlas ? null : await this.settings.getOperational(w.ws), say = rules?.delivers === 'own' ? shopWords : (t: string) => t;
     return {
-      key: k.key, by: k.by, channel: k.channel, area: k.area, name: k.name, when: k.when, to: k.to, templates,
-      fields: fieldsOf(k).map((f) => ({ key: f.key, label: f.label, type: f.type ?? 'text', must: !!f.must })),
+      key: k.key, by: k.by, channel: k.channel, area: say(k.area), name: say(k.name), when: say(k.when), to: say(k.to), templates,
+      fields: fieldsOf(k).map((f) => ({ key: f.key, label: say(f.label), type: f.type ?? 'text', must: !!f.must })),
       start: { subject: start.subject, design: start.design, body: start.body },
       preview: await this.show(w, k, start),
-      off: w.atlas ? null : offBecause(k.key, await this.settings.getOperational(w.ws)),
+      off: w.atlas ? null : offBecause(k.key, rules),
       ready: await this.ready(w),
     };
   }
@@ -245,6 +246,10 @@ const missing = (f: { key: string; label: string }) => `It must have {{${f.key}}
 
 const MOMENT_NAMES: Record<string, string> = { ready: 'Are you ready?', on_the_way: 'On the way', delayed: 'Later than expected', nearby: 'Almost there', delivered: 'Delivered', failed: 'Could not deliver' };
 const BY: Record<string, string> = { email: 'email', sms: 'SMS', whatsapp: 'WhatsApp' };
+
+/** How the names of messages read in a shop that delivers its own goods. */
+export const shopWords = (t: string) => t.replace('The client; the receiver when you tell receivers directly', 'Your customer').replace('When you tell receivers directly: the', 'The').replace(' For a client the message also has the delivery code.', '')
+  .replace(/client or receiver/g, 'customer').replace(/\b(R|r)eceiver/g, (_, r) => (r === 'R' ? 'Customer' : 'customer'));
 
 const CODES = ['sms.code', 'sms.no_code', 'client.code', 'client.no_code', 'sms.client_code', 'sms.client_no_code'];
 /** Why a message never goes out with the business's settings as they are; null = it goes out when its moment comes. */
