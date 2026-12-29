@@ -5,7 +5,7 @@
 import { ApiPropertyOptional, OmitType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsBoolean, IsEmail, IsIn, IsISO31661Alpha2, IsLatitude, IsLongitude, IsNotEmpty, IsOptional, IsString, Length, MaxLength, ValidateNested, IsInt, Min, Max, Matches, IsUrl, IsDateString } from 'class-validator';
-import { UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
+import { DELIVERS, Delivers, UPDATE_EVERY, UPDATE_MOMENTS, UPDATE_WAYS, UpdateMoment, UpdateWay } from '../entities/organisation-settings.entity';
 import { APPROVAL_CHOICES, ApprovalChoice, TEAM_SIZES, TeamSize } from '../../access/approvals';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -43,6 +43,7 @@ export class OperationalSettingsDto {
   @ApiPropertyOptional({ enum: TEAM_SIZES }) @IsOptional() @IsIn([...TEAM_SIZES]) teamSize?: TeamSize;
   @ApiPropertyOptional({ enum: APPROVAL_CHOICES, description: 'When a second person has to agree; auto follows the size of the team' }) @IsOptional() @IsIn([...APPROVAL_CHOICES]) approvals?: ApprovalChoice;
   @ApiPropertyOptional({ description: 'Cash is counted twice from this amount on; 0 = always' }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(1e9) cashSecondCountFrom?: number;
+  @ApiPropertyOptional({ enum: DELIVERS, description: 'Whose goods: of clients, or its own. Changes only while nothing is open' }) @IsOptional() @IsIn([...DELIVERS]) delivers?: Delivers;
   @ApiPropertyOptional({ description: "A delivery is only closed with the code the receiver has" }) @IsOptional() @IsBoolean() deliveryCode?: boolean;
   @ApiPropertyOptional({ description: 'On: Atlas writes to receivers itself. Off: everything goes to the client' }) @IsOptional() @IsBoolean() tellReceivers?: boolean;
   @ApiPropertyOptional({ description: 'Send messages about deliveries' }) @IsOptional() @IsBoolean() customerUpdates?: boolean;

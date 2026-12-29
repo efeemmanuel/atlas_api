@@ -83,7 +83,7 @@ export class SignUpService {
 
     const taken = await this.db.getRepository(User).existsBy({ email: dto.email });
     const row = await repo.save(repo.create({
-      businessName: dto.businessName, fullName: dto.fullName, email: dto.email, phone, passwordHash: await this.auth.hashPassword(dto.password),
+      businessName: dto.businessName, delivers: dto.delivers ?? 'others', fullName: dto.fullName, email: dto.email, phone, passwordHash: await this.auth.hashPassword(dto.password),
       termsVersion: terms ? terms.version : null, codeHash: null, codeEndsAt: new Date(), sentAt: new Date(), ip: ip?.slice(0, 64) ?? null,
     }));
     await this.send(row, taken);
@@ -151,7 +151,7 @@ export class SignUpService {
 
   /** Companies whose code was right and that wait for a yes. */
   waiting() {
-    return this.db.getRepository(SignUp).find({ where: { confirmedAt: Not(IsNull()) }, order: { confirmedAt: 'ASC' }, select: { id: true, businessName: true, fullName: true, email: true, phone: true, confirmedAt: true }, take: 200 });
+    return this.db.getRepository(SignUp).find({ where: { confirmedAt: Not(IsNull()) }, order: { confirmedAt: 'ASC' }, select: { id: true, businessName: true, delivers: true, fullName: true, email: true, phone: true, confirmedAt: true }, take: 200 });
   }
 
   async approve(user: AuthUser, id: string) {
@@ -203,7 +203,7 @@ export class SignUpService {
     if (!row) throw SignUpErrors.gone();
     let user!: User;
     const tenant = await this.tenants.make(
-      { name: row.businessName, country: COUNTRY, setup: { planId: plan, limits: plan ? {} : { maxQuestions: s.maxQuestions } }, trialEndsOn: addDays(todayIn(b.timezone), b.trialDays) },
+      { name: row.businessName, delivers: row.delivers, country: COUNTRY, setup: { planId: plan, limits: plan ? {} : { maxQuestions: s.maxQuestions } }, trialEndsOn: addDays(todayIn(b.timezone), b.trialDays) },
       async (m, tenantId) => {
         const mine = await m.findOne(SignUp, { where: { id, confirmedAt: waited ? Not(IsNull()) : IsNull() }, lock: { mode: 'pessimistic_write' }, select: { id: true, passwordHash: true } });
         if (!mine) throw SignUpErrors.gone();

@@ -1,5 +1,6 @@
 /** Request DTOs for the platform admin. */
 import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger';
+import { DELIVERS, Delivers } from '../../settings/entities/organisation-settings.entity';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsEmail, IsHexColor, IsIn, IsInt, IsISO31661Alpha2, IsISO4217CurrencyCode, IsNotEmpty, IsNumber, IsOptional, IsString, IsTimeZone, IsUrl,
@@ -137,6 +138,9 @@ export class CreateTenantDto {
 
   @ApiPropertyOptional({ enum: TEAM_SIZES, description: 'How many people work there: decides when a second person has to agree' }) @IsOptional() @IsIn([...TEAM_SIZES], { message: 'Say how many people work there.' })
   teamSize?: TeamSize;
+
+  @ApiPropertyOptional({ enum: DELIVERS, description: 'Whose goods they deliver: of clients, or their own' }) @IsOptional() @IsIn([...DELIVERS], { message: 'Say what you deliver.' })
+  delivers?: Delivers;
 
   @ApiProperty({ type: SetupDto }) @ValidateNested() @Type(() => SetupDto)
   setup: SetupDto;

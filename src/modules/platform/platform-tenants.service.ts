@@ -22,7 +22,7 @@ import { User, UserStatus } from '../auth/entities/user.entity';
 import { BranchesService } from '../branches/branches.service';
 import { EmployeeErrors } from '../employees/employees.errors';
 import { EmployeesService } from '../employees/employees.service';
-import { OrganisationSettings } from '../settings/entities/organisation-settings.entity';
+import { OrganisationSettings, OWN_GOODS } from '../settings/entities/organisation-settings.entity';
 import { SettingsService } from '../settings/settings.service';
 import { CreateTenantDto, FirstAdminDto, ListTenantsQuery, PeopleQuery, SetupDto } from './dto/platform.dto';
 import { CatalogStatus, Plan } from './entities/plan.entity';
@@ -138,6 +138,7 @@ export class PlatformTenantsService {
         const tenant = await m.save(Tenant, m.create(Tenant, { name: dto.name, slug, country: dto.country }));
         await this.settings.createDefaults(m, tenant.id, dto.country, dto.name); // e.g. NG -> NGN, Africa/Lagos
         if (dto.teamSize) await m.query(`UPDATE organisation_settings SET settings = settings || jsonb_build_object('teamSize', $2::text) WHERE tenant_id = $1`, [tenant.id, dto.teamSize]);
+        if (dto.delivers === 'own') await m.query(`UPDATE organisation_settings SET settings = settings || $2::jsonb WHERE tenant_id = $1`, [tenant.id, JSON.stringify({ ...OWN_GOODS, feeFrom: 'receiver' })]);
         const look = sent({ brandColor: dto.branding?.brandColor, logoUrl: dto.branding?.logoUrl || undefined });
         if (Object.keys(look).length) await m.update(OrganisationSettings, { tenantId: tenant.id }, look);
         await this.branches.createDefault(m, tenant.id);

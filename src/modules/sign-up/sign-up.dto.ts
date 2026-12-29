@@ -1,12 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEmail, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { DELIVERS, Delivers } from '../settings/entities/organisation-settings.entity';
 import { PASSWORD_MESSAGE, PASSWORD_RULE } from '../auth/dto/auth.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const trimLower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
 
 export class StartSignUpDto {
+  @ApiPropertyOptional({ enum: DELIVERS, description: 'Whose goods they deliver: of clients, or their own' }) @IsOptional() @IsIn([...DELIVERS], { message: 'Say what you deliver.' })
+  delivers?: Delivers;
   @ApiProperty({ example: 'Adebayo Dispatch' }) @IsString() @Transform(trim) @Length(2, 150, { message: 'Enter the name of your business.' })
   businessName: string;
   @ApiProperty({ example: 'Amaka Eze' }) @IsString() @Transform(trim) @Length(2, 150, { message: 'Enter your name.' })

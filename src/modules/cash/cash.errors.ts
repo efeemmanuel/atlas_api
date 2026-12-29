@@ -3,6 +3,8 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 export const CashErrors = {
   off: () => new ConflictException({ code: 'CASH_OFF', message: 'Collecting money at the door is not switched on for your business.' }),
   needsClient: () => new BadRequestException({ code: 'CASH_NEEDS_CLIENT', message: 'Choose the client the goods belong to: the money collected is owed to them.' }),
+  noClients: () => new BadRequestException({ code: 'NO_CLIENTS', message: 'Your business delivers its own goods, so a delivery has no client.' }),
+  ownFee: () => new BadRequestException({ code: 'CASH_OWN_FEE', message: 'Say whether the customer pays for the delivery at the door or has paid already.' }),
   feeTooHigh: () => new BadRequestException({ code: 'CASH_FEE_TOO_HIGH', message: 'The delivery price is more than the money for the goods, so it can’t come out of it.' }),
   feeNeeded: () => new BadRequestException({ code: 'CASH_FEE_NEEDED', message: 'Enter the delivery price first.' }),
   goodsNeeded: () => new BadRequestException({ code: 'CASH_GOODS_NEEDED', message: 'Enter what the receiver pays for the goods, or let somebody else pay for the delivery.' }),

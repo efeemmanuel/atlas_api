@@ -95,6 +95,13 @@ describe('Self sign-up', () => {
     expect(told).toEqual([{ ids: [efe.userId], title: 'Adebayo Dispatch joined' }]); // not Bola, who only looks
   });
 
+  it('a shop that delivers its own goods starts without clients, and tells its customers itself', async () => {
+    const s = await signUps.start({ ...amaka, delivers: 'own' });
+    const mine: any = await signUps.confirm(s.id, theCode());
+    const b = await settings.branding(mine.tenant.id);
+    expect(b).toMatchObject({ tellReceivers: true, feeFrom: 'receiver', switches: { clients: false, clientPages: false, clientRequests: false, customerLinks: false, cashAtDoor: true } });
+  });
+
   it('five wrong tries end a code, also when they come all at once', async () => {
     const s = await signUps.start(amaka);
     const all = await Promise.all(Array.from({ length: 9 }, () => code(signUps.confirm(s.id, wrong()))));

@@ -224,6 +224,22 @@ describe('Cash on delivery (real database)', () => {
     (shipments as any).settings.getOperational = real;
   });
 
+  it('keeps everything for a business that delivers its own goods: no client, nothing owed to anybody', async () => {
+    const real = (shipments as any).settings.getOperational;
+    (shipments as any).settings.getOperational = async () => ({ delivers: 'own' });
+    try {
+      await expect(make()).rejects.toMatchObject(code('NO_CLIENTS'));
+      for (const feeFrom of ['client', 'goods']) await expect(make({ customerId: undefined, feeFrom })).rejects.toMatchObject(code('CASH_OWN_FEE'));
+      const c = await bring({ amount: 23000, method: 'cash' }, { customerId: undefined });
+      expect(c).toMatchObject({ expected: 23000, collected: 23000, feeKept: 23000, forClient: 0, customerPartnerId: null });
+      const paidBefore = await bring({ amount: 15000, method: 'cash', note: 'One box was not there' }, { customerId: undefined, charge: undefined, feeFrom: undefined });
+      expect(paidBefore).toMatchObject({ collected: 15000, feeKept: 15000, forClient: 0, feeFrom: 'paid' });
+      const h: any = await give([c, paidBefore], 38000);
+      await cash.confirm(kemi, h.id, 38000, 'all');
+      expect(await sums()).toMatchObject({ held: 0, clients: 0, clientCount: 0 });
+    } finally { (shipments as any).settings.getOperational = real; }
+  });
+
   it('pays a client once, also when two people press at the same moment', async () => {
     const h = await give([await bring()], 23000);
     await cash.confirm(kemi, h.id, 23000, 'all');

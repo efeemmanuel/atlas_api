@@ -3,8 +3,10 @@
 Project Atlas: software for dispatch companies in Nigeria (about 5 to 50 riders), many businesses in one system. "Know who has your goods and who has
 your money, even when the network is bad." NestJS 11, TypeORM 0.3, Postgres, JWT, Swagger. The web app is the separate repo `efeemmanuel/atlas-frontend`.
 
-Atlas does one thing: deliveries for other people. No stock, orders, production, haulage, passengers or sector packs: they were taken out on purpose
+Atlas does one thing: deliveries. No stock, orders, production, haulage, passengers or sector packs: they were taken out on purpose
 (the full version is kept on `feature/bus-driver-link`). Don't bring them back without asking the owner.
+Two kinds of business (`delivers` in Settings, chosen at sign-up): `others` delivers for clients; `own` is a shop with its own riders, without clients: `OWN_GOODS` says what follows,
+a delivery with a client is refused, and money without a client is all the business's own (`share`). It changes only while nothing is open (`stillOpen`).
 
 Words: the **client** (seller) sends goods and pays us; the **receiver** gets them; the **rider** is the driver of any vehicle. In code a client is a `partner`, a delivery a `shipment`.
 

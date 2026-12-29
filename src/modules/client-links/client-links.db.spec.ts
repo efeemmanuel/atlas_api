@@ -13,7 +13,7 @@ import { User } from '../auth/entities/user.entity';
 import { todayIn } from '../billing/days';
 import { Branch } from '../branches/entities/branch.entity';
 import { CASH_ENTITIES } from '../cash/cash.entity';
-import { cashStillOpen } from '../cash/still-open';
+import { cashStillOpen, stillOpen } from '../cash/still-open';
 import { Driver } from '../drivers/entities/driver.entity';
 import { SalesInvoice, SalesInvoiceLine } from '../invoices/invoice.entity';
 import { Partner } from '../partners/entities/partner.entity';
@@ -224,6 +224,8 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
       await set({});
       await links.ask(token, [want({ collectGoods: 500 })] as any);
       expect(await cashStillOpen(db, T)).toEqual(['1 request of clients with money to collect']);
+      expect(await stillOpen(db, T)).toContain('1 request of clients');
+      expect(await stillOpen(db, '00000000-0000-4000-8000-000000000000')).toEqual([]);
     } finally { await set({}); }
   });
 
