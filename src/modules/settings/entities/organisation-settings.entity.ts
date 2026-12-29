@@ -68,6 +68,8 @@ export interface OperationalSettings {
   clientPages: boolean;
   clientRequests: boolean;
   customerLinks: boolean;
+  /** Whoever waits for a delivery sees the rider on a map, once the rider is on the way to them (NEXT in tracking/crew.ts). */
+  riderOnMap: boolean;
   /** The rider takes a photo at every delivery, also with the code. */
   photoAlways: boolean;
   /** Money is collected at the door. Off only once everything is settled (cash/still-open.ts). */
@@ -130,6 +132,7 @@ export const DEFAULT_OPERATIONAL_SETTINGS: OperationalSettings = {
   clientPages: true,
   clientRequests: true,
   customerLinks: true,
+  riderOnMap: true,
   photoAlways: false,
   cashAtDoor: true,
   closeDay: true,

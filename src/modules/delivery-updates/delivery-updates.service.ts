@@ -26,7 +26,7 @@ import { TrafficService } from '../tracking/traffic.service';
 import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
 import { type CustomerAnswer, FailedVisit, type Shipment } from '../shipments/shipment.entity';
-import { UNSURE } from '../tracking/crew';
+import { NEXT, UNSURE } from '../tracking/crew';
 import { asksCode, codeOf, proofOf } from '../pod/code';
 import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
@@ -367,7 +367,7 @@ export class DeliveryUpdatesService {
   private async onlyLook(shipmentId: string | null) {
     const x = await this.pageOf(shipmentId), none = { ready: null, regular: null, code: null, visit: null };
     if (!x.over) return { ...x, ...none };
-    return { ...x, ...none, dueBy: null, carrier: null, arrival: null, position: null, destination: null, route: null };
+    return { ...x, ...none, dueBy: null, carrier: null, arrival: null, position: null, destination: null, route: null, mapLater: false };
   }
 
   /** The whole page, for whoever answers for this delivery: the receiver, or the client. Never for the rider or the office. */
@@ -439,7 +439,7 @@ export class DeliveryUpdatesService {
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.recent, p.seen_at AS "seenAt",
                   a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
                   c.updates_by AS "updatesBy",
-                  a.stops_before AS before, a.heard, ${UNSURE} AS unsure, s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
+                  a.stops_before AS before, a.heard, ${UNSURE} AS unsure, ${NEXT} AS next, s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
              LEFT JOIN tracking_links k ON k.shipment_id = s.id
@@ -460,6 +460,8 @@ export class DeliveryUpdatesService {
     const onRoad = ROAD.includes(x.status);
     const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
     const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source, new Date(), x) : null;
+    // The map is a choice of the business, and never shows a rider who first goes to somebody else.
+    const seen = onRoad && x.lat != null && ops.riderOnMap, onMap = seen && x.next;
     return {
       business: { name: x.business, logoUrl: x.logoUrl, brandColor: x.brandColor, phone: x.phone, email: x.email, timezone: x.timezone, country: x.country },
       number: x.number,
@@ -476,9 +478,11 @@ export class DeliveryUpdatesService {
       carrier: onRoad ? { driver: x.driver, vehicleType: x.vehicleType, registrationNumber: x.registration } : null,
       /** `before`: how many deliveries come first. Not `sure`: others on this trip are not on the map, so it may be later. Not `heard`: the rider's phone is silent. */
       arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, before: x.before as number, sure: !x.unsure, heard: x.heard as boolean } : null,
-      position: onRoad && x.lat != null ? { latitude: x.lat, longitude: x.lng, heading: x.heading, recent: x.recent, seenAt: x.seenAt } : null,
+      position: onMap ? { latitude: x.lat, longitude: x.lng, heading: x.heading, recent: x.recent, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
-      route: onRoad && x.lat != null && !x.unsure && !x.before ? x.route : null,
+      route: onMap ? x.route : null,
+      /** The map comes once it is their turn. */
+      mapLater: seen && !x.next,
       /** They hear every so many minutes where it is, and may stop that here. */
       regular: onRoad && ops.customerUpdates && ops.customerUpdatesEvery && x.updatesBy !== 'none' ? { every: ops.customerUpdatesEvery, on: !x.regularOff } : null,
     };

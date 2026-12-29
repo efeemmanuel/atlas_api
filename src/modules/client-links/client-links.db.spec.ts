@@ -169,6 +169,9 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
     const kemi = p.deliveries.find((d: any) => d.receiver === 'Kemi Ojo');
     expect(kemi).toMatchObject({ rider: 'Musa', code: expect.stringMatching(/^\d{4}$/), position: { latitude: 6.5 }, destination: { latitude: 6.44 } });
     expect(kemi).not.toHaveProperty('charge'); // no prices before they sign in
+    await db.query(`UPDATE organisation_settings SET settings = settings || $2::jsonb WHERE tenant_id = $1`, [T, { riderOnMap: false }]);
+    expect((await page(token)).deliveries.find((d: any) => d.receiver === 'Kemi Ojo').position).toBeNull();
+    await db.query(`UPDATE organisation_settings SET settings = settings || $2::jsonb WHERE tenant_id = $1`, [T, { riderOnMap: true }]);
     expect((await page(token, session)).deliveries[0]).toHaveProperty('charge', 3000);
     expect(p.deliveries.find((d: any) => d.receiver === 'Bisi Ola').code).toBeNull();
     // What happened: only the answered stop, in neutral words.

@@ -78,6 +78,7 @@ Words: the **client** (seller) sends goods and pays us; the **receiver** gets th
 - When a second person has to agree is decided in one place, `access/approvals.ts`, never in a service of its own. It follows the size of the team until the business chooses.
 - `modules/routes`: one vehicle, one day, many deliveries. `planner.ts` finds the order (exact up to ten stops), never AI; `suggest.ts` groups waiting deliveries, a person accepts. It starts at a branch (its place on the map).
   Times come from TomTom (`TrafficService`, the one place that asks it) or a guess from the distance; `source` says which, and screens must show it.
+- Whoever waits (client, receiver, a shop's customer) sees the rider on a map only when nothing on the trip comes before theirs (`NEXT` in `tracking/crew.ts`), and only while `riderOnMap` is on: a moving pin also shows where the others live. The time always shows.
 - `modules/tracking` keeps positions; `modules/road` is what happens on the way: `road_events` holds visits, long stops, detours, "will be late" and what the rider reports. One row is one thing with a start and an end. The rider is asked first,
   the office hears it only without an answer. An SOS stays until somebody handles it. A web page only sends a position while it is open: say so, never call it live when it isn't.
 - `modules/delivery-updates` tells the client (or the receiver) once per moment by every way that is ticked, and serves the public tracking page (`/track/:token`): first name of the rider only, never prices of others, staff or other receivers.
