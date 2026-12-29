@@ -66,7 +66,10 @@ export class AuthService {
     const { user, giveBack } = await this.checkCredentials(dto.email, dto.password, ip, dto.device);
 
     // Added with a temporary password: must set their own before using the app.
-    if (user.mustChangePassword) throw AuthErrors.passwordChangeRequired();
+    if (user.mustChangePassword) {
+      await giveBack(); // the password was right, so it is no wrong try
+      throw AuthErrors.passwordChangeRequired();
+    }
     await this.requireActiveTenant(user.tenantId); // no code for a door that stays shut
 
     return this.completeSignIn(user, ip, dto.deviceName, await this.step.pass(user, dto, giveBack));
@@ -80,7 +83,10 @@ export class AuthService {
    */
   async changePassword(dto: ChangePasswordDto, ip?: string) {
     const { user, giveBack } = await this.checkCredentials(dto.email, dto.currentPassword, ip);
-    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) throw AuthErrors.samePassword();
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      await giveBack();
+      throw AuthErrors.samePassword();
+    }
     const passed = await this.step.pass(user, dto, giveBack);
 
     user.passwordHash = await this.hashPassword(dto.newPassword);

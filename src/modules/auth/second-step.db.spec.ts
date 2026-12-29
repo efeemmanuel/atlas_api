@@ -110,6 +110,12 @@ describe('The second step at sign-in', () => {
     expect(await code(auth.login({ ...owner, code: theCode() }))).toBe('TOO_MANY_ATTEMPTS');
   });
 
+  it('a right temporary password is no wrong try, however often it is typed', async () => {
+    await db.query('UPDATE users SET must_change_password = true WHERE email = $1', [owner.email]);
+    for (let i = 0; i < 7; i++) expect(await code(auth.login(owner))).toBe('PASSWORD_CHANGE_REQUIRED');
+    for (let i = 0; i < 7; i++) expect(await code(auth.changePassword({ email: owner.email, currentPassword: PW, newPassword: PW }))).toBe('PASSWORD_UNCHANGED');
+  });
+
   it('one email a minute, and six an hour', async () => {
     await Promise.all([1, 2, 3].map(() => code(auth.login(owner))));
     expect(mails).toHaveLength(1);
