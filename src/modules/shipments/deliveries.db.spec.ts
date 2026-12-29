@@ -7,6 +7,8 @@ import { DataSource } from 'typeorm';
 import { TenantSequence } from '../../common/sequences/sequence.entity';
 import { SequencesService } from '../../common/sequences/sequences';
 import { openTestDb } from '../../common/testing/test-db';
+import { FieldRules, missingField, rulesOf } from '../settings/form-fields';
+import { SettingsErrors } from '../settings/settings.errors';
 import { RIDER_PAY_ENTITIES } from '../rider-pay/rider-pay.entity';
 import { CASH_ENTITIES } from '../cash/cash.entity';
 import { CustomerMessage, TrackingLink } from '../delivery-updates/delivery-update.entity';
@@ -37,6 +39,7 @@ const ALL = new Map(['partners.view', 'fleet.view'].map((k) => [k, 'all' as cons
 
 describe('Deliveries (real database)', () => {
   let db: DataSource, shipments: ShipmentsService, deliveries: DeliveriesService, riders: RidersService;
+  let required: Partial<FieldRules> = {};
   let proof = false, IKEJA: string, LEKKI: string, musa: string, emeka: string, bike: string, van: string, ngozi: string, theirs: string, today: string;
   const repo = (e: any) => db.getRepository<any>(e);
   const free = async (id: string, entity: any) => (await repo(entity).findOneBy({ id })).availability;
@@ -62,7 +65,8 @@ describe('Deliveries (real database)', () => {
     ngozi = (await repo(Partner).save({ tenantId: T, code: 'CUS-1', name: 'Mama Ngozi', type: 'business', status: 'active' })).id;
     theirs = (await repo(Partner).save({ tenantId: OTHER, code: 'CUS-1', name: 'Not ours', type: 'business', status: 'active' })).id;
     [{ today }] = await db.query(`SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS today`);
-    const settings = { assertFields: async () => {}, getOperational: async () => ({ proofOfDeliveryRequired: proof }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
+    // The real check, with whatever this test makes required.
+    const settings = { assertFields: async (_t: string, form: 'delivery', rec: object, changed?: object) => { const m = missingField(rulesOf('others', required), form, rec, changed); if (m) throw SettingsErrors.fieldMissing(m); }, getOperational: async () => ({ proofOfDeliveryRequired: proof }), getOrganisation: async () => ({ country: 'NG' }), normalisePhone: SettingsService.prototype.normalisePhone };
     shipments = new ShipmentsService(db, repo(Shipment), repo(ShipmentLine), repo(ShipmentEvent), repo(ShipmentReason), crew(Driver) as any, crew(Vehicle) as any, settings as any, new SequencesService(db), { record: jest.fn() } as any, { tell: async () => undefined } as any);
     deliveries = new DeliveriesService(db, settings as any);
     riders = new RidersService(db, { assignable: () => repo(Vehicle).find({ where: { tenantId: T, availability: 'available' }, order: { registrationNumber: 'ASC' } }) } as any);
@@ -193,6 +197,17 @@ describe('Deliveries (real database)', () => {
     await repo(Driver).update({ id: emeka }, { status: 'active' });
     await service.assignDriver(user, van, { driverId: null });
     expect(await has()).toEqual([null, null]);
+  });
+
+  it('what the business must fill in is asked also on a change and when making several at once', async () => {
+    const s = await make({ driverId: musa, vehicleId: bike });
+    required = { 'delivery.note': 'required' };
+    try {
+      await expect(shipments.updateDirect(user, s.id, { receiverName: 'Tunde Bello', address: { line1: '5 Allen Avenue' }, items: [{ description: 'Box of shoes', quantity: 3 }] } as any)).rejects.toMatchObject(code('FIELD_REQUIRED'));
+      await expect(shipments.createMany(user, { branchId: IKEJA, deliveries: [{ receiverName: 'Ada Eze', address: { line1: '2 Awolowo Road' }, items: [{ description: 'Bag', quantity: 1 }] }] } as any)).rejects.toMatchObject(code('FIELD_REQUIRED'));
+    } finally {
+      required = {};
+    }
   });
 
   it('can be put right until it leaves', async () => {

@@ -198,6 +198,8 @@ export class ShipmentsService {
 
   /** A mistake names its row, and nothing is saved until every row is right. */
   async createMany(user: AuthUser, { deliveries, ...shared }: CreateManyDto, scope: BranchScope = 'all') {
+    // Each one as if made alone: nothing the business must fill in is skipped by making several at once.
+    for (const row of deliveries) await this.settings.assertFields(user.tenantId, 'delivery', { ...shared, ...row });
     await this.assertBranch(user.tenantId, shared.branchId, scope);
     const made = await this.dataSource.transaction(async (manager) => {
       const rows: Shipment[] = [];
@@ -275,6 +277,8 @@ export class ShipmentsService {
 
   /** Until it leaves, everything can still be put right. */
   async updateDirect(user: AuthUser, id: string, { updatedAt, ...dto }: UpdateDeliveryDto, scope: BranchScope = 'all') {
+    // The whole form comes again, so what the business must fill in can't be emptied on a change either.
+    await this.settings.assertFields(user.tenantId, 'delivery', dto);
     const facts = await this.directFacts(user, dto, await this.find(this.shipments.manager, user.tenantId, id, scope));
     await this.dataSource.transaction(async (manager) => {
       const s = await this.find(manager, user.tenantId, id, scope, true);
