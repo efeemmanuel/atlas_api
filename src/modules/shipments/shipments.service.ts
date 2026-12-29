@@ -228,6 +228,18 @@ export class ShipmentsService {
     if (a?.latitude != null && a.longitude != null) await rememberPlace(manager, tenantId, a, { latitude: Number(a.latitude), longitude: Number(a.longitude) }, 'office');
   }
 
+  /** The person at a phone number, from their last delivery, so nobody has to register them. Only in the branches of whoever asks, and not for people who see no phones. */
+  async before({ tenantId, hidden }: AuthUser, asked: string, scope: BranchScope): Promise<{ name: string | null; email: string | null; address: AddressCopy | null; times: number; lastOn: string } | null> {
+    if (hidden?.includes('customers')) return null;
+    const { country, timezone } = await this.settings.getOrganisation(tenantId);
+    let phone: string | null;
+    try { phone = this.settings.normalisePhone(asked, country); } catch { return null; }
+    const [x] = await this.dataSource.query(
+      `SELECT receiver_name AS name, max(receiver_email) OVER () AS email, destination_address AS address, count(*) OVER ()::int AS times, (created_at AT TIME ZONE $4)::date::text AS "lastOn" FROM shipments
+        WHERE tenant_id = $1 AND receiver_phone = $2 AND status <> 'cancelled' AND ($3::uuid[] IS NULL OR branch_id = ANY($3)) ORDER BY created_at DESC LIMIT 1`, [tenantId, phone, scope === 'all' ? null : scope, timezone ?? 'Africa/Lagos']);
+    return x ?? null;
+  }
+
   /** Places known from earlier deliveries. Whoever sees no phones can't ask by phone either. */
   async places({ tenantId, hidden }: AuthUser, asked: PlaceAsked[], scope: BranchScope) {
     const { country } = await this.settings.getOrganisation(tenantId);

@@ -1,4 +1,5 @@
 /** Message templates against a real Postgres database (atlas_test_templates). */
+import { KINDS } from './kinds';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { openTestDb } from '../../common/testing/test-db';
@@ -17,7 +18,7 @@ import { OrganisationSettings } from '../settings/entities/organisation-settings
 import { mail } from './mail';
 import { MAIL_JOB, SEND_JOB, SendsService } from './sends.service';
 import { MessageSend, TEMPLATE_ENTITIES } from './template.entity';
-import { TemplatesService, Whose } from './templates.service';
+import { shopWords, TemplatesService, Whose } from './templates.service';
 import { DEFAULT_OPERATIONAL_SETTINGS } from '../settings/entities/organisation-settings.entity';
 
 describe('Message templates', () => {
@@ -91,6 +92,12 @@ describe('Message templates', () => {
     await templates.standard(bisi, 'invoice');
     expect((await mail(db, amaka.ws, 'invoice', invoice)).subject).toContain('from Eze Foods');
     await templates.remove(bisi, b.id);
+  });
+
+  it('a shop sees only the messages it sends, about its customers', () => {
+    const left = KINDS.filter((k) => k.by === 'business' && k.area !== 'Clients').flatMap((k) => [k.area, k.name, k.when, k.to, ...k.fields.map((f) => f.label)].map(shopWords));
+    expect(left.length).toBeGreaterThan(20);
+    expect(left.filter((t) => /client|receiver/i.test(t))).toEqual([]);
   });
 
   it('two people choosing at once leave one in use', async () => {

@@ -341,6 +341,20 @@ describe('Deliveries (real database)', () => {
     await expect(shipments.cancel(user, (await onTheRoad()).id, undefined)).rejects.toMatchObject(code('SHIPMENT_INVALID_STATUS'));
   });
 
+  it('knows who ordered at a phone number before, from the last delivery', async () => {
+    const ask = (phone: string, u: any = user, scope: any = 'all') => shipments.before(u, phone, scope);
+    expect(await ask('0803 555 7777')).toBeNull();
+    await make({ receiverName: 'Ada Eze', receiverPhone: '0803 555 7777', receiverEmail: 'ada@example.com', address: { line1: '1 Old Road' } });
+    const last = await make({ receiverName: 'Ada Eze-Obi', receiverPhone: '+234 803 555 7777', receiverEmail: undefined, address: { line1: '14 Bode Thomas Street', city: 'Surulere' } });
+    await repo(Shipment).update(last.id, { createdAt: new Date(Date.now() + 60_000) });
+    expect(await ask('08035557777')).toMatchObject({ name: 'Ada Eze-Obi', email: 'ada@example.com', address: { line1: '14 Bode Thomas Street' }, times: 2 });
+    expect(await ask('0803 555')).toBeNull();
+    // Not for who sees no phones, nor from other branches or another business.
+    expect(await ask('08035557777', { ...user, hidden: ['customers'] })).toBeNull();
+    expect(await ask('08035557777', user, [theirs])).toBeNull();
+    expect(await ask('08035557777', { ...user, tenantId: OTHER })).toBeNull();
+  });
+
   it('people see only the deliveries of their branches', async () => {
     const [a, b] = [await make(), await make({ branchId: LEKKI })];
     const list = async (scope: any, more: object = {}) => (await shipments.list(T, { page: 1, limit: 20, ...more } as any, scope)).data.map((x: any) => x.id).sort();

@@ -162,6 +162,10 @@ export class FindPlacesDto {
   @ApiProperty({ type: [PlaceAskedDto] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PlaceAskedDto)
   places: PlaceAskedDto[];
 }
+export class BeforeQuery {
+  @ApiProperty({ example: '0803 123 4567' }) @IsString() @IsNotEmpty() @MaxLength(20) @Transform(trim)
+  phone: string;
+}
 /** Until it leaves. Replaces everything; the branch stays, and the driver is changed with assign. */
 export class UpdateDeliveryDto extends OmitType(CreateDeliveryDto, ['branchId', 'driverId', 'vehicleId', 'rider'] as const) {
   /** When the form was opened (the record's updatedAt). Somebody saved since: 409 CHANGED_MEANWHILE. */

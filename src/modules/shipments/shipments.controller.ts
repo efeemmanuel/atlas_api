@@ -8,6 +8,7 @@
  *   POST /deliveries/many              a pasted list for one client         shipments.manage
  *   GET  /deliveries/usual?customerId= how this client did it last time     shipments.manage
  *   GET  /deliveries/riders            who could best carry it, and why    shipments.dispatch
+ *   GET  /deliveries/before            who got one at this phone         shipments.manage
  *   POST /deliveries/places            places known from before             shipments.manage
  *   GET  /shipments/:id                lines and events                       shipments.view
  *   PATCH /shipments/:id               draft only                             shipments.manage
@@ -24,7 +25,7 @@ import { AccessService } from '../access/access.service';
 import { NeedsSwitch } from '../access/needs-switch.decorator';
 import { RequirePermission } from '../access/require-permission.decorator';
 import {
-  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, BestRiderQuery, CreateManyDto, FindPlacesDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
+  AssignShipmentDto, ChangeTruckDto, CreateDeliveryDto, BestRiderQuery, CreateManyDto, BeforeQuery, FindPlacesDto, CreateShipmentReasonDto, DelayReasonDto, DayQuery, DeliverShipmentDto, DeliverWithoutCodeDto, DispatchShipmentDto,
   FailShipmentDto, ListShipmentsQuery, NoteDto, SummaryQuery, ReasonsQuery, UpdateDeliveryDto, UpdateShipmentDto, UsualQuery,
 } from './dto/shipment.dto';
 import { DeliveriesService } from './deliveries.service';
@@ -110,6 +111,13 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'Who could best carry a delivery (saved, or still being typed), the best first, and why. A person chooses' })
   async bestRiders(@CurrentUser() user: AuthUser, @Query() q: BestRiderQuery) {
     return this.riders.best(user.tenantId, q, await this.access.getAccess(user.tenantId, user.userId), await this.scope(user, 'shipments.dispatch'));
+  }
+
+  @Get('deliveries/before')
+  @RequirePermission(MANAGE)
+  @ApiOperation({ summary: 'Who got a delivery at this phone number before: their name, email and last address. Null: nobody' })
+  async before(@CurrentUser() user: AuthUser, @Query() q: BeforeQuery) {
+    return { found: await this.shipments.before(user, q.phone, await this.scope(user)) };
   }
 
   @Post('deliveries/places')
