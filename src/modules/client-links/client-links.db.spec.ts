@@ -164,6 +164,9 @@ const config: any = { get: (k: string) => (k === 'WEB_APP_URL' ? 'https://atlas.
     await make('Femi Alade', { status: 'delivery_failed' });
     await repo(VehiclePosition).save({ tenantId: T, shipmentId: out1.id, latitude: 6.5, longitude: 3.4, seenAt: new Date() });
     await db.query(`INSERT INTO cash_collections (tenant_id, shipment_id, branch_id, customer_partner_id, currency, expected, collected, method, fee_from, fee_kept, for_client, status) VALUES ($1, $2, $3, $4, 'NGN', 9000, 9000, 'cash', 'client', 0, 9000, 'driver')`, [T, done.id, IKEJA, ngozi]);
+    // A rider from outside: on the map only once they say that this one is next.
+    expect((await page(token)).deliveries.find((d: any) => d.receiver === 'Kemi Ojo').position).toBeNull();
+    await repo(Shipment).update(out1.id, { goingThereAt: new Date() });
     const p = await page(token);
     expect(p.counts).toEqual({ all: 3, onTheWay: 1, delivered: 1, failed: 1, collected: 9000 });
     const kemi = p.deliveries.find((d: any) => d.receiver === 'Kemi Ojo');

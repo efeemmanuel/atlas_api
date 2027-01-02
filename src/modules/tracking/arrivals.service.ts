@@ -25,7 +25,7 @@ const SILENT_TOO_LONG = 45;
 
 interface Trip { id: string; tenantId: string; leftAt: Date }
 interface Answer { minutes: number; km: number; trafficMinutes: number; /** Deliveries that come first. */ before: number; heard: boolean; route: Point[] | null; source: 'traffic' | 'guess' }
-interface Crew { tenantId: string; type: string | null; lat: number; lng: number; at: string; heard: boolean; drops: { id: string; leftAt: string; lat: number; lng: number; before: string | null }[] }
+interface Crew { tenantId: string; type: string | null; lat: number; lng: number; at: string; heard: boolean; drops: { id: string; leftAt: string; lat: number; lng: number; before: string | null; /** A rider from outside says they go here now. */ going: boolean | null }[] }
 
 /** The last place that is sure: the phone, a door they were just at, or where they left from. Newest first; a door or a start counts as heard for ten minutes. $1: a phone older than this is silent. */
 const LAST_PLACE = (phone: string, theirs: string, leftAt: string, start?: string) => `
@@ -54,7 +54,7 @@ export class ArrivalsService {
            FROM shipments s JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended' WHERE s.status IN ('dispatched','in_transit') AND s.route_id IS NULL),
        crews AS (
          SELECT o.tenant_id, o.crew, max(o.vehicle_id::text)::uuid AS vehicle_id, max(o.truck_type) AS truck_type, min(o.dispatched_at) AS left_at, array_agg(o.id) AS ids, min(coalesce(a.checked_at, '2000-01-01')) AS checked, min(a.arrives_at) AS next,
-                json_agg(json_build_object('id', o.id, 'leftAt', o.dispatched_at, 'lat', o.lat, 'lng', o.lng, 'before', o.customer_before)) AS drops
+                json_agg(json_build_object('id', o.id, 'leftAt', o.dispatched_at, 'lat', o.lat, 'lng', o.lng, 'before', o.customer_before, 'going', o.driver_id IS NULL AND o.going_there_at >= o.dispatched_at)) AS drops
            FROM out o LEFT JOIN shipment_arrivals a ON a.shipment_id = o.id WHERE o.lat IS NOT NULL AND o.lng IS NOT NULL GROUP BY o.tenant_id, o.crew)
        SELECT c.tenant_id AS "tenantId", coalesce(v.type::text, c.truck_type) AS type, c.drops, p.lat, p.lng, p.at, p.heard
          FROM crews c LEFT JOIN vehicles v ON v.id = c.vehicle_id
@@ -65,8 +65,16 @@ export class ArrivalsService {
       [SILENT_MINUTES, FRESH, FRESH_FAR, FAR_MINUTES],
     );
     let told = 0;
-    for (const c of crews) told += await this.tell(c, dropOrder([c.lat, c.lng], c.drops, STOP_MINUTES).map((d) => ({ ...d, drop: d.id })), STOP_MINUTES);
+    for (const c of crews) told += await this.tell(c, this.inOrder(c).map((d) => ({ ...d, drop: d.id })), STOP_MINUTES);
     return told;
+  }
+
+  /** What the rider says comes first; the rest the shortest way from there. */
+  private inOrder(c: Crew) {
+    const first = c.drops.find((d) => d.going);
+    if (!first) return dropOrder([c.lat, c.lng], c.drops, STOP_MINUTES);
+    const rest = c.drops.filter((d) => d !== first);
+    return [first, ...(rest.length ? dropOrder([first.lat, first.lng], rest, STOP_MINUTES) : [])];
   }
 
   /** Vehicles on a planned route: one question for all of its stops, in the order they are visited, with the time each stop takes. */

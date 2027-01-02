@@ -173,6 +173,10 @@ export class Shipment extends TenantBaseEntity {
   @Column({ name: 'customer_person_phone', type: 'varchar', length: 20, nullable: true })
   customerPersonPhone: string | null;
 
+  /** A rider from outside is on the way to this one, with nothing of anybody else in between (tracking/crew.ts). */
+  @Column({ name: 'going_there_at', type: 'timestamptz', nullable: true })
+  goingThereAt: Date | null;
+
   /** They leave at this time: it has to be there before. */
   @Column({ name: 'customer_before', type: 'timestamptz', nullable: true })
   customerBefore: Date | null;

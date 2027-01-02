@@ -82,6 +82,26 @@ describe('Proof of delivery (real database)', () => {
     return { shipment: await shipments.dispatch(ada, s.id, undefined) };
   };
 
+  it('a rider from outside says which one is next, one at a time; our own rider is never asked', async () => {
+    const own = (await dispatched(1)).shipment, mine = await pod.issueLink(ada, own.id, LinkRole.DRIVER);
+    expect((await pod.open(mine.token)).going).toBeNull();
+    await expectError(pod.goingThere(mine.token, true), 'SHIPMENT_INVALID_STATUS');
+    const outside = async () => {
+      const { shipment } = await dispatched(1);
+      await db.getRepository(Shipment).update(shipment.id, { driverId: null, vehicleId: null, truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222' } as any);
+      return (await pod.issueLink(ada, shipment.id, LinkRole.DRIVER)).token;
+    };
+    const a = await outside(), b = await outside();
+    const both = async () => [(await pod.open(a)).going, (await pod.open(b)).going];
+    expect(await both()).toEqual([false, false]);
+    await pod.goingThere(a, true);
+    expect(await both()).toEqual([true, false]);
+    await pod.goingThere(b, true);
+    expect(await both()).toEqual([false, true]);
+    await pod.goingThere(b, false);
+    expect(await both()).toEqual([false, false]);
+  });
+
   it('a link opens only its own shipment; a used or replaced link is refused', async () => {
     const a = await dispatched(5);
     const b = await dispatched(6);
