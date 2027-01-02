@@ -23,7 +23,7 @@ export function whereSentence(w: { place: string | null; km: number | null; when
   const them = w.goesTo ?? 'you';
   const far = w.km === null ? '' : w.km < 1 ? `less than 1 km from ${them}` : `about ${Math.round(w.km)} km from ${them}`;
   const at = [w.place && `near ${w.place}`, far].filter(Boolean).join(', ');
-  return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.before === null ? ' The rider has other stops too.' : w.before ? ` ${w.before === 1 ? '1 other delivery comes' : `${w.before} other deliveries come`} first.` : ''}${at ? '' : ' See on the page where it is now.'}`;
+  return `${at ? `It is ${at} now` : 'It is on the road'}${w.when && `, expected ${w.when}`}.${w.before === null ? ' The rider has other stops too.' : w.before ? ` ${w.before === 1 ? '1 other delivery comes' : `${w.before} other deliveries come`} first.` : ''}${at || w.before !== 0 ? '' : ' See on the page where it is now.'}`;
 }
 
 /** One sentence. `when` is already in words, or empty when nobody knows. */

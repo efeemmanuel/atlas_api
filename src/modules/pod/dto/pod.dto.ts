@@ -124,6 +124,11 @@ export class PositionDto {
   heading?: number;
 }
 
+export class GoingThereDto {
+  @ApiProperty({ description: 'true: on the way to this one now. false: something else comes first after all' }) @IsBoolean()
+  going: boolean;
+}
+
 export class CorrectionDto {
   @ApiProperty({ type: [PodLineDto] })
   @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PodLineDto)

@@ -410,6 +410,7 @@ export class ShipmentsService {
     else if (s.truckDriver !== was.driver) s.truckDriverPhone = null;
     if (dto.truckDriverEmail !== undefined) s.truckDriverEmail = dto.truckDriverEmail || null;
     else if (s.truckDriver !== was.driver) s.truckDriverEmail = null;
+    if (s.truckDriver !== was.driver || s.truckDriverPhone !== was.phone) s.goingThereAt = null; // somebody else has to say it again
     // The link of the first driver is no use to them any more.
     if ((was.driver || was.phone) && (s.truckDriver !== was.driver || s.truckDriverPhone !== was.phone)) await manager.query(`UPDATE delivery_links SET used_at = now() WHERE tenant_id = $1 AND shipment_id = $2 AND role = 'driver' AND used_at IS NULL`, [s.tenantId, s.id]);
   }

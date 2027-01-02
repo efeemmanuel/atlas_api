@@ -15,6 +15,7 @@ import { ownersOf } from '../access/holders';
 import { assertAgreed } from '../consent/consent';
 import { NoticesService } from '../notices/notices.service';
 import { Shipment } from '../shipments/shipment.entity';
+import { OTHERS_FIRST } from './crew';
 import { officeOf } from './office';
 import { ShipmentWatch, VehiclePosition } from './position.entity';
 import { kmBetween, ON_ROAD, SILENT_MINUTES, TrackingService } from './tracking.service';
@@ -80,7 +81,7 @@ export class FollowersService {
               (s.destination_address->>'latitude')::float AS "toLat", (s.destination_address->>'longitude')::float AS "toLng",
               p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.recent, p.accuracy_m AS "accuracyM", p.seen_at AS "seenAt", p.source,
               u.full_name AS follower, w.latitude::float AS "wLat", w.longitude::float AS "wLng", w.seen_at AS "wSeenAt",
-              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source AS "arrivalSource",
+              a.arrives_at AS "arrivesAt", a.km_left AS "kmLeft", a.source AS "arrivalSource", ${OTHERS_FIRST} AS "othersFirst",
               EXISTS (SELECT 1 FROM delivery_links k WHERE k.tenant_id = $1 AND k.shipment_id = s.id AND k.role = 'driver' AND k.used_at IS NULL AND k.expires_at > now()) AS "driverLink"
          FROM shipments s
          LEFT JOIN vehicles v ON v.id = s.vehicle_id AND v.tenant_id = $1
@@ -105,6 +106,8 @@ export class FollowersService {
       /** Kilometres between truck and follower, when both were heard at the same moment and they aren't together. */
       apartKm: apart !== null && apart >= APART_KM ? Math.round(apart * 10) / 10 : null,
       arrival: x.arrivesAt && onRoad ? { at: x.arrivesAt, kmLeft: Math.round(x.kmLeft * 10) / 10, traffic: x.arrivalSource === 'traffic' } : null,
+      /** A rider from outside hasn't said yet that this one is next: the time may be later. */
+      othersFirst: onRoad && x.othersFirst,
       destination: x.toLat == null || x.toLng == null ? null : { latitude: x.toLat, longitude: x.toLng },
       driverLink: x.driverLink,
     };

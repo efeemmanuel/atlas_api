@@ -350,6 +350,7 @@ describe('Customer updates (real database)', () => {
       expect(dueNow(base({ seenAt: ago(60) }), past(50))).toBeNull();
       expect(dueNow(base({ regularOff: true }), past(50))).toBeNull();
       expect(dueNow(base({ unsure: 2 }), past(5))).toBe('where_now');
+      expect(dueNow(base({ unsure: 1, othersFirst: true }), past(5))).toBeNull(); // nothing to say that helps
       expect(dueNow(base({ status: 'delivered' }), past(50))).toBe('delivered');
     });
     it('says nothing while it stands still and nothing changed, and rests at night', () => {
@@ -466,6 +467,19 @@ describe('Customer updates (real database)', () => {
     await arrives(last, 20);
     await settings({ riderOnMap: false });
     expect(await see(last)).toMatchObject({ position: null, route: null, mapLater: false, arrival: { before: 0 } });
+  });
+
+  it('a rider from outside: no time and no map before they say that this one is next', async () => {
+    const s = await trip();
+    await arrives(s, 30);
+    await repo(Shipment).update(s.id, { driverId: null, truckDriver: 'Sani Umar', truckDriverPhone: '+2348031112222' });
+    const see = async () => updates.page((await updates.link(user(), s.id, 'all')).url.split('/t/')[1]);
+    expect(await see()).toMatchObject({ othersFirst: true, arrival: null, position: null, route: null, mapLater: true });
+    await repo(Shipment).update(s.id, { goingThereAt: new Date() });
+    expect(await see()).toMatchObject({ othersFirst: false, arrival: { sure: true }, position: { latitude: 6.45 }, mapLater: false });
+    // Said before it left again: that was another trip.
+    await repo(Shipment).update(s.id, { goingThereAt: new Date(Date.now() - 86_400_000 * 2) });
+    expect(await see()).toMatchObject({ othersFirst: true, position: null });
   });
 
   it('shows the customer only what they need, and closes after the delivery', async () => {

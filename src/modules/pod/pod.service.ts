@@ -44,6 +44,7 @@ import { NEEDS_PHOTO, ShipmentsService, whenItWas } from '../shipments/shipments
 import { AnswerDto, ReportDto } from '../road/road.dto';
 import { roadNews } from '../road/road-news';
 import { RoadService } from '../road/road.service';
+import { crewOf } from '../tracking/crew';
 import { ON_ROAD, TrackingService } from '../tracking/tracking.service';
 import { ConfirmLoadingDto, CorrectionDto, CouldNotDeliverDto, PodLineDto, PositionDto, ReceiveDto } from './dto/pod.dto';
 import { CustodyKind, CustodyLine, CustodyRecord, DeliveryLink, LinkRole, RiderPage } from './pod.entity';
@@ -211,6 +212,8 @@ export class PodService {
       /** Whoever has this link said already that they took the goods: at the door nobody asks them again. */
       checked: link.role === LinkRole.DRIVER && await this.custody.existsBy({ ...this.base(link, shipment), kind: CustodyKind.LOADING_CONFIRMED }),
       proof: { required: proofOf(ops) !== 'none', method: proofOf(ops), photo: link.role === LinkRole.DRIVER && !!ops.photoAlways },
+      /** Only for a rider from outside, on the road: did they say that this one is next? */
+      going: link.role === LinkRole.DRIVER && !shipment.driverId && !shipment.followedBy && ON_ROAD.includes(shipment.status) ? !!shipment.goingThereAt && shipment.goingThereAt >= shipment.dispatchedAt! : null,
       /** Who has the code and can be sent it again: the client, or the receiver. */
       codeWith: toldTo(ops),
       /** Too many wrong codes: only a photo and the place finish it now. */
@@ -299,6 +302,22 @@ export class PodService {
     const hours = (await this.settings.getOperational(link.tenantId)).deliveryLinkHours;
     if (link.expiresAt.getTime() - Date.now() < (hours * 3600_000) / 2) await manager.update(DeliveryLink, { id: link.id }, { expiresAt: new Date(Date.now() + hours * 3600_000) });
     return { saved: true, ask: await this.road.ask(link.tenantId, shipment.id) };
+  }
+
+  /** A rider from outside carries goods of others too: only they know when this one is next. One at a time. */
+  async goingThere(token: string, going: boolean) {
+    const link = await this.findLink(this.links.manager, token);
+    if (link.role !== LinkRole.DRIVER) throw PodErrors.driverOnly();
+    await this.dataSource.transaction(async (m) => {
+      const s = await this.lockShipment(m, link);
+      if (s.driverId || s.followedBy || !ON_ROAD.includes(s.status)) throw PodErrors.wrongStage(s.status);
+      const trip = `tenant_id = $1 AND driver_id IS NULL AND status IN ('dispatched','in_transit') AND (id = $2 OR ${crewOf('shipments')} = $3)`;
+      const crew = s.vehicleId ?? (s.truckDriverPhone || s.id);
+      await m.query(`UPDATE shipments SET going_there_at = CASE WHEN id = $2 AND $4 THEN now() END WHERE ${trip}`, [s.tenantId, s.id, crew, going]);
+      // The order changed: what was worked out before doesn't count any more.
+      await m.query(`DELETE FROM shipment_arrivals WHERE shipment_id IN (SELECT id FROM shipments WHERE ${trip})`, [s.tenantId, s.id, crew]);
+    });
+    return { going };
   }
 
   /** The driver says why they stopped or took another road. */

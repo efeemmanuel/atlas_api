@@ -26,7 +26,7 @@ import { TrafficService } from '../tracking/traffic.service';
 import { kmBetween, SILENT_MINUTES } from '../tracking/tracking.service';
 import { CustomerMessage, Told, TrackingLink } from './delivery-update.entity';
 import { type CustomerAnswer, FailedVisit, type Shipment } from '../shipments/shipment.entity';
-import { NEXT, UNSURE } from '../tracking/crew';
+import { NEXT, OTHERS_FIRST, UNSURE } from '../tracking/crew';
 import { asksCode, codeOf, proofOf } from '../pod/code';
 import { roadNews } from '../road/road-news';
 import { ReadyDto } from './ready.dto';
@@ -69,14 +69,14 @@ interface Row {
   receiver: string | null; receiverPhone: string | null; receiverEmail: string | null;
   clientId: string | null; customer: string | null; customerPhone: string | null; customerEmail: string | null; updatesBy: UpdateWay | 'none' | null; regularOff: boolean;
   business: string; timezone: string; settings: Partial<OperationalSettings>;
-  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; /** Deliveries that come first. */ before: number | null; heard: boolean | null; /** On the same trip, and nobody knows in which order. */ unsure: number;
+  arrivesAt: Date | null; source: 'traffic' | 'guess' | null; seenAt: Date | null; lat: number | null; lng: number | null; kmLeft: number | null; /** Deliveries that come first. */ before: number | null; /** Nothing comes first. */ next: boolean; /** A rider from outside hasn't said that this one is next. */ othersFirst: boolean; heard: boolean | null; /** On the same trip, and nobody knows in which order. */ unsure: number;
 }
 
 const SELECT = `SELECT s.id, s.tenant_id AS "tenantId", s.branch_id AS "branchId", s.number, s.status, s.dispatched_at AS "dispatchedAt", s.delivered_at AS "deliveredAt", s.updated_at AS "updatedAt", s.expected_delivery_to::text AS "dueBy", s.customer_answer AS answer,
     (now() AT TIME ZONE o.timezone)::date::text AS today, extract(hour FROM now() AT TIME ZONE o.timezone)::int AS hour, s.receiver_name AS receiver, s.receiver_phone AS "receiverPhone", s.receiver_email AS "receiverEmail",
     c.id AS "clientId", c.name AS customer, c.phone AS "customerPhone", c.email AS "customerEmail", c.updates_by AS "updatesBy",
     o.trading_name AS business, o.currency, (coalesce(s.collect_goods, 0) + CASE WHEN s.fee_from = 'receiver' THEN coalesce(s.charge, 0) ELSE 0 END)::float8 AS pay, o.timezone, o.settings, a.arrives_at AS "arrivesAt", a.source, a.stops_before AS before, a.heard, a.km_left::float AS "kmLeft", p.seen_at AS "seenAt", p.latitude::float AS lat, p.longitude::float AS lng, coalesce(k.regular_off, false) AS "regularOff",
-    ${UNSURE} AS unsure
+    ${UNSURE} AS unsure, ${NEXT} AS next, ${OTHERS_FIRST} AS "othersFirst"
   FROM shipments s
   JOIN tenants t ON t.id = s.tenant_id
   JOIN organisation_settings o ON o.tenant_id = s.tenant_id
@@ -283,7 +283,7 @@ export class DeliveryUpdatesService {
     const when = known ? clock(known.from, known.to, x.timezone) : '';
     const client = toldTo(x.settings) === 'client', day = moment === 'ready' ? (x.dueBy ? dayWords(x.dueBy) : '') : when;
     const text =
-      moment === 'where_now' ? whereSentence({ goesTo: client ? goesTo(x) : null, place: await this.traffic.placeName(x.lat!, x.lng!), km: x.unsure || x.before ? null : x.kmLeft, when, before: x.unsure ? null : (x.before ?? 0) })
+      moment === 'where_now' ? whereSentence({ goesTo: client ? goesTo(x) : null, place: x.next && x.settings?.riderOnMap !== false ? await this.traffic.placeName(x.lat!, x.lng!) : null, km: x.unsure || x.before ? null : x.kmLeft, when, before: x.unsure ? null : (x.before ?? 0) })
       : client ? clientSentence(moment, day, goesTo(x)) : sentence(moment, day);
     const about = { moment: by ? ('by_hand' as const) : moment, turn, text, toldArrivesAt: known && x.arrivesAt, latitude: x.lat, longitude: x.lng };
     const sent = await Promise.all(waysOf(x, !!by || (moment === 'on_the_way' && codeToClient(x))).map((w) => this.sendBy(x, moment, about, w, by)));
@@ -439,7 +439,7 @@ export class DeliveryUpdatesService {
                   p.latitude::float AS lat, p.longitude::float AS lng, p.heading, p.recent, p.seen_at AS "seenAt",
                   a.arrives_at AS "arrivesAt", a.source, a.traffic_minutes AS "trafficMinutes", a.route, o.settings, k.regular_off AS "regularOff",
                   c.updates_by AS "updatesBy",
-                  a.stops_before AS before, a.heard, ${UNSURE} AS unsure, ${NEXT} AS next, s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
+                  a.stops_before AS before, a.heard, ${UNSURE} AS unsure, ${NEXT} AS next, ${OTHERS_FIRST} AS "othersFirst", s.customer_note AS "answerNote", s.customer_person AS person, s.customer_before AS "answerBefore"
              FROM shipments s JOIN organisation_settings o ON o.tenant_id = s.tenant_id
              JOIN tenants t ON t.id = s.tenant_id AND t.status <> 'suspended'
              LEFT JOIN tracking_links k ON k.shipment_id = s.id
@@ -459,7 +459,7 @@ export class DeliveryUpdatesService {
     // The vehicle is shown only while these goods are on it.
     const onRoad = ROAD.includes(x.status);
     const ops: OperationalSettings = { ...DEFAULT_OPERATIONAL_SETTINGS, ...x.settings };
-    const window = onRoad && x.arrivesAt ? windowOf(new Date(x.arrivesAt), x.source, new Date(), x) : null;
+    const window = onRoad && x.arrivesAt && !x.othersFirst ? windowOf(new Date(x.arrivesAt), x.source, new Date(), x) : null;
     // The map is a choice of the business, and never shows a rider who first goes to somebody else.
     const seen = onRoad && x.lat != null && ops.riderOnMap, onMap = seen && x.next;
     return {
@@ -478,6 +478,8 @@ export class DeliveryUpdatesService {
       carrier: onRoad ? { driver: x.driver, vehicleType: x.vehicleType, registrationNumber: x.registration } : null,
       /** `before`: how many deliveries come first. Not `sure`: others on this trip are not on the map, so it may be later. Not `heard`: the rider's phone is silent. */
       arrival: window ? { ...window, traffic: x.source === 'traffic', trafficMinutes: x.trafficMinutes, before: x.before as number, sure: !x.unsure, heard: x.heard as boolean } : null,
+      /** A rider from outside who may go to others first: no time to name yet. */
+      othersFirst: (onRoad && x.othersFirst) as boolean,
       position: onMap ? { latitude: x.lat, longitude: x.lng, heading: x.heading, recent: x.recent, seenAt: x.seenAt } : null,
       destination: x.toLat != null && x.toLng != null ? { latitude: x.toLat, longitude: x.toLng } : null,
       route: onMap ? x.route : null,
@@ -591,7 +593,7 @@ function waysOf(x: Row, must = false): Way[] {
 }
 
 interface Past { moment: string; at: Date; toldArrivesAt: Date | null; turn?: number; lat?: number | null; lng?: number | null }
-type Now = Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'lat' | 'lng' | 'regularOff' | 'unsure' | 'before' | 'settings'>;
+type Now = Pick<Row, 'status' | 'dueBy' | 'answer' | 'today' | 'hour' | 'dispatchedAt' | 'arrivesAt' | 'seenAt' | 'lat' | 'lng' | 'regularOff' | 'unsure' | 'before' | 'settings'> & { othersFirst?: boolean };
 
 /** The one thing to tell now, if any. Exported for its test. */
 export function dueNow(x: Now, told: Past[], now = new Date()): Told | null {
@@ -617,7 +619,7 @@ export function dueNow(x: Now, told: Past[], now = new Date()): Told | null {
     if (named && may('delayed') && (new Date(arrivesAt).getTime() - new Date(named.toldArrivesAt!).getTime()) / MINUTE >= DELAY_MINUTES) return 'delayed';
     if (may('nearby') && !x.before && -ago(arrivesAt) <= NEARBY_MINUTES) return 'nearby';
   }
-  if (!every || x.regularOff || x.lat === null || x.lng === null || ago(last?.at ?? x.dispatchedAt) < every - 0.5) return null;
+  if (!every || x.othersFirst || x.regularOff || x.lat === null || x.lng === null || ago(last?.at ?? x.dispatchedAt) < every - 0.5) return null;
   const night = x.hour >= NIGHT_FROM || x.hour < NIGHT_UNTIL;
   if (night && !(x.arrivesAt && -ago(x.arrivesAt) <= SOON_MINUTES)) return null;
   if (last?.lat != null && last.lng != null) {
